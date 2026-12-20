@@ -68,7 +68,8 @@ h2 span { font-weight: 400; letter-spacing: .04em; text-transform: none; }
 .bars i.on { background: var(--ok); }
 .go { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
 .go button { flex: 1 1 0; padding: 9px 4px; font-size: 13px; min-width: 56px; background: var(--s2); }
-.go button.pri { background: var(--acg, var(--ac)); color: #140c02; border-color: transparent; font-weight: 600; }
+/* a gradient accent runs down the whole screen: each button shows the one colour where it sits */
+.go button.pri { background: var(--acg, var(--ac)) fixed; color: #140c02; border-color: transparent; font-weight: 600; }
 .note { color: var(--mut); font-size: 12.5px; margin-top: 10px; }
 .x { position: absolute; top: 8px; right: 8px; background: none; border: 0; color: var(--dim); font-size: 20px; padding: 2px 8px; line-height: 1; }
 .empty { color: var(--mut); padding: 18px 2px; }
@@ -136,7 +137,7 @@ function applyLook(s) {
 	// gradient accent: card corners take its two ends, main buttons the gradient
 	st.setProperty('--ac1', grad ? grad[0][1] : acc);
 	st.setProperty('--ac2', grad ? grad[grad.length - 1][1] : acc);
-	if (grad) st.setProperty('--acg', gradCss(grad)); else st.removeProperty('--acg');
+	if (grad) st.setProperty('--acg', gradCss(grad, 180)); else st.removeProperty('--acg');
 	// logo: white fading into a gradient, white + accent, white + gradient, all gradient or all white
 	const lg = (s.logoGrad && s.logoGrad.stops) || grad || AURORA, b = $('brand'), clip = 'background:' + gradCss(lg) + ';-webkit-background-clip:text;background-clip:text;color:transparent';
 	const tx = t ? t.tx : '#e8e8e8';
