@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LEDshift</title>
+<style>
+:root {
+	--bg: #0c0c0c; --s1: #141414; --s2: #1c1c1c; --s3: #242424; --s4: #2c2c2c;
+	--tx: #e8e8e8; --mut: #909090; --dim: #5c5c5c; --ac: #cc8833; --ok: #a6e22e; --bad: #e0574a;
+	--line: rgba(255, 255, 255, .09);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--tx); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body {
+	min-height: 100vh; padding: 0 16px 32px;
+	background-image: radial-gradient(rgba(255,255,255,.07) 1px, transparent 1px);
+	background-size: 24px 24px;
+}
+header { display: flex; align-items: center; justify-content: space-between; padding: 18px 0 14px; }
+.brand { font-weight: 300; letter-spacing: .18em; font-size: 18px; }
+.brand b { font-weight: 700; color: var(--ac); }
+button {
+	font: inherit; color: var(--tx); background: var(--s3); border: 1px solid var(--line);
+	border-radius: 6px; padding: 8px 14px; cursor: pointer;
+}
+button:active { background: var(--s4); }
+#scan { display: flex; align-items: center; gap: 8px; }
+#scan i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+#scan.busy i { background: var(--ac); animation: pulse .9s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+h2 {
+	font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase;
+	color: var(--mut); margin: 22px 0 10px; display: flex; justify-content: space-between;
+}
+h2 span { font-weight: 400; letter-spacing: .04em; text-transform: none; }
+.banner { background: #2a1513; border: 1px solid #5a2a24; color: #f2b8b0; border-radius: 6px; padding: 10px 12px; margin-top: 4px; }
+.card {
+	position: relative; background: var(--s1); margin-bottom: 12px; padding: 14px 14px 12px;
+	clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+	box-shadow: inset 0 0 0 1px var(--line);
+}
+.card::before, .card::after { content: ""; position: absolute; width: 16px; height: 16px; border-color: var(--ac); border-style: solid; pointer-events: none; }
+.card::before { left: 0; top: 0; border-width: 1.5px 0 0 1.5px; }
+.card::after { right: 0; bottom: 0; border-width: 0 1.5px 1.5px 0; }
+.card.stock::before, .card.stock::after { border-color: var(--dim); }
+.card.off { opacity: .45; }
+.top { display: flex; align-items: center; gap: 8px; padding-right: 28px; }
+.nm { font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag { font-size: 10px; letter-spacing: .12em; padding: 2px 6px; border-radius: 3px; background: var(--s3); color: var(--mut); flex: none; }
+.tag.ls { color: var(--ac); background: rgba(204, 136, 51, .12); }
+.meta { color: var(--mut); font-size: 12.5px; margin-top: 4px; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; }
+.bars i { width: 3px; background: var(--s4); }
+.bars i.on { background: var(--ok); }
+.go { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+.go button { flex: 1 1 0; padding: 9px 4px; font-size: 13px; min-width: 56px; background: var(--s2); }
+.go button.pri { background: var(--ac); color: #140c02; border-color: transparent; font-weight: 600; }
+.note { color: var(--mut); font-size: 12.5px; margin-top: 10px; }
+.x { position: absolute; top: 8px; right: 8px; background: none; border: 0; color: var(--dim); font-size: 20px; padding: 2px 8px; line-height: 1; }
+.empty { color: var(--mut); padding: 18px 2px; }
+form { display: flex; gap: 8px; }
+input {
+	flex: 1; min-width: 0; font: inherit; color: var(--tx); background: var(--s1);
+	border: 1px solid var(--line); border-radius: 6px; padding: 9px 12px; outline: none;
+}
+input:focus { border-color: var(--ac); }
+.mut { color: var(--mut); font-size: 12.5px; }
+footer { margin-top: 28px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+	<div class="brand">LED<b>SHIFT</b></div>
+	<button id="scan"><i></i><span>Scan</span></button>
+</header>
+<div id="err" class="banner" hidden></div>
+
+<h2>Controllers <span id="status"></span></h2>
+<div id="list"></div>
+
+<h2>Add by address</h2>
+<form id="add">
+	<input id="addr" placeholder="192.168.1.50" inputmode="url" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
+	<button>Add</button>
+</form>
+<p class="mut">Use this if a controller doesn't show up. A new controller in setup mode is at 4.3.2.1 once your phone joins its WLED-AP WiFi.</p>
+
+<footer class="mut">Your phone and controllers need to be on the same WiFi.<br><span id="ver"></span></footer>
+
+<script>
+'use strict';
+const KEY = 'ls-devices';
+const app = window.LSApp;
+const $ = id => document.getElementById(id);
+let devices = load();
+let foundNow = new Set();
+let scanning = false;
+
+function load() {
+	try { const d = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(d)) return d; } catch (e) {}
+	return [];
+}
+function save() { localStorage.setItem(KEY, JSON.stringify(devices)); }
+const idOf = d => d.mac || d.host;
+
+function el(tag, cls, text) {
+	const e = document.createElement(tag);
+	if (cls) e.className = cls;
+	if (text != null) e.textContent = text;
+	return e;
+}
+
+function bars(signal) {
+	const b = el('span', 'bars');
+	const n = signal < 0 ? 0 : signal > 75 ? 4 : signal > 50 ? 3 : signal > 25 ? 2 : 1;
+	for (let i = 0; i < 4; i++) { const s = el('i', i < n ? 'on' : ''); s.style.height = (4 + i * 2.4) + 'px'; b.appendChild(s); }
+	return b;
+}
+
+function open(d, path) { if (app) app.open(d.host, path); }
+
+function render() {
+	const list = $('list');
+	list.textContent = '';
+	const sorted = devices.slice().sort((a, b) => (foundNow.has(idOf(b)) - foundNow.has(idOf(a))) || (b.ls - a.ls) || a.name.localeCompare(b.name));
+	if (!sorted.length) {
+		list.appendChild(el('div', 'empty', scanning ? 'Looking for controllers…' : 'No controllers yet. Tap Scan, or add one by address below.'));
+	}
+	for (const d of sorted) {
+		const live = foundNow.has(idOf(d));
+		const card = el('div', 'card' + (d.ls ? '' : ' stock') + (live || scanning ? '' : ' off'));
+		const top = el('div', 'top');
+		top.appendChild(el('div', 'nm', d.name || 'WLED'));
+		top.appendChild(el('span', 'tag' + (d.ls ? ' ls' : ''), d.ls ? 'LEDSHIFT' : 'WLED'));
+		card.appendChild(top);
+
+		const meta = el('div', 'meta');
+		const parts = [d.host, d.ver, d.leds ? d.leds + ' LEDs' : ''].filter(Boolean);
+		meta.appendChild(el('span', '', parts.join(' · ')));
+		if (live && d.signal >= 0) meta.appendChild(bars(d.signal));
+		if (!live && !scanning) meta.appendChild(el('span', '', '· not found'));
+		card.appendChild(meta);
+
+		const go = el('div', 'go');
+		const links = d.ls ? [['Home', '/ls'], ['Perform', '/perform'], ['Nodes', '/nodes'], ['Map', '/map'], ['WLED', '/']] : [['Open WLED', '/']];
+		links.forEach(([n, p], i) => {
+			const b = el('button', i === 0 ? 'pri' : '', n);
+			b.onclick = () => open(d, p);
+			go.appendChild(b);
+		});
+		card.appendChild(go);
+		if (!d.ls) card.appendChild(el('div', 'note', 'Stock WLED. Flash LEDshift firmware to get the LEDshift screens.'));
+
+		const x = el('button', 'x', '×');
+		x.title = 'Forget';
+		x.onclick = () => {
+			if (!confirm('Forget ' + (d.name || d.host) + '?')) return;
+			devices = devices.filter(o => o !== d); save(); render();
+		};
+		card.appendChild(x);
+		list.appendChild(card);
+	}
+	$('status').textContent = scanning ? 'scanning…' : foundNow.size ? foundNow.size + ' online' : '';
+	$('scan').classList.toggle('busy', scanning);
+	$('scan').querySelector('span').textContent = scanning ? 'Scanning' : 'Scan';
+}
+
+// Called by the app for every controller that answered (or, for a typed address, with error:true).
+window.lsFound = function (info) {
+	if (info.error) {
+		showErr('No WLED controller answered at ' + info.host + '.');
+		return;
+	}
+	const id = idOf(info);
+	const old = devices.find(o => idOf(o) === id || (!o.mac && o.host === info.host));
+	if (old) Object.assign(old, info); else devices.push(info);
+	// Same address now owned by a different controller: drop the stale entry.
+	devices = devices.filter(o => o.host !== info.host || idOf(o) === id);
+	foundNow.add(id);
+	save(); render();
+};
+
+window.lsScanDone = function () { scanning = false; render(); };
+
+function scan() {
+	if (!app) { showErr('Open this page inside the LEDshift app.'); return; }
+	scanning = true; foundNow = new Set(); render();
+	app.scan();
+}
+
+function showErr(msg) { const e = $('err'); e.textContent = msg; e.hidden = !msg; }
+
+$('scan').onclick = scan;
+$('add').onsubmit = ev => {
+	ev.preventDefault();
+	const host = $('addr').value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+	if (!/^[A-Za-z0-9.-]+(:\d{1,5})?$/.test(host)) { showErr('Enter an address like 192.168.1.50'); return; }
+	showErr('');
+	if (app) app.probe(host);
+	$('addr').value = '';
+};
+
+const m = /#err=([^&]*)/.exec(location.hash);
+if (m) showErr("Couldn't reach " + decodeURIComponent(m[1]) + '. Check that it is powered and on the same WiFi.');
+if (app) $('ver').textContent = 'LEDshift app ' + app.version();
+render();
+scan();
+</script>
+</body>
+</html>

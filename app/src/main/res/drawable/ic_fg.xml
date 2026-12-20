@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 3x3 pixel grid with the diagonal lit, inside corner brackets. Safe zone is the centre 66dp. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+	android:width="108dp"
+	android:height="108dp"
+	android:viewportWidth="108"
+	android:viewportHeight="108">
+	<path android:fillColor="#4D3A24"
+		android:pathData="M49,39a5,5 0 1,0 10,0a5,5 0 1,0 -10,0 M64,39a5,5 0 1,0 10,0a5,5 0 1,0 -10,0 M34,54a5,5 0 1,0 10,0a5,5 0 1,0 -10,0 M64,54a5,5 0 1,0 10,0a5,5 0 1,0 -10,0 M34,69a5,5 0 1,0 10,0a5,5 0 1,0 -10,0 M49,69a5,5 0 1,0 10,0a5,5 0 1,0 -10,0" />
+	<path android:fillColor="#CC8833"
+		android:pathData="M33,39a6,6 0 1,0 12,0a6,6 0 1,0 -12,0 M48,54a6,6 0 1,0 12,0a6,6 0 1,0 -12,0 M63,69a6,6 0 1,0 12,0a6,6 0 1,0 -12,0" />
+	<path android:strokeColor="#CC8833" android:strokeWidth="2" android:strokeAlpha="0.55"
+		android:pathData="M28,28h9 M28,28v9 M80,80h-9 M80,80v-9" />
+</vector>

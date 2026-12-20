@@ -1,0 +1,212 @@
+package app.ledshift
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.webkit.JavascriptInterface
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.window.OnBackInvokedDispatcher
+
+/**
+ * One full-screen WebView. It starts on the bundled launcher page (controller list),
+ * then shows the LEDshift pages served by the chosen controller.
+ */
+class MainActivity : Activity() {
+	private lateinit var web: WebView
+	private lateinit var finder: DeviceFinder
+	@Volatile private var onLauncher = true
+	private var clearHistoryOnLoad = false
+	private var fileCallback: ValueCallback<Array<Uri>>? = null
+
+	@SuppressLint("SetJavaScriptEnabled")
+	override fun onCreate(state: Bundle?) {
+		super.onCreate(state)
+		WebView.setWebContentsDebuggingEnabled(applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+
+		web = WebView(this).apply {
+			setBackgroundColor(BG)
+			overScrollMode = View.OVER_SCROLL_NEVER
+		}
+		val root = FrameLayout(this)
+		root.addView(web, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+		if (Build.VERSION.SDK_INT >= 30) {
+			// Draw behind the system bars (forced on Android 15) and pad the page out of them and the keyboard.
+			window.setDecorFitsSystemWindows(false)
+			root.setOnApplyWindowInsetsListener { v, insets ->
+				val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+				v.setPadding(i.left, i.top, i.right, i.bottom)
+				WindowInsets.CONSUMED
+			}
+		}
+		setContentView(root)
+
+		web.settings.apply {
+			javaScriptEnabled = true
+			domStorageEnabled = true
+			mediaPlaybackRequiresUserGesture = false
+			allowFileAccess = false // the bundled launcher still loads from android_asset
+			allowContentAccess = false
+			setSupportZoom(false)
+			textZoom = 100
+			userAgentString = "$userAgentString LEDshiftApp/${versionName()}"
+		}
+		web.webViewClient = Client()
+		web.webChromeClient = Chrome()
+		web.addJavascriptInterface(Bridge(), "LSApp")
+
+		finder = DeviceFinder(
+			this,
+			onFound = { j -> toLauncher("lsFound", j.toString()) },
+			onDone = { toLauncher("lsScanDone", "") },
+		)
+
+		if (Build.VERSION.SDK_INT >= 33) {
+			onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }
+		}
+		if (state == null || web.restoreState(state) == null) web.loadUrl(LAUNCHER)
+	}
+
+	@Deprecated("Used below Android 13 only")
+	@Suppress("DEPRECATION")
+	override fun onBackPressed() = goBack()
+
+	private fun goBack() = when {
+		web.canGoBack() -> web.goBack()
+		!onLauncher -> showLauncher()
+		else -> finish()
+	}
+
+	private fun showLauncher(hash: String = "") {
+		clearHistoryOnLoad = true
+		web.loadUrl(LAUNCHER + hash)
+	}
+
+	/** Calls a launcher callback, if the launcher is still the page on screen. */
+	private fun toLauncher(fn: String, arg: String) = runOnUiThread {
+		if (onLauncher) web.evaluateJavascript("window.$fn&&$fn($arg)", null)
+	}
+
+	private fun keepScreenOn(on: Boolean) {
+		if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+		else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+	}
+
+	private fun versionName(): String = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+
+	override fun onSaveInstanceState(out: Bundle) {
+		super.onSaveInstanceState(out)
+		web.saveState(out)
+	}
+
+	override fun onResume() { super.onResume(); web.onResume() }
+	override fun onPause() { web.onPause(); super.onPause() }
+
+	override fun onDestroy() {
+		finder.close()
+		web.destroy()
+		super.onDestroy()
+	}
+
+	@Deprecated("startActivityForResult is enough for a single file picker")
+	@Suppress("DEPRECATION")
+	override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+		if (req != PICK_FILE) return super.onActivityResult(req, res, data)
+		fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data))
+		fileCallback = null
+	}
+
+	/** Called from the launcher page. Device pages get the same object, so every call checks onLauncher. */
+	inner class Bridge {
+		@JavascriptInterface fun scan() { if (onLauncher) finder.scan() }
+
+		@JavascriptInterface fun probe(host: String) {
+			if (onLauncher && HOST_RE.matches(host)) finder.probe(host)
+		}
+
+		@JavascriptInterface fun open(host: String, path: String) {
+			if (!onLauncher || !HOST_RE.matches(host) || path !in PATHS) return
+			runOnUiThread { web.loadUrl("http://$host$path") }
+		}
+
+		@JavascriptInterface fun version(): String = versionName()
+	}
+
+	private inner class Client : WebViewClient() {
+		override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
+			val u = req.url
+			if (u.scheme == "file") return !u.toString().startsWith(ASSET_ROOT)
+			if ((u.scheme == "http" || u.scheme == "https") && isLocalHost(u.host)) return false
+			// Anything on the internet (help links, docs) opens in the phone's browser.
+			try { startActivity(Intent(Intent.ACTION_VIEW, u)) } catch (_: ActivityNotFoundException) {}
+			return true
+		}
+
+		override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+			onLauncher = url.startsWith(LAUNCHER)
+			keepScreenOn(!onLauncher && Uri.parse(url).path?.startsWith("/perform") == true)
+		}
+
+		override fun onPageFinished(view: WebView, url: String) {
+			if (clearHistoryOnLoad && url.startsWith(LAUNCHER)) {
+				clearHistoryOnLoad = false
+				view.clearHistory()
+			}
+		}
+
+		override fun onReceivedError(view: WebView, req: WebResourceRequest, err: WebResourceError) {
+			if (!req.isForMainFrame || req.url.scheme == "file") return
+			showLauncher("#err=" + Uri.encode(req.url.host ?: ""))
+		}
+	}
+
+	private inner class Chrome : WebChromeClient() {
+		@Suppress("DEPRECATION")
+		override fun onShowFileChooser(view: WebView, cb: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+			fileCallback?.onReceiveValue(null)
+			fileCallback = cb
+			// Pages ask for extensions like ".json", which are not MIME types, so offer every file.
+			val pick = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+			return try {
+				startActivityForResult(Intent.createChooser(pick, null), PICK_FILE)
+				true
+			} catch (_: ActivityNotFoundException) {
+				fileCallback = null
+				false
+			}
+		}
+	}
+
+	private companion object {
+		const val ASSET_ROOT = "file:///android_asset/"
+		const val LAUNCHER = ASSET_ROOT + "launcher.html"
+		const val PICK_FILE = 7
+		const val BG = 0xFF0C0C0C.toInt()
+		val HOST_RE = Regex("^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$")
+		val PATHS = setOf("/", "/ls", "/perform", "/nodes", "/map")
+
+		/** Private-network addresses, .local names, and WLED's setup access point (4.3.2.1). */
+		fun isLocalHost(h: String?): Boolean {
+			if (h.isNullOrEmpty()) return false
+			if (h.endsWith(".local") || !h.contains('.')) return true
+			val p = h.split('.').map { it.toIntOrNull() ?: return false }
+			if (p.size != 4) return false
+			return p[0] == 10 || p[0] == 127 || (p[0] == 192 && p[1] == 168) || (p[0] == 172 && p[1] in 16..31) ||
+				(p[0] == 169 && p[1] == 254) || (p[0] == 4 && p[1] == 3 && p[2] == 2 && p[3] == 1)
+		}
+	}
+}
