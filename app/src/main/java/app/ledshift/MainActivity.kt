@@ -216,7 +216,7 @@ class MainActivity : Activity() {
 		const val PICK_FILE = 7
 		const val BG = 0xFF0C0C0C.toInt()
 		val HOST_RE = Regex("^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$")
-		val PATHS = setOf("/", "/ls", "/perform", "/nodes", "/map")
+		val PATHS = setOf("/", "/ls", "/ls#settings", "/perform", "/nodes", "/map")
 
 		/** Private-network addresses, .local names, and WLED's setup access point (4.3.2.1). */
 		fun isLocalHost(h: String?): Boolean {

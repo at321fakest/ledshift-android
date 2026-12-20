@@ -18,8 +18,11 @@ body {
 	background-size: 24px 24px;
 }
 header { display: flex; align-items: center; justify-content: space-between; padding: 18px 0 14px; }
-.brand { font-weight: 300; letter-spacing: .18em; font-size: 18px; }
+.brand { font-weight: 300; letter-spacing: .18em; font-size: 18px; width: fit-content; }
 .brand b { font-weight: 700; color: var(--ac); }
+.hd { display: flex; gap: 8px; }
+#look { padding: 8px 10px; display: flex; align-items: center; }
+#look svg { width: 18px; height: 18px; }
 button {
 	font: inherit; color: var(--tx); background: var(--s3); border: 1px solid var(--line);
 	border-radius: 6px; padding: 8px 14px; cursor: pointer;
@@ -39,6 +42,7 @@ h2 span { font-weight: 400; letter-spacing: .04em; text-transform: none; }
 	background: rgba(204, 136, 51, .12); border: 1px solid rgba(204, 136, 51, .45); border-radius: 6px; padding: 8px 8px 8px 12px;
 }
 .upd[hidden] { display: none; }
+.upd { background: color-mix(in srgb, var(--ac) 12%, transparent); border-color: color-mix(in srgb, var(--ac) 45%, transparent); }
 .upd button { background: var(--ac); color: #140c02; border-color: transparent; font-weight: 600; flex: none; }
 .upd button:disabled { opacity: .5; }
 .banner { background: #2a1513; border: 1px solid #5a2a24; color: #f2b8b0; border-radius: 6px; padding: 10px 12px; margin-top: 4px; }
@@ -48,6 +52,8 @@ h2 span { font-weight: 400; letter-spacing: .04em; text-transform: none; }
 	box-shadow: inset 0 0 0 1px var(--line);
 }
 .card::before, .card::after { content: ""; position: absolute; width: 16px; height: 16px; border-color: var(--ac); border-style: solid; pointer-events: none; }
+.card::before { border-color: var(--ac1, var(--ac)); }
+.card::after { border-color: var(--ac2, var(--ac)); }
 .card::before { left: 0; top: 0; border-width: 1.5px 0 0 1.5px; }
 .card::after { right: 0; bottom: 0; border-width: 0 1.5px 1.5px 0; }
 .card.stock::before, .card.stock::after { border-color: var(--dim); }
@@ -55,14 +61,14 @@ h2 span { font-weight: 400; letter-spacing: .04em; text-transform: none; }
 .top { display: flex; align-items: center; gap: 8px; padding-right: 28px; }
 .nm { font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag { font-size: 10px; letter-spacing: .12em; padding: 2px 6px; border-radius: 3px; background: var(--s3); color: var(--mut); flex: none; }
-.tag.ls { color: var(--ac); background: rgba(204, 136, 51, .12); }
+.tag.ls { color: var(--ac); background: color-mix(in srgb, var(--ac) 12%, transparent); }
 .meta { color: var(--mut); font-size: 12.5px; margin-top: 4px; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; }
 .bars i { width: 3px; background: var(--s4); }
 .bars i.on { background: var(--ok); }
 .go { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
 .go button { flex: 1 1 0; padding: 9px 4px; font-size: 13px; min-width: 56px; background: var(--s2); }
-.go button.pri { background: var(--ac); color: #140c02; border-color: transparent; font-weight: 600; }
+.go button.pri { background: var(--acg, var(--ac)); color: #140c02; border-color: transparent; font-weight: 600; }
 .note { color: var(--mut); font-size: 12.5px; margin-top: 10px; }
 .x { position: absolute; top: 8px; right: 8px; background: none; border: 0; color: var(--dim); font-size: 20px; padding: 2px 8px; line-height: 1; }
 .empty { color: var(--mut); padding: 18px 2px; }
@@ -78,8 +84,8 @@ footer { margin-top: 28px; text-align: center; }
 </head>
 <body>
 <header>
-	<div class="brand">LED<b>SHIFT</b></div>
-	<button id="scan"><i></i><span>Scan</span></button>
+	<div class="brand" id="brand"><span>LED</span><b>SHIFT</b></div>
+	<div class="hd"><button id="look" aria-label="Look and logo" title="Look and logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="10" r="1.3"/><circle cx="12" cy="7.5" r="1.3"/><circle cx="15.5" cy="10" r="1.3"/></svg></button><button id="scan"><i></i><span>Scan</span></button></div>
 </header>
 <div id="upd" class="upd" hidden><span id="updText"></span><button id="updBtn">Update</button></div>
 <div id="err" class="banner" hidden></div>
@@ -104,6 +110,54 @@ const $ = id => document.getElementById(id);
 let devices = load();
 let foundNow = new Set();
 let scanning = false;
+
+// ---------- look ----------
+// The look (theme, accent, logo) is set in Settings on a LEDshift controller (Home, gear) and kept
+// there as /lsui.json; this page takes the newest copy it finds and remembers it. Same names and
+// colours as lsui.js in the firmware.
+const LOOK_KEY = 'ls-ui';
+const THEMES = {
+	graphite: { bg: '#0B0C0F', s1: '#16181D', s2: '#1F2228', line: '#2A2E36', tx: '#ECEDEF', mut: '#9BA1AB' },
+	black: { bg: '#000000', s1: '#0E0F12', s2: '#17191D', line: '#24272E', tx: '#ECEDEF', mut: '#959BA5' },
+	slate: { bg: '#0D1117', s1: '#161B22', s2: '#1F2630', line: '#2D3642', tx: '#E6EDF3', mut: '#8B96A5' },
+	ember: { bg: '#0E0B0A', s1: '#1A1513', s2: '#241D1A', line: '#3A2E28', tx: '#EFE6E1', mut: '#A8978E' }
+};
+const ACCENTS = { amber: '#FFB547', coral: '#FF7A5C', magenta: '#FF4FA3', violet: '#A98BFF', cyan: '#3CCBFF', lime: '#A6E35D', white: '#EDEDED' };
+const AURORA = [[0, '#6EF2C3'], [128, '#58A6FF'], [255, '#B97CFF']];
+const gradCss = (stops, deg) => 'linear-gradient(' + (deg || 90) + 'deg,' + stops.map(([p, c]) => c + ' ' + (p / 2.55).toFixed(1) + '%').join(',') + ')';
+function lookGet() { try { return JSON.parse(localStorage.getItem(LOOK_KEY)) || null; } catch (e) { return null; } }
+function applyLook(s) {
+	s = s || { logo: 'fade' }; // before any controller has sent a look: white fading into Aurora
+	const st = document.documentElement.style, t = THEMES[s.theme];
+	if (t) { st.setProperty('--bg', t.bg); st.setProperty('--s1', t.s1); st.setProperty('--s2', t.s1); st.setProperty('--s3', t.s2); st.setProperty('--s4', t.line); st.setProperty('--tx', t.tx); st.setProperty('--mut', t.mut); }
+	const grad = s.accent === 'grad' && s.grad && Array.isArray(s.grad.stops) && s.grad.stops.length > 1 ? s.grad.stops : null;
+	const acc = grad ? grad[0][1] : ACCENTS[s.accent] || '#cc8833';
+	st.setProperty('--ac', acc);
+	// gradient accent: card corners take its two ends, main buttons the gradient
+	st.setProperty('--ac1', grad ? grad[0][1] : acc);
+	st.setProperty('--ac2', grad ? grad[grad.length - 1][1] : acc);
+	if (grad) st.setProperty('--acg', gradCss(grad)); else st.removeProperty('--acg');
+	// logo: white fading into a gradient, white + accent, white + gradient, all gradient or all white
+	const lg = (s.logoGrad && s.logoGrad.stops) || grad || AURORA, b = $('brand'), clip = 'background:' + gradCss(lg) + ';-webkit-background-clip:text;background-clip:text;color:transparent';
+	const tx = t ? t.tx : '#e8e8e8';
+	const fade = 'background:linear-gradient(90deg,' + tx + ' 0%,' + tx + ' 38%,' + lg.map(([p, c]) => c + ' ' + (55 + p / 255 * 45).toFixed(1) + '%').join(',') + ');-webkit-background-clip:text;background-clip:text;color:transparent';
+	const parts = s.logo === 'fade' ? ['color:transparent', 'color:transparent', fade] : s.logo === 'white' ? ['color:' + tx, 'color:' + tx, ''] : s.logo === 'whitegrad' ? ['color:' + tx, clip, ''] : s.logo === 'grad' ? ['color:transparent', 'color:transparent', clip] : ['color:' + tx, 'color:' + acc, ''];
+	b.style.cssText = parts[2]; b.firstChild.style.cssText = parts[0]; b.lastChild.style.cssText = parts[1];
+}
+const lookTried = new Set();
+// takes a controller's look when it is newer than the one this page has
+function fetchLook(host) {
+	if (lookTried.has(host)) return;
+	lookTried.add(host);
+	const ac = new AbortController();
+	setTimeout(() => ac.abort(), 4000);
+	fetch('http://' + host + '/lsui.json', { cache: 'no-store', signal: ac.signal }).then(r => r.ok ? r.json() : null).then(s => {
+		const mine = lookGet();
+		if (!s || (mine && (mine.at || 0) >= (s.at || 0))) return;
+		localStorage.setItem(LOOK_KEY, JSON.stringify(s));
+		applyLook(s);
+	}).catch(() => {});
+}
 
 function load() {
 	try { const d = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(d)) return d; } catch (e) {}
@@ -187,13 +241,14 @@ window.lsFound = function (info) {
 	devices = devices.filter(o => o.host !== info.host || idOf(o) === id);
 	foundNow.add(id);
 	save(); render();
+	if (info.ls) fetchLook(info.host);
 };
 
 window.lsScanDone = function () { scanning = false; render(); };
 
 function scan() {
 	if (!app) { showErr('Open this page inside the LEDshift app.'); return; }
-	scanning = true; foundNow = new Set(); render();
+	scanning = true; foundNow = new Set(); lookTried.clear(); render();
 	app.scan(JSON.stringify(devices.map(d => d.host)));
 }
 
@@ -212,6 +267,11 @@ window.lsUpdate = function (u) {
 function showErr(msg) { const e = $('err'); e.textContent = msg; e.hidden = !msg; }
 
 $('scan').onclick = scan;
+// the look is set on a controller: open the first LEDshift one at Settings
+$('look').onclick = () => {
+	const d = devices.find(o => o.ls && foundNow.has(idOf(o))) || devices.find(o => o.ls);
+	if (d) open(d, '/ls#settings'); else showErr('Look and logo are set on a LEDshift controller: scan for one first.');
+};
 $('updBtn').onclick = () => { if (app) app.installUpdate(); };
 $('add').onsubmit = ev => {
 	ev.preventDefault();
@@ -222,6 +282,7 @@ $('add').onsubmit = ev => {
 	$('addr').value = '';
 };
 
+applyLook(lookGet());
 const m = /#err=([^&]*)/.exec(location.hash);
 if (m) showErr("Couldn't reach " + decodeURIComponent(m[1]) + '. Check that it is powered and on the same WiFi.');
 if (app) $('ver').textContent = 'LEDshift app ' + app.version();

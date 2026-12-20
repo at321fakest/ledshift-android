@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 	<color name="bg">#0C0C0C</color>
+	<color name="ic_bg">#121318</color>
 	<color name="accent">#CC8833</color>
 
 	<style name="LS" parent="@android:style/Theme.Material.NoActionBar">

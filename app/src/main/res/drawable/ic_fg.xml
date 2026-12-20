@@ -1,14 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 3x3 pixel grid with the diagonal lit, inside corner brackets. Safe zone is the centre 66dp. -->
+<!-- A comet of pixels running round a hexagon: dots grow through the Hologram gradient to a white head. Drawn in the 108dp adaptive-icon box; the launcher shows the centre 72dp. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
 	android:width="108dp"
 	android:height="108dp"
 	android:viewportWidth="108"
 	android:viewportHeight="108">
-	<path android:fillColor="#4D3A24"
-		android:pathData="M49,39a5,5 0 1,0 10,0a5,5 0 1,0 -10,0 M64,39a5,5 0 1,0 10,0a5,5 0 1,0 -10,0 M34,54a5,5 0 1,0 10,0a5,5 0 1,0 -10,0 M64,54a5,5 0 1,0 10,0a5,5 0 1,0 -10,0 M34,69a5,5 0 1,0 10,0a5,5 0 1,0 -10,0 M49,69a5,5 0 1,0 10,0a5,5 0 1,0 -10,0" />
-	<path android:fillColor="#CC8833"
-		android:pathData="M33,39a6,6 0 1,0 12,0a6,6 0 1,0 -12,0 M48,54a6,6 0 1,0 12,0a6,6 0 1,0 -12,0 M63,69a6,6 0 1,0 12,0a6,6 0 1,0 -12,0" />
-	<path android:strokeColor="#CC8833" android:strokeWidth="2" android:strokeAlpha="0.55"
-		android:pathData="M28,28h9 M28,28v9 M80,80h-9 M80,80v-9" />
+	<path android:fillColor="#FF6EC7" android:pathData="M53.09,36.00a0.91,0.91 0 1,0 1.81,0a0.91,0.91 0 1,0 -1.81,0" />
+	<path android:fillColor="#D66CD3" android:pathData="M56.90,38.25a1.00,1.00 0 1,0 2.00,0a1.00,1.00 0 1,0 -2.00,0" />
+	<path android:fillColor="#AD6ADF" android:pathData="M60.70,40.50a1.09,1.09 0 1,0 2.18,0a1.09,1.09 0 1,0 -2.18,0" />
+	<path android:fillColor="#8368EC" android:pathData="M64.51,42.75a1.18,1.18 0 1,0 2.36,0a1.18,1.18 0 1,0 -2.36,0" />
+	<path android:fillColor="#5C82E7" android:pathData="M68.32,45.00a1.27,1.27 0 1,0 2.55,0a1.27,1.27 0 1,0 -2.55,0" />
+	<path android:fillColor="#36A1DE" android:pathData="M68.22,49.50a1.37,1.37 0 1,0 2.73,0a1.37,1.37 0 1,0 -2.73,0" />
+	<path android:fillColor="#0FC1D5" android:pathData="M68.13,54.00a1.46,1.46 0 1,0 2.91,0a1.46,1.46 0 1,0 -2.91,0" />
+	<path android:fillColor="#1CD6C6" android:pathData="M68.04,58.50a1.55,1.55 0 1,0 3.10,0a1.55,1.55 0 1,0 -3.10,0" />
+	<path android:fillColor="#4CE5B5" android:pathData="M67.95,63.00a1.64,1.64 0 1,0 3.28,0a1.64,1.64 0 1,0 -3.28,0" />
+	<path android:fillColor="#7CF3A3" android:pathData="M63.96,65.25a1.73,1.73 0 1,0 3.46,0a1.73,1.73 0 1,0 -3.46,0" />
+	<path android:fillColor="#A5F29D" android:pathData="M59.97,67.50a1.82,1.82 0 1,0 3.65,0a1.82,1.82 0 1,0 -3.65,0" />
+	<path android:fillColor="#C5DDAA" android:pathData="M55.98,69.75a1.92,1.92 0 1,0 3.83,0a1.92,1.92 0 1,0 -3.83,0" />
+	<path android:fillColor="#E5C7B7" android:pathData="M51.99,72.00a2.01,2.01 0 1,0 4.01,0a2.01,2.01 0 1,0 -4.01,0" />
+	<path android:fillColor="#FDB5C3" android:pathData="M48.00,69.75a2.10,2.10 0 1,0 4.20,0a2.10,2.10 0 1,0 -4.20,0" />
+	<path android:fillColor="#F2AECC" android:pathData="M44.02,67.50a2.19,2.19 0 1,0 4.38,0a2.19,2.19 0 1,0 -4.38,0" />
+	<path android:fillColor="#E8A7D4" android:pathData="M40.03,65.25a2.28,2.28 0 1,0 4.56,0a2.28,2.28 0 1,0 -4.56,0" />
+	<path android:fillColor="#DDA0DD" android:pathData="M36.04,63.00a2.37,2.37 0 1,0 4.75,0a2.37,2.37 0 1,0 -4.75,0" />
+	<path android:fillColor="#FFFFFF" android:pathData="M35.58,58.50a2.83,2.83 0 1,0 5.67,0a2.83,2.83 0 1,0 -5.67,0" />
+	<path android:fillColor="#2C2E38" android:pathData="M37.50,54.00a0.91,0.91 0 1,0 1.81,0a0.91,0.91 0 1,0 -1.81,0" />
+	<path android:fillColor="#2C2E38" android:pathData="M37.50,49.50a0.91,0.91 0 1,0 1.81,0a0.91,0.91 0 1,0 -1.81,0" />
+	<path android:fillColor="#2C2E38" android:pathData="M37.50,45.00a0.91,0.91 0 1,0 1.81,0a0.91,0.91 0 1,0 -1.81,0" />
+	<path android:fillColor="#2C2E38" android:pathData="M41.40,42.75a0.91,0.91 0 1,0 1.81,0a0.91,0.91 0 1,0 -1.81,0" />
+	<path android:fillColor="#2C2E38" android:pathData="M45.30,40.50a0.91,0.91 0 1,0 1.81,0a0.91,0.91 0 1,0 -1.81,0" />
+	<path android:fillColor="#2C2E38" android:pathData="M49.20,38.25a0.91,0.91 0 1,0 1.81,0a0.91,0.91 0 1,0 -1.81,0" />
 </vector>
