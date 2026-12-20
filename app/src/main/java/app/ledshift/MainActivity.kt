@@ -29,6 +29,7 @@ import android.window.OnBackInvokedDispatcher
 class MainActivity : Activity() {
 	private lateinit var web: WebView
 	private lateinit var finder: DeviceFinder
+	private lateinit var updater: Updater
 	@Volatile private var onLauncher = true
 	private var clearHistoryOnLoad = false
 	private var fileCallback: ValueCallback<Array<Uri>>? = null
@@ -74,11 +75,18 @@ class MainActivity : Activity() {
 			onFound = { j -> toLauncher("lsFound", j.toString()) },
 			onDone = { toLauncher("lsScanDone", "") },
 		)
+		updater = Updater(this) { j -> toLauncher("lsUpdate", j.toString()) }
+		updater.onInstallIntent(intent)
 
 		if (Build.VERSION.SDK_INT >= 33) {
 			onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }
 		}
 		if (state == null || web.restoreState(state) == null) web.loadUrl(LAUNCHER)
+	}
+
+	override fun onNewIntent(intent: Intent) {
+		super.onNewIntent(intent)
+		updater.onInstallIntent(intent)
 	}
 
 	@Deprecated("Used below Android 13 only")
@@ -132,7 +140,18 @@ class MainActivity : Activity() {
 
 	/** Called from the launcher page. Device pages get the same object, so every call checks onLauncher. */
 	inner class Bridge {
-		@JavascriptInterface fun scan() { if (onLauncher) finder.scan() }
+		/** [knownJson]: JSON array of addresses the launcher remembers. */
+		@JavascriptInterface fun scan(knownJson: String) {
+			if (!onLauncher) return
+			val known = try {
+				val a = org.json.JSONArray(knownJson)
+				(0 until a.length()).map { a.optString(it) }.filter { HOST_RE.matches(it) }.take(32)
+			} catch (_: Exception) { emptyList() }
+			finder.scan(known)
+		}
+
+		@JavascriptInterface fun checkUpdate() { if (onLauncher) updater.check() }
+		@JavascriptInterface fun installUpdate() { if (onLauncher) updater.install() }
 
 		@JavascriptInterface fun probe(host: String) {
 			if (onLauncher && HOST_RE.matches(host)) finder.probe(host)

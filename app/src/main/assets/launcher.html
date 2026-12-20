@@ -34,6 +34,13 @@ h2 {
 	color: var(--mut); margin: 22px 0 10px; display: flex; justify-content: space-between;
 }
 h2 span { font-weight: 400; letter-spacing: .04em; text-transform: none; }
+.upd {
+	display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px;
+	background: rgba(204, 136, 51, .12); border: 1px solid rgba(204, 136, 51, .45); border-radius: 6px; padding: 8px 8px 8px 12px;
+}
+.upd[hidden] { display: none; }
+.upd button { background: var(--ac); color: #140c02; border-color: transparent; font-weight: 600; flex: none; }
+.upd button:disabled { opacity: .5; }
 .banner { background: #2a1513; border: 1px solid #5a2a24; color: #f2b8b0; border-radius: 6px; padding: 10px 12px; margin-top: 4px; }
 .card {
 	position: relative; background: var(--s1); margin-bottom: 12px; padding: 14px 14px 12px;
@@ -74,6 +81,7 @@ footer { margin-top: 28px; text-align: center; }
 	<div class="brand">LED<b>SHIFT</b></div>
 	<button id="scan"><i></i><span>Scan</span></button>
 </header>
+<div id="upd" class="upd" hidden><span id="updText"></span><button id="updBtn">Update</button></div>
 <div id="err" class="banner" hidden></div>
 
 <h2>Controllers <span id="status"></span></h2>
@@ -186,12 +194,25 @@ window.lsScanDone = function () { scanning = false; render(); };
 function scan() {
 	if (!app) { showErr('Open this page inside the LEDshift app.'); return; }
 	scanning = true; foundNow = new Set(); render();
-	app.scan();
+	app.scan(JSON.stringify(devices.map(d => d.host)));
 }
+
+// Called by the app with update progress: available, permission, downloading, installing, error.
+window.lsUpdate = function (u) {
+	const box = $('upd'), btn = $('updBtn'), txt = $('updText');
+	box.hidden = false;
+	btn.disabled = false; btn.hidden = false;
+	if (u.state === 'available') { txt.textContent = 'LEDshift ' + u.version + ' is available.'; btn.textContent = 'Update'; }
+	else if (u.state === 'permission') { txt.textContent = 'Allow LEDshift to install updates, then come back and tap Update.'; btn.textContent = 'Update'; }
+	else if (u.state === 'downloading') { txt.textContent = 'Downloading update' + (u.pct >= 0 ? ' ' + u.pct + '%' : '…'); btn.disabled = true; }
+	else if (u.state === 'installing') { txt.textContent = 'Confirm the install when Android asks.'; btn.hidden = true; }
+	else if (u.state === 'error') { txt.textContent = 'Update failed: ' + u.msg; btn.textContent = 'Retry'; }
+};
 
 function showErr(msg) { const e = $('err'); e.textContent = msg; e.hidden = !msg; }
 
 $('scan').onclick = scan;
+$('updBtn').onclick = () => { if (app) app.installUpdate(); };
 $('add').onsubmit = ev => {
 	ev.preventDefault();
 	const host = $('addr').value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
@@ -206,6 +227,7 @@ if (m) showErr("Couldn't reach " + decodeURIComponent(m[1]) + '. Check that it i
 if (app) $('ver').textContent = 'LEDshift app ' + app.version();
 render();
 scan();
+if (app) app.checkUpdate();
 </script>
 </body>
 </html>

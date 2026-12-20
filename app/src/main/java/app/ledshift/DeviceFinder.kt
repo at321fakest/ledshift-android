@@ -39,13 +39,26 @@ class DeviceFinder(
 	private var discovery: NsdManager.DiscoveryListener? = null
 	@Volatile private var scanId = 0
 
-	/** Starts a fresh scan; results arrive through onFound, then onDone once the sweep ends. */
-	fun scan() = main.post {
+	/**
+	 * Starts a fresh scan; results arrive through onFound, then onDone once the sweep ends.
+	 * [known] are addresses the launcher already remembers: they are asked directly, with a
+	 * longer timeout, so they are found even when the sweep cannot work out the subnet.
+	 */
+	fun scan(known: List<String>) = main.post {
 		val id = ++scanId
 		seen.clear()
+		for (h in known) probeKnown(h)
 		startNsd()
 		main.postDelayed({ if (id == scanId) stopNsd() }, NSD_WINDOW_MS)
 		sweep(id)
+	}
+
+	private fun probeKnown(host: String) {
+		if (!seen.add(host)) return
+		probePool.execute {
+			val info = fetchInfo(host, KNOWN_TIMEOUT_MS)
+			if (info != null) onFound(info) else seen.remove(host) // let the sweep try it again
+		}
 	}
 
 	/** Checks one address the user typed in; reports an error object when nothing answers. */
@@ -64,7 +77,9 @@ class DeviceFinder(
 		if (!seen.add(host)) { after?.invoke(); return }
 		try {
 			pool.execute {
-				fetchInfo(host, SWEEP_TIMEOUT_MS)?.let(onFound)
+				val info = fetchInfo(host, SWEEP_TIMEOUT_MS)
+				// A slow reply should not hide a controller: mDNS or a later sweep may ask again.
+				if (info != null) onFound(info) else seen.remove(host)
 				after?.invoke()
 			}
 		} catch (_: Exception) { after?.invoke() }
@@ -82,16 +97,22 @@ class DeviceFinder(
 		}
 	}
 
-	/** First address of the phone's WiFi/Ethernet subnet and how many hosts to sweep (capped at a /22). */
+	/**
+	 * First address of the phone's WiFi/Ethernet subnet and how many hosts to sweep (capped at a /22).
+	 * Looks at every network, not just the "active" one: with a VPN such as Tailscale switched on,
+	 * the active network is the VPN and its address says nothing about the home LAN.
+	 */
+	@Suppress("DEPRECATION")
 	private fun localSubnet(): Pair<Int, Int>? {
 		val cm = ctx.getSystemService(ConnectivityManager::class.java)
-		val net = cm.activeNetwork ?: return null
-		val caps = cm.getNetworkCapabilities(net) ?: return null
-		if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return null
-		val lp = cm.getLinkProperties(net) ?: return null
-		val la = lp.linkAddresses.firstOrNull { it.address is Inet4Address && !it.address.isLoopbackAddress } ?: return null
-		val prefix = la.prefixLength.coerceIn(MIN_PREFIX, 30)
-		val ip = ByteBuffer.wrap(la.address.address).int
+		val lan = cm.allNetworks.mapNotNull { net ->
+			val caps = cm.getNetworkCapabilities(net) ?: return@mapNotNull null
+			if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@mapNotNull null
+			if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return@mapNotNull null
+			cm.getLinkProperties(net)?.linkAddresses?.firstOrNull { it.address is Inet4Address && it.address.isSiteLocalAddress }
+		}.firstOrNull() ?: return null
+		val prefix = lan.prefixLength.coerceIn(MIN_PREFIX, 30)
+		val ip = ByteBuffer.wrap(lan.address.address).int
 		val mask = -1 shl (32 - prefix)
 		return Pair(ip and mask, (1 shl (32 - prefix)) - 2)
 	}
@@ -160,7 +181,8 @@ class DeviceFinder(
 
 	private companion object {
 		const val SWEEP_THREADS = 24
-		const val SWEEP_TIMEOUT_MS = 450
+		const val SWEEP_TIMEOUT_MS = 600
+		const val KNOWN_TIMEOUT_MS = 2000
 		const val MANUAL_TIMEOUT_MS = 3000
 		const val NSD_WINDOW_MS = 12_000L
 		const val MIN_PREFIX = 22
