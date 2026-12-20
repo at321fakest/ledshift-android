@@ -69,6 +69,10 @@ h2 span { font-weight: 400; letter-spacing: .04em; text-transform: none; }
 .go { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
 .go button { flex: 1 1 0; padding: 9px 4px; font-size: 13px; min-width: 56px; background: var(--s2); }
 /* a gradient accent runs down the whole screen: each button shows the one colour where it sits */
+/* Corners setting from the controllers' look: small or square corners, round things stay round */
+html.ls-soft *, html.ls-soft *::before, html.ls-soft *::after { border-radius: 4px !important; }
+html.ls-sq *, html.ls-sq *::before, html.ls-sq *::after { border-radius: 0 !important; }
+html.ls-soft #scan i, html.ls-sq #scan i { border-radius: 50% !important; }
 .go button.pri { background: var(--acg, var(--ac)) fixed; color: #140c02; border-color: transparent; font-weight: 600; }
 .note { color: var(--mut); font-size: 12.5px; margin-top: 10px; }
 .x { position: absolute; top: 8px; right: 8px; background: none; border: 0; color: var(--dim); font-size: 20px; padding: 2px 8px; line-height: 1; }
@@ -138,6 +142,17 @@ function applyLook(s) {
 	st.setProperty('--ac1', grad ? grad[0][1] : acc);
 	st.setProperty('--ac2', grad ? grad[grad.length - 1][1] : acc);
 	if (grad) st.setProperty('--acg', gradCss(grad, 180)); else st.removeProperty('--acg');
+	document.documentElement.classList.toggle('ls-soft', s.corners === 'soft');
+	document.documentElement.classList.toggle('ls-sq', s.corners === 'square');
+	// card borders, text colour and font (same choices as Settings in the controller's pages)
+	const bd = { accent: acc, white: 'rgba(255,255,255,.75)', none: 'transparent' }[s.border];
+	if (bd) st.setProperty('--line', bd); else st.removeProperty('--line');
+	const txc = { white: '#FFFFFF', warm: '#F4EADB', cool: '#E2ECFF', accent: acc }[s.text];
+	if (txc) st.setProperty('--tx', txc);
+	const fo = { light: ['"sans-serif-light", system-ui, sans-serif', 300], condensed: ['"sans-serif-condensed", "Roboto Condensed", "Arial Narrow", sans-serif'], mono: ['ui-monospace, "Roboto Mono", "Droid Sans Mono", Consolas, monospace'], serif: ['"Noto Serif", Georgia, serif'], wide: ['system-ui, sans-serif', 0, '.06em'] }[s.font];
+	document.body.style.fontFamily = fo ? fo[0] : '';
+	document.body.style.fontWeight = fo && fo[1] ? fo[1] : '';
+	document.body.style.letterSpacing = fo && fo[2] ? fo[2] : '';
 	// logo: white fading into a gradient, white + accent, white + gradient, all gradient or all white
 	const lg = (s.logoGrad && s.logoGrad.stops) || grad || AURORA, b = $('brand'), clip = 'background:' + gradCss(lg) + ';-webkit-background-clip:text;background-clip:text;color:transparent';
 	const tx = t ? t.tx : '#e8e8e8';
