@@ -5,6 +5,8 @@
 	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 	<uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 	<uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+	<!-- Phone mic to the lights (off until switched on in Settings). -->
+	<uses-permission android:name="android.permission.RECORD_AUDIO" />
 	<!-- Self-update from GitHub releases; Android still asks before each install. -->
 	<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 

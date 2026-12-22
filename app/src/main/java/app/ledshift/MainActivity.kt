@@ -1,10 +1,12 @@
 package app.ledshift
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
@@ -33,6 +35,8 @@ class MainActivity : Activity() {
 	@Volatile private var onLauncher = true
 	private var clearHistoryOnLoad = false
 	private var fileCallback: ValueCallback<Array<Uri>>? = null
+	private val mic = MicStreamer()
+	private val prefs by lazy { getSharedPreferences("ledshift", MODE_PRIVATE) }
 
 	@SuppressLint("SetJavaScriptEnabled")
 	override fun onCreate(state: Bundle?) {
@@ -121,10 +125,29 @@ class MainActivity : Activity() {
 		web.saveState(out)
 	}
 
-	override fun onResume() { super.onResume(); web.onResume() }
-	override fun onPause() { web.onPause(); super.onPause() }
+	// The phone mic streams while the app is on screen and the user has it switched on.
+	override fun onResume() {
+		super.onResume()
+		web.onResume()
+		if (micWanted() && micAllowed()) { mic.setHosts(micHosts(prefs.getString("micHosts", null))); mic.start() }
+	}
+	override fun onPause() { mic.stop(); web.onPause(); super.onPause() }
+
+	private fun micWanted() = prefs.getBoolean("mic", false)
+	private fun micHosts(json: String?): List<String> = try {
+		val a = org.json.JSONArray(json ?: "[]")
+		(0 until a.length()).map { a.optString(it) }.filter { HOST_RE.matches(it) && isLocalHost(it.substringBefore(':')) }.distinct().take(32)
+	} catch (_: Exception) { emptyList() }
+	private fun micAllowed() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+	override fun onRequestPermissionsResult(req: Int, perms: Array<out String>, results: IntArray) {
+		if (req != MIC_PERMISSION) return super.onRequestPermissionsResult(req, perms, results)
+		if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) { if (micWanted()) mic.start() }
+		else prefs.edit().putBoolean("mic", false).apply()
+	}
 
 	override fun onDestroy() {
+		mic.stop()
 		finder.close()
 		web.destroy()
 		super.onDestroy()
@@ -163,6 +186,30 @@ class MainActivity : Activity() {
 		}
 
 		@JavascriptInterface fun version(): String = versionName()
+
+		/**
+		 * Phone mic to the controllers. Device pages call these too (the WebView only shows
+		 * pages from the local network). [hostsJson]: JSON array of controller addresses.
+		 */
+		@JavascriptInterface fun micStart(hostsJson: String) {
+			val list = micHosts(hostsJson)
+			mic.setHosts(list)
+			prefs.edit().putBoolean("mic", true).putString("micHosts", org.json.JSONArray(list).toString()).apply()
+			runOnUiThread { if (micAllowed()) mic.start() else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC_PERMISSION) }
+		}
+
+		@JavascriptInterface fun micStop() {
+			prefs.edit().putBoolean("mic", false).apply()
+			mic.stop()
+		}
+
+		/** {"on":streaming,"want":switched on,"perm":allowed,"lv":[six levels 0..1]} */
+		@JavascriptInterface fun micState(): String {
+			val o = org.json.JSONObject()
+			o.put("on", mic.isRunning); o.put("want", micWanted()); o.put("perm", micAllowed())
+			o.put("lv", org.json.JSONArray(mic.levels.map { Math.round(it * 1000) / 1000.0 }))
+			return o.toString()
+		}
 	}
 
 	private inner class Client : WebViewClient() {
@@ -214,6 +261,7 @@ class MainActivity : Activity() {
 		const val ASSET_ROOT = "file:///android_asset/"
 		const val LAUNCHER = ASSET_ROOT + "launcher.html"
 		const val PICK_FILE = 7
+		const val MIC_PERMISSION = 8
 		const val BG = 0xFF0C0C0C.toInt()
 		val HOST_RE = Regex("^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$")
 		val PATHS = setOf("/", "/ls", "/ls#settings", "/perform", "/nodes", "/map")
