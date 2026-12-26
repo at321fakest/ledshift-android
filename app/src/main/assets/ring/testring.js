@@ -1030,6 +1030,23 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 		return { n: Math.max(2, order.length), rows };
 	}
 
+	/*
+		Tap tempo. tap(now, pos): now in ms, pos = where the loop is, in beats. From the second tap on it
+		gives {bpm, p}: the tempo of the last taps, and the whole beat nearest to pos, so that beats fall
+		on the taps. A pause starts over; the first tap gives null.
+	*/
+	const TAP_GAP_MS = 2500, TAP_KEEP = 8;
+	function tapper() {
+		let taps = [];
+		return (now, pos) => {
+			if (now - taps[taps.length - 1] > TAP_GAP_MS) taps = [];
+			taps.push(now);
+			if (taps.length > TAP_KEEP) taps.shift();
+			if (taps.length < 2) return null;
+			return { bpm: num(Math.round(600000 * (taps.length - 1) / (now - taps[0])) / 10, RANGE.bpm), p: Math.max(0, Math.round(pos)) };
+		};
+	}
+
 	// ---------- kept across restarts ----------
 	// writes SEQ to /lsseq.json, which the controller reads when it starts, unless it is there already
 	const kept = {};
@@ -1043,7 +1060,7 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 		if (r.ok) kept[base] = text;
 	}
 
-	return { MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, keep };
+	return { MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, keep };
 });
 // AI: end
 
@@ -1371,6 +1388,7 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 				delete q.p;
 				if (o.ls.sq.r && !o.ls.sq.u) delete q.u;
 				if (q.on && !was.on) seqPos = 0;
+				if (o.ls.sq.p >= 0) seqPos = o.ls.sq.p;
 				S.ls = { sq: self.LSSeq.write(self.LSSeq.read(q)) };
 				S.ps = -1;
 			}

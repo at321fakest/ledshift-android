@@ -255,6 +255,7 @@ function connect(host) {
 			c.top = d.state.seg.reduce((m, g) => Math.max(m, g.id), 0);
 			c.segs = LSUI.noTemp(d.state).seg;
 			c.state = d.state;
+			c.seqAt = performance.now();
 			readSteps(c);
 			updGroups();
 			if (!board && host === hosts[0]) loadBoard();
@@ -294,7 +295,7 @@ function updGroups() {
 	const c0 = conns[hosts[0]];
 	grp = c0 && c0.segs ? LSUI.activeGroup(c0.segs) : '';
 	// only buttons that step through effects or set a value on "Everything" follow the chosen group
-	const need = !!board && board.widgets.some(w => w.action && !w.part && !/^(power|preset|nextps|flash|strobe|blackout)$/.test(w.action));
+	const need = !!board && board.widgets.some(w => w.action && !w.part && !/^(power|preset|nextps|flash|strobe|blackout|seqtap)$/.test(w.action));
 	if (!need) grp = '';
 	LSUI.renderChips(gId('grpRow'), need ? names : [], grp, pickGroup);
 }
@@ -588,7 +589,7 @@ const lit = {}; // button id -> is it on (Toggle)
 const level = {}, anim = {}; // button id -> how far it is up, 0..1, and its running fade
 let board = null, editing = false, lastState = null, fxCount = 200, psIds = [];
 let palIds = [], palNames = []; // palette IDs a palette knob steps through (custom palettes first), names by ID
-const wv = {}, wGrab = {}, wPrev = {};
+const wv = {}, wGrab = {}, wPrev = {}, wTap = {}; // wTap: the taps of a tempo button
 let previews = [];
 
 const isGraph = c => !!c && c.fx >= 0 && c.segFx === c.fx;
@@ -643,6 +644,14 @@ const ACTIONS = {
 	flash: { n: 'Solid color', color: true, held: true, down: w => holdDown(w, hexRgb(w.color)), up: w => holdUp(w) },
 	strobe: { n: 'Strobe color', color: true, held: true, rate: true, down: w => holdDown(w, hexRgb(w.color), c => strobeFx(c, w)), up: w => holdUp(w) },
 	blackout: { n: 'Blackout', held: true, down: w => holdDown(w, [0, 0, 0]), up: w => holdUp(w) },
+	seqtap: { n: 'Tap sequence tempo', down: w => {
+		const now = performance.now(), tap = wTap[w.id] || (wTap[w.id] = LSSeq.tapper()), list = (w.host ? [w.host] : hosts).map(h => conns[h]).filter(c => c && !LSSeq.isEmpty(seqOf(c)));
+		if (!list.length) { toast('No sequence yet: make one in Layers', true); return; }
+		const q0 = seqOf(list[0]), r = tap(now, q0.on ? (q0.p || 0) + (now - (list[0].seqAt || now)) / 60000 * q0.bpm : 0);
+		if (!r) return;
+		list.forEach(c => { const q = seqOf(c); q.bpm = r.bpm; if (q.on) { q.p = r.p; c.seqAt = now; } sendTo(c, { ls: { sq: q.on ? { bpm: r.bpm, p: r.p } : { bpm: r.bpm } } }); layoutSoon(c.host); });
+		boardSync();
+	} },
 	set: { n: 'Set a value', val: 'Value', down: w => {
 		const t = TARGETS[w.target] || TARGETS.bri;
 		wPrev[w.id] = readFor(w, t);
@@ -995,7 +1004,7 @@ function drawW(w) {
 		glow.style.opacity = !on && (!w.action || act && act.held) ? (level[w.id] || 0) * 0.8 : 0;
 		glow.style.background = tint || (act && act.held ? '#000' : '');
 		el.style.boxShadow = tint ? 'inset 0 -5px 0 ' + tint : '';
-		el.querySelector('.wm').textContent = act && w.part && partName(w.part) !== w.label ? partName(w.part) : !m ? '' : w.maps.length > 1 ? w.maps.length + ' parameters' : m.a === 'look' ? 'Look' : mapLabel(m) === w.label ? '' : w.label === m.n || w.label === m.l ? (w.label === m.n ? m.l : m.n) : mapLabel(m);
+		el.querySelector('.wm').textContent = w.action === 'seqtap' ? (LSSeq.isEmpty(seqOf(conns[w.host || hosts[0]] || {})) ? 'No sequence' : +seqOf(conns[w.host || hosts[0]]).bpm.toFixed(1) + ' BPM') : act && w.part && partName(w.part) !== w.label ? partName(w.part) : !m ? '' : w.maps.length > 1 ? w.maps.length + ' parameters' : m.a === 'look' ? 'Look' : mapLabel(m) === w.label ? '' : w.label === m.n || w.label === m.l ? (w.label === m.n ? m.l : m.n) : mapLabel(m);
 		return;
 	}
 	if (w.type === 'slider') {

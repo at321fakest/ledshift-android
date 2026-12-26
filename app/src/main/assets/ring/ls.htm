@@ -321,6 +321,13 @@ button.icon svg { width: 22px; height: 22px; }
 .sqcols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 .sqcols > * { height: 44px; min-height: 0; border-radius: 12px; padding: 0; border: 1px solid var(--line); width: 100%; }
 .sqcols > .on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--acc); }
+#seqTempo { display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; gap: 8px; }
+#seqTempo button { padding: 0; height: 60px; font-size: 22px; touch-action: manipulation; }
+#seqTap { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#seqTap b { font-size: 20px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+#seqTap span { font-size: 12px; color: var(--mut); }
+#seqTap.beat { border-color: var(--acc); }
+#seqTap:active { background: var(--s2); }
 #seqUnits { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) 62px; gap: 6px; flex-grow: 1; }
 #seqUnits button { padding: 0; min-height: 36px; font-size: 13px; }
 #seqUnits button.on { border-color: var(--acc); color: var(--acc); }
@@ -334,7 +341,7 @@ button.icon svg { width: 22px; height: 22px; }
 #seqMap .at { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--tx); }
 .sqkinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .sqkinds button { padding: 0; font-size: 13px; }
-.sqkinds button.on, #seqPats button.on { border-color: var(--acc); color: var(--acc); }
+.sqkinds button.on { border-color: var(--acc); color: var(--acc); }
 #toast { position: fixed; left: 50%; bottom: 80px; transform: translateX(-50%); background: var(--s2); border: 1px solid var(--line); padding: 10px 14px; border-radius: 12px; font-size: 13px; display: none; z-index: 20; max-width: 92%; }
 #toast.err { border-color: var(--err); }
 @media (min-width: 720px) { main { max-width: 680px; width: 100%; margin: 0 auto; } }
@@ -3072,12 +3079,12 @@ function seqPos(c) {
 	const q = c.state.ls && c.state.ls.sq;
 	return q && q.on ? (q.p || 0) + (performance.now() - (c.seqAt || 0)) / 60000 * q.bpm : -1;
 }
-function seqSend(patch) { // patch: only these settings; none: everything
+function seqSend(patch, at) { // patch: only these settings; none: everything. at: the beat to be on now
 	if (patch && patch.includes('r')) patch = patch.concat('u'); // the unit its times are in
-	const c = ctl[cur], full = LSSeq.write(seq), old = c.state.ls && c.state.ls.sq, p = seq.on && old && old.on ? seqPos(c) : 0;
+	const c = ctl[cur], full = LSSeq.write(seq), old = c.state.ls && c.state.ls.sq, p = at != null ? at : seq.on && old && old.on ? seqPos(c) : 0;
 	c.state.ls = Object.assign({}, c.state.ls, { sq: Object.assign({}, full, { p }) });
 	c.seqAt = performance.now();
-	send(cur, { ls: { sq: patch ? Object.assign({}, ...patch.map(k => ({ [k]: full[k] }))) : full } });
+	send(cur, { ls: { sq: Object.assign({}, patch ? Object.assign({}, ...patch.map(k => ({ [k]: full[k] }))) : full, at != null ? { p: at } : null) } });
 }
 function seqRename(c, was, now) {
 	const q = c.state.ls && c.state.ls.sq;
@@ -3143,12 +3150,14 @@ function drawSeq() {
 	if (seqLive) { seqLive.stop(); seqLive = null; }
 	box.innerHTML = `<div class="top"><button class="icon" data-a="back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg></button>
 		<div><h1>Sequence</h1><div class="mut" id="seqHint"></div></div><button data-a="play"></button></div>
-		<canvas class="live"></canvas><div class="chips" id="seqPats"></div>
+		<canvas class="live"></canvas>
+		<div id="seqTempo"><button data-a="slow" aria-label="1 BPM slower">−</button><button id="seqTap" aria-label="Tap tempo"><b></b><span>Tap to the beat</span></button><button data-a="fast" aria-label="1 BPM faster">+</button></div>
+		<div class="chips" id="seqPats"></div>
 		<div class="line"><span class="mut" style="width:34px">Grid</span><div id="seqUnits"></div></div><div id="seqGrid"></div>
 		<div id="seqNav"><button data-a="prev" aria-label="Earlier">‹</button><div id="seqMap" role="img" aria-label="The whole loop"></div><button data-a="next" aria-label="Later">›</button></div>
 		<div class="line"><span class="mut grow">Beats in the loop</span><button data-a="less" aria-label="One beat less" style="width:48px;padding:0;font-size:20px">−</button><b id="seqN" style="min-width:22px;text-align:center"></b><button data-a="more" aria-label="One beat more" style="width:48px;padding:0;font-size:20px">+</button></div>
 		<div class="sqkinds"></div><div class="sqways"></div><div class="sqcols"></div><div id="seqVals" style="display:grid;gap:4px"></div>
-		<div class="pairbtns"><button data-a="tap">Tap tempo</button><button data-a="clear">Clear</button></div>`;
+		<div class="pairbtns"><button data-a="clear">Clear</button></div>`;
 	seqLive = LSLive.attach(box.querySelector('canvas'), cur, { len: ledCount(c), maxH: 210, stripH: 34, rings: rings, view: LSUI.get().bgView });
 	const act = (a, fn) => { box.querySelector(`[data-a=${a}]`).onclick = fn; };
 	act('back', () => { if (history.state && history.state.fx) history.back(); else closeSeq(); });
@@ -3168,15 +3177,12 @@ function drawSeq() {
 	gId('seqMap').onpointerdown = e => { try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {} jump(e); };
 	gId('seqMap').onpointermove = e => { if (e.buttons) jump(e); };
 	act('clear', () => { seq.rows = []; seqPat = ''; seq.on = false; seqSend(); drawSeqTop(); drawSeqGrid(); });
-	const taps = [];
-	act('tap', () => {
-		const t = performance.now();
-		if (t - taps[taps.length - 1] > TAP_GAP_MS) taps.length = 0;
-		taps.push(t); if (taps.length > 8) taps.shift();
-		if (taps.length < 2) return;
-		seq.bpm = Math.max(LSSeq.RANGE.bpm[0], Math.min(LSSeq.RANGE.bpm[1], Math.round(60000 * (taps.length - 1) / (t - taps[0]))));
-		seqSend(['bpm']); drawSeqVals();
-	});
+	const tap = LSSeq.tapper(), nudge = d => { seq.bpm = Math.max(LSSeq.RANGE.bpm[0], Math.min(LSSeq.RANGE.bpm[1], Math.round(seq.bpm) + d)); seqSend(['bpm']); drawSeqVals(); };
+	gId('seqTap').onpointerdown = () => { // when the finger lands, not when it lifts
+		const r = tap(performance.now(), Math.max(0, seqPos(c)));
+		if (r) { seq.bpm = r.bpm; seqSend(['bpm'], seq.on ? r.p : null); drawSeqVals(); }
+	};
+	act('slow', () => nudge(-1)); act('fast', () => nudge(1));
 	const pats = gId('seqPats');
 	[['down', rings ? 'Inward' : 'Down'], ['up', rings ? 'Outward' : 'Up'], ['back', 'Back and forth'], ['random', 'Random'], ['all', 'All together']].forEach(([k, n]) => {
 		const b = el('button', '', n); b.dataset.k = k;
@@ -3320,14 +3326,17 @@ function drawSeqVals() {
 	box.innerHTML = '';
 	[['bpm', 'BPM', 1, 0, 1], ['at', 'Attack s', 1, 2, 2], ['ho', 'Hold %', 100, 0, 1], ['de', 'Decay s', 1, 2, 2], ['am', 'Layers %', 100, 0, 1]].concat(used(LSSeq.COMET, LSSeq.FIRE) ? [['tl', 'Tail %', 100, 0, 1]] : [], used(LSSeq.STROBE) ? [['sr', 'Strobe / beat', 1, 0, 1]] : []).forEach(([k, label, unit, digits, bend]) => {
 		const [lo, hi] = LSSeq.RANGE[k];
-		box.appendChild(valueRow({ label, lo: lo * unit, hi: hi * unit, unit, digits, bend }, () => seq[k], v => { seq[k] = v; seqSend([k]); }));
+		box.appendChild(valueRow({ label, lo: lo * unit, hi: hi * unit, unit, digits, bend }, () => seq[k], v => { seq[k] = v; seqSend([k]); if (k === 'bpm') drawSeqBpm(); }));
 	});
+	drawSeqBpm();
 	box.appendChild(el('div', 'mut', 'Layers: how bright their own effects are between beats. A longer block makes a wipe or comet slower.'));
 }
+function drawSeqBpm() { gId('seqTap').querySelector('b').textContent = +seq.bpm.toFixed(1) + ' BPM'; }
 function seqTick() {
 	if (gId('seqSheet').hidden) return;
 	const pos = seqPos(ctl[cur]), at = pos < 0 ? -1 : (pos % seq.n) * LSSeq.TICKS, bar = gId('seqMap').querySelector('.at');
 	if (bar) bar.style.cssText = at < 0 ? 'display:none' : `left:${at / seq.n / LSSeq.TICKS * 100}%`;
+	gId('seqTap').classList.toggle('beat', pos >= 0 && pos % 1 < 0.2);
 	gId('seqGrid').querySelectorAll('i').forEach(x => x.classList.toggle('now', at >= +x.dataset.s && at < +x.dataset.s + seqUnit));
 	gId('seqGrid').querySelectorAll('b').forEach(x => x.classList.toggle('now', at >= +x.dataset.s && at < +x.dataset.e));
 	requestAnimationFrame(seqTick);
