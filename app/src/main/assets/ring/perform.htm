@@ -184,6 +184,7 @@ body.editing #dock { display: flex; }
 <script src="lslive.js"></script>
 <script src="lsgraph.js"></script>
 <script src="lsstack.js"></script>
+<script src="lsseq.js"></script>
 <script src="lsplay.js"></script>
 <script>
 window.__noDevBanner = true;
@@ -380,11 +381,13 @@ function applyState(s) {
 	boardSync();
 }
 // presets: the looks a button can play, and the ones Next preset steps through
-let looks = []; // [id, name]
+let looks = [], lookSeq = {}; // [id, name]; which of them bring a sequence
 async function loadPresets() {
 	try {
 		const ps = await fetchJson(hosts[0], '/presets.json'), ok = k => +k > 0 && ps[k] && Object.keys(ps[k]).length && ps[k].n !== LSUI.LAYOUT_PS;
 		psIds = Object.keys(ps).filter(ok).map(Number).sort((a, b) => a - b);
+		lookSeq = {};
+		psIds.forEach(k => { lookSeq[k] = !!(ps[k].ls && ps[k].ls.sq); });
 		looks = psIds.filter(k => Array.isArray(ps[k].seg) && (!ps[k].lsp || String(ps[k].lsp) === 'look')).map(k => [k, ps[k].n || 'Preset ' + k]);
 	} catch (e) {}
 }
@@ -489,6 +492,8 @@ async function saveLayouts() {
 		try {
 			const ps = await fetchJson(h, '/presets.json', { cache: 'no-store' }), id = +Object.keys(ps).find(k => ps[k] && ps[k].n === LSUI.LAYOUT_PS) || 0;
 			if (id) await postJson(h, '/json/state', { psave: id, n: LSUI.LAYOUT_PS, ib: true, sb: true });
+			const c = conns[h];
+			if (c && c.info && c.info.ls && c.info.ls.seq) await LSSeq.keep(url(h, ''), seqOf(c));
 		} catch (e) {}
 	}
 }
@@ -499,11 +504,13 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { if 
 	targets(m): where map m (lsplay.js) reaches now, [{c, g, top, rec, p}]: controller, layer, its
 	segment on top, and for a step its record and slider. Empty = nothing it can move at the moment.
 */
+const seqOf = c => c.state && c.state.ls && c.state.ls.sq;
 function targets(m) {
 	const out = [], aim = LSPlay.AIMS[m.a];
 	(m.h ? [m.h] : hosts).forEach(h => {
 		const c = conns[h];
 		if (!c || !c.segs) return;
+		if (aim && aim.sq) { if (!LSSeq.isEmpty(seqOf(c))) out.push({ c }); return; }
 		if (m.a === 'look' || (aim && aim.all)) { if (m.a !== 'look' || looks.some(q => q[0] === m.v)) out.push({ c }); return; }
 		c.segs.filter(g => partOk(c, g) && (m.l === '*' || LSUI.segName(g) === m.l)).forEach(g => {
 			const top = LSUI.stepsOf(g, c.segs) || g;
@@ -524,7 +531,8 @@ const shown = (m, v) => { const q = specOf(m); return +(v * q.unit).toFixed(q.di
 function readMap(m) {
 	const t = targets(m)[0];
 	if (!t) return null;
-	const { c, g, top } = t;
+	const { c, g, top } = t, sq = (LSPlay.AIMS[m.a] || {}).sq;
+	if (sq) return +seqOf(c)[sq];
 	switch (m.a) {
 		case 'step': return LSPlay.get(t.p);
 		case 'look': return c.state && c.state.ps === m.v ? 1 : 0;
@@ -546,6 +554,8 @@ function writeMap(m, v) {
 			if (p.f !== 'gate') keepSoon(h + ':' + rec.slot);
 			return;
 		}
+		const sq = (LSPlay.AIMS[m.a] || {}).sq;
+		if (sq) { const x = sq === 'on' ? +on : Math.round(v * 1000) / 1000; seqOf(c)[sq] = x; sendTo(c, { ls: { sq: { [sq]: x } } }); layoutSoon(h); return; }
 		if (m.a === 'look') { if (on) playLook(c, m.v); return; }
 		if (m.a === 'power') { c.state.on = on; if (h === hosts[0]) ui.on = on; sendTo(c, { on }); return; }
 		if (m.a === 'bri') { c.state.bri = Math.max(1, byte); sendTo(c, { bri: c.state.bri }); layoutSoon(h); return; }
@@ -566,7 +576,7 @@ function writeMap(m, v) {
 function playLook(c, id) {
 	Object.keys(recs).forEach(k => { if (k.startsWith(c.host + ':')) { dirty.delete(k); delete recs[k]; } });
 	c.gp = null;
-	sendTo(c, { on: true, ps: id, ls: { reload: true } }); // reload: values moved in memory go back too
+	sendTo(c, { on: true, ps: id, ls: { reload: true, sq: lookSeq[id] ? undefined : { on: 0 } } }); // reload: values moved in memory go back too; a look without a sequence stops it
 }
 
 // ---------- board ----------
@@ -1509,6 +1519,10 @@ function openPick(w, key, at, done, stay) {
 		['bri', 'power'].forEach(a => { if (btn || !A[a].sw) line(LSPlay.mapAim(h, '*', a)); });
 		box.appendChild(mk('h3', '', 'All layers at once'));
 		['opacity', 'pal', 'tm'].forEach(a => line(LSPlay.mapAim(h, '*', a)));
+		if (hosts.some(x => conns[x] && !LSSeq.isEmpty(seqOf(conns[x])))) {
+			box.appendChild(mk('h3', '', 'Sequence'));
+			Object.keys(A).filter(a => A[a].sq && (btn || !A[a].sw)).forEach(a => line(LSPlay.mapAim(h, '*', a)));
+		}
 	} else if (pickAt === 'looks') looks.forEach(([v, n]) => line({ h: hosts[0], l: '*', a: 'look', v, n, lo: 0, hi: 1 }));
 	else {
 		const [h, l] = pickAt.split('\t'), c = conns[h], g = layersOf(c).find(x => LSUI.segName(x) === l), rec = recOf(c, g), hasFx = !rec || !!LSUI.stepsOf(g, c.segs);

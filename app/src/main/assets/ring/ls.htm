@@ -296,6 +296,30 @@ button.icon svg { width: 22px; height: 22px; }
 .logo b { font-weight: 700; }
 .prog { height: 6px; border-radius: 3px; background: var(--s2); overflow: hidden; }
 .prog div { height: 100%; width: 0; background: var(--acc); }
+/* sequence editor */
+#seqSheet { position: fixed; inset: 0; z-index: 15; background: var(--bg); overflow-y: auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+#seqSheet[hidden] { display: none; }
+#seqIn { max-width: 560px; margin: 0 auto; padding: 12px 16px 24px; display: flex; flex-direction: column; gap: 12px; }
+#seqIn .top { display: flex; align-items: center; gap: 10px; }
+#seqIn .top > div { flex-grow: 1; min-width: 0; }
+#seqIn canvas.live { width: 100%; background: #07080A; border-radius: 12px; }
+#seqPats { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 16px; }
+#seqPats button { flex: none; min-height: 40px; border-radius: 20px; padding: 0 14px; font-size: 13px; }
+#seqGrid { display: grid; gap: 6px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.sqrow { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; align-items: center; }
+.sqrow > span { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sqcells { position: relative; height: 52px; display: grid; }
+.sqcells i { margin: 0 2px; border-radius: 10px; border: 1px solid var(--line); background: var(--s1); }
+.sqcells i.beat { background: var(--s2); }
+.sqcells i.now { border-color: var(--acc); }
+.sqcells b { position: absolute; top: 0; bottom: 0; margin: 0 2px; border-radius: 10px; border: 1px solid rgba(255,255,255,.25); pointer-events: none; }
+.sqcells b.now { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--acc); }
+.sqcols { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.sqcols > * { height: 44px; min-height: 0; border-radius: 12px; padding: 0; border: 1px solid var(--line); width: 100%; }
+.sqcols > .on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--acc); }
+.sqkinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.sqkinds button { padding: 0; font-size: 13px; }
+.sqkinds button.on, #seqPats button.on, #seqPg button.on { border-color: var(--acc); color: var(--acc); }
 #toast { position: fixed; left: 50%; bottom: 80px; transform: translateX(-50%); background: var(--s2); border: 1px solid var(--line); padding: 10px 14px; border-radius: 12px; font-size: 13px; display: none; z-index: 20; max-width: 92%; }
 #toast.err { border-color: var(--err); }
 @media (min-width: 720px) { main { max-width: 680px; width: 100%; margin: 0 auto; } }
@@ -351,6 +375,7 @@ button.icon svg { width: 22px; height: 22px; }
 	</div>
 	<div id="fxGrid"></div>
 </div>
+<div id="seqSheet" hidden role="dialog" aria-label="Sequence"><div id="seqIn"></div></div>
 <div id="toast"></div>
 
 <script src="lsmap.js"></script>
@@ -358,6 +383,7 @@ button.icon svg { width: 22px; height: 22px; }
 <script src="lsfx.js"></script>
 <script src="lsgraph.js"></script>
 <script src="lsstack.js"></script>
+<script src="lsseq.js"></script>
 <script src="lsplay.js"></script>
 <script>
 window.__noDevBanner = true;
@@ -407,7 +433,7 @@ function postJson(host, path, obj) {
 function send(host, obj) {
 	const c = ctl[host];
 	if (!c) return;
-	if (obj.seg || obj.on != null || obj.bri != null) layoutChanged(host, false);
+	if (obj.seg || obj.on != null || obj.bri != null || (obj.ls && obj.ls.sq)) layoutChanged(host, false);
 	lookSoon();
 	const q = c.q || (c.q = { top: {}, segs: {} });
 	for (const k in obj) {
@@ -419,6 +445,7 @@ function send(host, obj) {
 			const gp = q.gp || (q.gp = {}), m = gp[obj.ls.gp[0]] || (gp[obj.ls.gp[0]] = {});
 			for (let j = 1; j + 1 < obj.ls.gp.length; j += 2) m[obj.ls.gp[j]] = obj.ls.gp[j + 1];
 		}
+		else if (k === 'ls' && obj.ls && obj.ls.sq) q.top.ls = Object.assign({}, q.top.ls, { sq: Object.assign({}, q.top.ls && q.top.ls.sq, obj.ls.sq) });
 		else q.top[k] = obj[k];
 	}
 	pump(c);
@@ -446,7 +473,10 @@ function pump(c) {
 
 // ---------- data ----------
 function applyState(c, s) {
+	const old = c.state;
 	c.state = LSUI.noTemp(s);
+	if (old && old.ls && c.q && c.q.top.ls && c.q.top.ls.sq) c.state.ls = old.ls; // a newer sequence is on its way
+	else c.seqAt = performance.now();
 	if (tab === 'tLights') updLights();
 	lookSoon();
 }
@@ -454,7 +484,7 @@ async function refresh(host) {
 	const c = ctl[host];
 	try {
 		const d = await fetchJson(host, '/json/si');
-		c.ok = true; c.state = LSUI.noTemp(d.state); c.info = d.info;
+		c.ok = true; c.state = LSUI.noTemp(d.state); c.info = d.info; c.seqAt = performance.now();
 	} catch (e) { c.ok = false; }
 }
 async function loadLists(host) {
@@ -616,7 +646,7 @@ function lookIds() { return Object.keys(presets).filter(k => +k > 0 && isLook(pr
 // is everything the look sets as it was saved
 function lookSame(p, s) {
 	const want = lookSegs(p), name = (q, v) => v || '';
-	if (want.length !== s.seg.length || (p.bri != null && p.bri !== s.bri)) return false;
+	if (want.length !== s.seg.length || (p.bri != null && p.bri !== s.bri) || !LSSeq.same(p.ls && p.ls.sq, s.ls && s.ls.sq)) return false;
 	return want.every((q, i) => {
 		const g = s.seg.find(x => x.id === (q.id != null ? q.id : i));
 		return !!g && LOOK_SEG.every(k => k === 'n' ? name(q, q.n) === name(g, g.n) : q[k] === undefined || JSON.stringify(q[k]) === JSON.stringify(g[k]));
@@ -730,7 +760,7 @@ async function saveLook(id, name) {
 		const max = (c.info && c.info.leds && c.info.leds.maxseg) || 32;
 		for (let i = 0; i < max; i++) if (!seg.some(x => x.id === i)) seg.push({ id: i, stop: 0 });
 		const lsv = looks(c, '').map(g => { const L = layerOf(g); let pal = (L.m || g).pal; if (L.steps.length) { const own = []; eachColour(L.steps, x => own.push(x.pal)); if (own.length && own[0] >= 0) pal = own[0]; } return [g.stop - g.start, pal]; });
-		await postJson(host, '/json/state', { psave: id, n: name, o: true, lsp: ['look'], lsv, on: true, bri: s.bri, seg });
+		await postJson(host, '/json/state', { psave: id, n: name, o: true, lsp: ['look'], lsv, on: true, bri: s.bri, seg, ls: hasSeq(c) ? { sq: seqOf(s) } : undefined });
 		await new Promise(r => setTimeout(r, 300)); // presets.json is written right away for API presets
 		presets = await fetchJson(host, '/presets.json', { cache: 'no-store' });
 		if (!isLook(presets[id])) throw new Error('the controller did not keep it');
@@ -748,7 +778,7 @@ async function playLook(id) {
 	Object.keys(stacks).forEach(k => { if (k.startsWith(host + ':')) delete stacks[k]; });
 	c.q = null;
 	try {
-		await postJson(host, '/json/state', { ps: id, ls: { reload: true } }); // reload: sliders moved in memory only go back too
+		await postJson(host, '/json/state', { ps: id, ls: { reload: true, sq: presets[id].ls && presets[id].ls.sq ? undefined : { on: 0 } } }); // reload: sliders moved in memory only go back too; a look without a sequence stops it
 		await new Promise(r => setTimeout(r, 400)); // it is applied after the answer
 		const s = LSUI.noTemp(await fetchJson(host, '/json/state', { cache: 'no-store' }));
 		if (cur !== host) return;
@@ -838,6 +868,7 @@ function updLayers() {
 	if (!c || !c.state) { box.innerHTML = '<div class="empty">Controller offline.</div>'; return; }
 	const grp = curGroup();
 	const list = looks(c, grp), open = openLayerId(list);
+	if (hasSeq(c)) box.appendChild(seqCard(c));
 	list.forEach(g => {
 		const L = layerOf(g);
 		box.appendChild(L.old ? pairCard(g, L.m) : layerCard(L, g.id === open));
@@ -899,6 +930,7 @@ async function saveLayout(host) {
 		if (!leds || leds.bootps !== id) body.bootps = id;
 		await postJson(host, '/json/state', body);
 		if (leds) leds.bootps = id;
+		if (hasSeq(c)) await LSSeq.keep(url(host, ''), c.state.ls && c.state.ls.sq);
 	} catch (e) { layoutDirty.add(host); }
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) flushStacks(cur).then(() => [...layoutDirty].forEach(saveLayout)); });
@@ -1324,6 +1356,7 @@ function openRename(g, m) {
 		const segs = [{ id: g.id, n }];
 		if (m) segs.push({ id: m.id, n });
 		sh.hidden = true;
+		seqRename(c, segName(g), n || `Layer ${g.id + 1}`);
 		segChange(segs);
 	};
 	card.querySelector('[data-a=cancel]').onclick = () => sh.hidden = true;
@@ -3002,9 +3035,204 @@ function bindFx() {
 		updCue();
 		if (fxCat === '★') renderFxGrid();
 	};
-	window.addEventListener('popstate', () => { if (!gId('fxSheet').hidden) closeFx(); });
+	window.addEventListener('popstate', () => { if (!gId('fxSheet').hidden) closeFx(); if (!gId('seqSheet').hidden) closeSeq(); });
 }
 // puts the chosen effect (cueFx) on the lights of the gallery's layer, a tap on an effect
+// ---------- sequence ----------
+/*
+	A loop of beats over all layers (lsseq.js): each layer is a row, each beat a square. A tap lights a
+	layer on a beat with the chosen color and kind, a drag along the row makes one long block. The
+	controller plays it; this page only guesses where it is (seqPos) to mark the beat.
+*/
+let seq = null, seqBrush = { k: 0, c: 0xFFFFFF }, seqPat = '', seqPage = 0, seqLive = null, seqDrag = null;
+const SEQ_COLORS = [0xFFFFFF, 0xFF2A3C, 0xFF9A1F, 0x18C8FF, 0x8A3CFF], SEQ_PAGE = 8, SEQ_DRAG_PX = 10, SEQ_DIM = 0.2;
+const hasSeq = c => !!(c && c.info && c.info.ls && c.info.ls.seq);
+const seqOf = s => LSSeq.isEmpty(s.ls && s.ls.sq) ? { on: 0 } : LSSeq.write(LSSeq.read(s.ls.sq));
+const cssHex = c => '#' + c.toString(16).padStart(6, '0');
+function seqNames(c) { return [...new Set(looks(c, '').slice().sort((a, b) => (a.startY || 0) - (b.startY || 0) || a.start - b.start).map(segName))]; }
+// three pieces of a strip are drawn as rings, first one outside
+const seqRings = c => { const p = stripPieces(c); return p.length > 1 && p.length < 5 ? p.map(g => [g.start, g.stop]) : null; };
+function seqPos(c) {
+	const q = c.state.ls && c.state.ls.sq;
+	return q && q.on ? (q.p || 0) + (performance.now() - (c.seqAt || 0)) / 60000 * q.bpm : -1;
+}
+function seqSend(patch) { // patch: only these settings; none: everything
+	const c = ctl[cur], full = LSSeq.write(seq), old = c.state.ls && c.state.ls.sq, p = seq.on && old && old.on ? seqPos(c) : 0;
+	c.state.ls = Object.assign({}, c.state.ls, { sq: Object.assign({}, full, { p }) });
+	c.seqAt = performance.now();
+	send(cur, { ls: { sq: patch ? Object.assign({}, ...patch.map(k => ({ [k]: full[k] }))) : full } });
+}
+function seqRename(c, was, now) {
+	const q = c.state.ls && c.state.ls.sq;
+	if (!hasSeq(c) || LSSeq.isEmpty(q) || !q.r.some(r => r[0] === was)) return;
+	seq = LSSeq.read(q);
+	seq.rows.forEach(r => { if (r.l === was) r.l = now; });
+	seqSend(['r']);
+}
+function seqCard(c) {
+	const q = c.state.ls && c.state.ls.sq, none = LSSeq.isEmpty(q), card = el('div', 'card');
+	card.innerHTML = `<div class="line"><button class="lhead"><span class="name">Sequence</span><span class="mut">${none ? 'Light the layers one after another' : `${q.n} steps · ${Math.round(q.bpm)} BPM`}</span></button>
+		${none ? '' : `<label class="sw" title="On or off"><input type="checkbox"${q.on ? ' checked' : ''}><span></span></label>`}<button class="lchev" aria-label="Edit the sequence">›</button></div>`;
+	card.querySelector('.lhead').onclick = card.querySelector('.lchev').onclick = openSeq;
+	const sw = card.querySelector('.sw input');
+	if (sw) sw.onchange = () => { seq = LSSeq.read(c.state.ls.sq); seq.on = sw.checked; seqSend(['on']); };
+	return card;
+}
+function seqFill(kind) {
+	const p = LSSeq.pattern(kind, seqNames(ctl[cur]), seqBrush, seq.n);
+	seq.n = p.n; seq.rows = p.rows; seqPat = kind; seqPage = 0;
+}
+function openSeq() {
+	const c = ctl[cur];
+	seq = LSSeq.read(c.state.ls && c.state.ls.sq);
+	seqPat = ''; seqPage = 0;
+	if (!seq.rows.length) { seqFill('down'); seq.on = true; seqSend(); }
+	if (!(history.state && history.state.fx)) history.pushState({ fx: 1 }, '');
+	gId('seqSheet').hidden = false;
+	drawSeq();
+	requestAnimationFrame(seqTick);
+}
+function closeSeq() {
+	gId('seqSheet').hidden = true;
+	if (seqLive) { seqLive.stop(); seqLive = null; }
+	if (tab === 'tLayers') updLayers();
+	lookSoon();
+}
+const seqKindBg = q => q.k === LSSeq.DARK ? '#000' : q.k === LSSeq.OWN ? 'linear-gradient(135deg, #7a3a86, #b8903a)' : q.k === LSSeq.STROBE ? `repeating-linear-gradient(135deg, ${cssHex(q.c)} 0 5px, #17191f 5px 10px)` : cssHex(q.c);
+function drawSeq() {
+	const c = ctl[cur], box = gId('seqIn'), rings = seqRings(c);
+	if (seqLive) { seqLive.stop(); seqLive = null; }
+	box.innerHTML = `<div class="top"><button class="icon" data-a="back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg></button>
+		<div><h1>Sequence</h1><div class="mut">Tap a square. Drag along a row to hold.</div></div><button data-a="play"></button></div>
+		<canvas class="live"></canvas><div class="chips" id="seqPats"></div><div id="seqGrid"></div>
+		<div class="line"><span class="mut grow">Steps</span><div class="chips" id="seqPg"></div><button data-a="less" aria-label="One step fewer" style="width:48px;padding:0;font-size:20px">−</button><b id="seqN" style="min-width:22px;text-align:center"></b><button data-a="more" aria-label="One step more" style="width:48px;padding:0;font-size:20px">+</button></div>
+		<div class="sqkinds"></div><div class="sqcols"></div><div id="seqVals" style="display:grid;gap:4px"></div>
+		<div class="pairbtns"><button data-a="tap">Tap tempo</button><button data-a="clear">Clear</button></div>`;
+	seqLive = LSLive.attach(box.querySelector('canvas'), cur, { len: ledCount(c), maxH: 210, stripH: 34, rings: rings, view: LSUI.get().bgView });
+	const act = (a, fn) => { box.querySelector(`[data-a=${a}]`).onclick = fn; };
+	act('back', () => { if (history.state && history.state.fx) history.back(); else closeSeq(); });
+	act('play', () => { seq.on = !seq.on; seqSend(['on']); drawSeqTop(); });
+	act('less', () => seqSteps(-1)); act('more', () => seqSteps(1));
+	act('clear', () => { seq.rows = []; seqPat = ''; seq.on = false; seqSend(); drawSeqTop(); drawSeqGrid(); });
+	const taps = [];
+	act('tap', () => {
+		const t = performance.now();
+		if (t - taps[taps.length - 1] > TAP_GAP_MS) taps.length = 0;
+		taps.push(t); if (taps.length > 8) taps.shift();
+		if (taps.length < 2) return;
+		seq.bpm = Math.max(LSSeq.RANGE.bpm[0], Math.min(LSSeq.RANGE.bpm[1], Math.round(60000 * (taps.length - 1) / (t - taps[0]))));
+		seqSend(['bpm']); drawSeqVals();
+	});
+	const pats = gId('seqPats');
+	[['down', rings ? 'Inward' : 'Down'], ['up', rings ? 'Outward' : 'Up'], ['back', 'Back and forth'], ['random', 'Random'], ['all', 'All together']].forEach(([k, n]) => {
+		const b = el('button', '', n); b.dataset.k = k;
+		b.onclick = () => { seqFill(k); seq.on = true; seqSend(); drawSeqTop(); drawSeqGrid(); };
+		pats.appendChild(b);
+	});
+	bindSeqGrid();
+	drawSeqTop(); drawSeqGrid(); drawSeqBrush(); drawSeqVals();
+}
+function seqSteps(d) {
+	const n = Math.max(LSSeq.RANGE.n[0], Math.min(LSSeq.MAX_STEPS, seq.n + d));
+	if (n === seq.n) return;
+	seq.n = n; seq.rows.forEach(r => { r.b = LSSeq.fit(r.b, n); }); seqPat = '';
+	seqPage = d > 0 ? Math.floor((n - 1) / SEQ_PAGE) : Math.min(seqPage, Math.floor((n - 1) / SEQ_PAGE));
+	seqSend(); drawSeqTop(); drawSeqGrid();
+}
+function drawSeqTop() {
+	const b = gId('seqIn').querySelector('[data-a=play]');
+	b.textContent = seq.on ? 'Stop' : 'Play'; b.className = seq.on ? '' : 'pri';
+	gId('seqPats').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.k === seqPat));
+	gId('seqN').textContent = seq.n;
+	const pg = gId('seqPg'); pg.innerHTML = '';
+	if (seq.n > SEQ_PAGE) [0, 1].forEach(i => { const x = el('button', i === seqPage ? 'on' : '', i ? `9–${seq.n}` : '1–8'); x.onclick = () => { seqPage = i; drawSeqTop(); drawSeqGrid(); }; pg.appendChild(x); });
+}
+const seqBlocks = l => { const r = seq.rows.find(x => x.l === l); return r ? r.b : []; };
+function setSeqBlocks(l, b) { const r = seq.rows.find(x => x.l === l); if (r) r.b = b; else seq.rows.push({ l, b }); }
+function drawSeqGrid() {
+	const box = gId('seqGrid'), from = seqPage * SEQ_PAGE, cnt = Math.min(SEQ_PAGE, seq.n - from);
+	box.innerHTML = '';
+	seqNames(ctl[cur]).forEach(l => {
+		const row = el('div', 'sqrow', `<span>${esc(l)}</span>`), cells = el('div', 'sqcells');
+		cells.dataset.l = l; cells.style.gridTemplateColumns = `repeat(${cnt}, minmax(0, 1fr))`;
+		for (let i = 0; i < cnt; i++) { const x = el('i', (from + i) % 4 === 0 ? 'beat' : ''); x.dataset.s = from + i; cells.appendChild(x); }
+		seqBlocks(l).forEach(q => {
+			const a = Math.max(q.s, from), e = Math.min(q.s + q.len, from + cnt);
+			if (e <= a) return;
+			const b = el('b'); b.dataset.s = q.s; b.dataset.e = q.s + q.len;
+			b.style.cssText = `left:${(a - from) / cnt * 100}%;width:calc(${(e - a) / cnt * 100}% - 4px);background:${seqKindBg(q)}`;
+			cells.appendChild(b);
+		});
+		row.appendChild(cells); box.appendChild(row);
+	});
+}
+// a tap toggles a square when the finger lifts; a sideways drag joins squares; up or down scrolls the page
+function bindSeqGrid() {
+	const box = gId('seqGrid'), step = (e, cells) => { const r = cells.getBoundingClientRect(), n = Math.min(SEQ_PAGE, seq.n - seqPage * SEQ_PAGE); return seqPage * SEQ_PAGE + Math.max(0, Math.min(n - 1, Math.floor((e.clientX - r.left) / r.width * n))); };
+	box.onpointerdown = e => {
+		const cells = e.target.closest('.sqcells');
+		if (!cells || e.button > 0) return;
+		try { box.setPointerCapture(e.pointerId); } catch (err) {}
+		seqDrag = { l: cells.dataset.l, rect: cells, x: e.clientX, y: e.clientY, s: step(e, cells), was: seqBlocks(cells.dataset.l), joined: false, to: -1 };
+		seqDrag.at = ev => { const c2 = gId('seqGrid').querySelector(`[data-l="${CSS.escape(seqDrag.l)}"]`); return step(ev, c2); };
+	};
+	box.onpointermove = e => {
+		const d = seqDrag;
+		if (!d) return;
+		if (!d.joined && Math.abs(e.clientX - d.x) < SEQ_DRAG_PX) return;
+		const to = d.at(e);
+		if (to === d.to || (!d.joined && to === d.s)) return;
+		d.joined = true; d.to = to;
+		const hit = d.was.find(q => d.s >= q.s && d.s < q.s + q.len), brush = hit ? { k: hit.k, c: hit.c } : seqBrush; // a block that is dragged longer keeps its color
+		setSeqBlocks(d.l, LSSeq.join(d.was, d.s, to, brush));
+		drawSeqGrid();
+	};
+	box.onpointerup = e => {
+		const d = seqDrag; seqDrag = null;
+		if (!d) return;
+		if (!d.joined) { if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > SEQ_DRAG_PX) return; setSeqBlocks(d.l, LSSeq.tap(d.was, d.s, seqBrush)); }
+		seqPat = ''; seqSend(['r']); drawSeqTop(); drawSeqGrid(); drawSeqVals();
+	};
+	box.onpointercancel = () => { const d = seqDrag; seqDrag = null; if (d && d.joined) { setSeqBlocks(d.l, d.was); drawSeqGrid(); } };
+}
+function drawSeqBrush() {
+	const kinds = gId('seqIn').querySelector('.sqkinds'), cols = gId('seqIn').querySelector('.sqcols');
+	kinds.innerHTML = cols.innerHTML = '';
+	LSSeq.KINDS.forEach((n, k) => {
+		const b = el('button', k === seqBrush.k ? 'on' : '', n);
+		b.onclick = () => {
+			seqBrush = { k, c: seqBrush.c };
+			if (k === LSSeq.OWN && seq.am > 0.9) { seq.am = SEQ_DIM; seqSend(['am']); drawSeqVals(); toast('The layers are dimmed between beats, so their own effect stands out'); }
+			drawSeqBrush(); drawSeqVals();
+		};
+		kinds.appendChild(b);
+	});
+	cols.hidden = seqBrush.k > LSSeq.STROBE;
+	cols.style.display = cols.hidden ? 'none' : '';
+	const pick = c => { seqBrush = { k: seqBrush.k, c }; drawSeqBrush(); };
+	SEQ_COLORS.forEach(c => { const b = el('button', c === seqBrush.c ? 'on' : ''); b.style.background = cssHex(c); b.setAttribute('aria-label', 'Color ' + cssHex(c)); b.onclick = () => pick(c); cols.appendChild(b); });
+	const own = el('input', SEQ_COLORS.includes(seqBrush.c) ? '' : 'on');
+	own.type = 'color'; own.value = cssHex(seqBrush.c); own.setAttribute('aria-label', 'Another color');
+	own.onchange = () => pick(parseInt(own.value.slice(1), 16));
+	cols.appendChild(own);
+}
+function drawSeqVals() {
+	const box = gId('seqVals'), strobe = seqBrush.k === LSSeq.STROBE || seq.rows.some(r => r.b.some(q => q.k === LSSeq.STROBE));
+	box.innerHTML = '';
+	[['bpm', 'BPM', 1, 0, 1], ['at', 'Attack s', 1, 2, 2], ['ho', 'Hold %', 100, 0, 1], ['de', 'Decay s', 1, 2, 2], ['am', 'Layers %', 100, 0, 1]].concat(strobe ? [['sr', 'Strobe / beat', 1, 0, 1]] : []).forEach(([k, label, unit, digits, bend]) => {
+		const [lo, hi] = LSSeq.RANGE[k];
+		box.appendChild(valueRow({ label, lo: lo * unit, hi: hi * unit, unit, digits, bend }, () => seq[k], v => { seq[k] = v; seqSend([k]); }));
+	});
+	box.appendChild(el('div', 'mut', 'Layers: how bright their own effects are between beats.'));
+}
+function seqTick() {
+	if (gId('seqSheet').hidden) return;
+	const pos = seqPos(ctl[cur]), at = pos < 0 ? -1 : Math.floor(pos % seq.n);
+	gId('seqGrid').querySelectorAll('i').forEach(x => x.classList.toggle('now', +x.dataset.s === at));
+	gId('seqGrid').querySelectorAll('b').forEach(x => x.classList.toggle('now', at >= +x.dataset.s && at < +x.dataset.e));
+	requestAnimationFrame(seqTick);
+}
+
 /*
 	"New in nodes": the gallery hands this layer to the node editor on a free graph slot. The editor's
 	Save & use marks the hand-off saved and comes back here; init() then plays the slot on the layer
