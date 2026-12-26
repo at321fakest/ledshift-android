@@ -4,36 +4,44 @@
 	The controller runs it (usermods/ledshift/ls_seq.h, the same sums as gain() here), the Layers page
 	edits it, Play moves its settings, and looks keep it. In the state it is {"ls": {"sq": SEQ}}:
 
-	  on   1 while it runs; turning it on starts at step 1
-	  n    steps in the loop, one per beat         bpm  beats per minute
+	  on   1 while it runs; turning it on starts at the first beat
+	  n    beats in the loop                         bpm  beats per minute
 	  at   attack, seconds                          de   decay, seconds
 	  ho   how much of its last beat a block stays lit, 0..1
 	  am   how bright the layers in it are between beats, 0..1
 	  sr   flashes per beat of a Strobe block
-	  r    [[layer name, step, length, kind, color, step, length, kind, color, ...], ...]
+	  u    16: times in r are in 1/16 of a beat (ticks)
+	  r    [[layer name, block, color, block, color, ...], ...], block = start + 256 * length + 131072 * kind
+	       (without u, from 0.5.0 and 0.5.1: [name, start, length, kind, color, ...] in whole beats)
 	  p    where it is, in beats (only in what the controller sends)
 
 	  tl   length of a comet's tail, as a part of the layer
 
-	In the pages a row is {l: name, b: [{s, len, k, d, c}]}, blocks in order and never over each other.
+	In the pages a row is {l: name, b: [{s, len, k, d, c}]}, s and len in ticks, blocks in order and never
+	over each other.
 	Kinds: 0 Solid, 1 Strobe, 2 the layer's Own effect at full, 3 Dark, and the moving ones, which take
 	their whole block to cross the layer: 4 Wipe, 5 Comet, 6 Fireball, 7 Sparkle. d is the way they go:
 	0 forward, 1 backward, 2 from the middle, 3 to the middle; "kind" in the JSON is k + 8 * d. A color is
-	0xRRGGBB, or LAYER: a Wipe, Comet or Sparkle that shows the layer's own effect.
+	0xRRGGBB, or LAYER: a Wipe, Comet or Sparkle that shows the layer's own effect, or GRAD + a WLED palette
+	id: a gradient. Solid, Strobe and Wipe lay it along the layer (a Wipe the way it goes), a Comet from
+	tail to head, a Fireball by heat, and each LED of a Sparkle has its own place in it.
 */
 (function (root, factory) {
 	if (typeof module === 'object' && module.exports) module.exports = factory();
 	else root.LSSeq = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
 	'use strict';
-	const MAX_STEPS = 16, MAX_ROWS = 16, MAX_BLOCKS = 128, MAX_HZ = 15; // as in ls_seq.h
+	const MAX_STEPS = 16, MAX_ROWS = 16, MAX_BLOCKS = 256, MAX_HZ = 15, TICKS = 16; // as in ls_seq.h
+	const MAX_STAGES = 8, MIN_HOLD = 0.025; // blocks of a layer that still show at once (the latest); a flash lasts at least one frame
 	const SOLID = 0, STROBE = 1, OWN = 2, DARK = 3;
-	const WIPE = 4, COMET = 5, FIRE = 6, SPARKLE = 7, LAYER = 0x1000000;
+	const WIPE = 4, COMET = 5, FIRE = 6, SPARKLE = 7, LAYER = 0x1000000, GRAD = 0x2000000;
+	const gradOf = c => c >= GRAD ? c & 255 : -1; // the palette id of a color that is a gradient, else -1
+	const colorOf = c => c === LAYER || (c >= GRAD && c <= GRAD + 255) ? c : c & 0xFFFFFF;
 	const KINDS = ['Solid', 'Strobe', 'Own effect', 'Dark', 'Wipe', 'Comet', 'Fireball', 'Sparkle'];
 	const WAYS = ['Forward', 'Backward', 'From middle', 'To middle'];
 	const hasColor = k => k !== OWN && k !== DARK, hasWay = k => k >= WIPE && k <= FIRE;
 	// [lowest, highest, default] of each setting
-	const RANGE = { n: [2, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], am: [0, 1, 1], sr: [1, 8, 4], tl: [0.05, 1, 0.35] };
+	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], am: [0, 1, 1], sr: [1, 8, 4], tl: [0.05, 1, 0.35] };
 	const num = (v, [lo, hi, def]) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
 	const clone = b => b.map(q => Object.assign({}, q));
 
@@ -46,12 +54,13 @@
 		(Array.isArray(q.r) ? q.r : []).slice(0, MAX_ROWS).forEach(r => {
 			if (!Array.isArray(r)) return;
 			const b = [];
-			for (let i = 1; i + 3 < r.length; i += 4) b.push({ s: r[i] | 0, len: Math.max(1, r[i + 1] | 0), k: r[i + 2] & 7, d: (r[i + 2] >> 3) & 3, c: r[i + 3] === LAYER ? LAYER : r[i + 3] & 0xFFFFFF });
-			s.rows.push({ l: String(r[0]), b: fit(b, s.n) });
+			if (q.u === TICKS) for (let i = 1; i + 1 < r.length; i += 2) b.push({ s: r[i] & 255, len: Math.max(1, (r[i] >> 8) & 511), k: (r[i] >> 17) & 7, d: (r[i] >> 20) & 3, c: colorOf(r[i + 1]) });
+			else for (let i = 1; i + 3 < r.length; i += 4) b.push({ s: (r[i] | 0) * TICKS, len: Math.max(1, r[i + 1] | 0) * TICKS, k: r[i + 2] & 7, d: (r[i + 2] >> 3) & 3, c: colorOf(r[i + 3]) });
+			s.rows.push({ l: String(r[0]), b: fit(b, s.n * TICKS) });
 		});
 		return s;
 	}
-	// blocks in order, inside n steps, none over another
+	// blocks in order, inside n ticks, none over another
 	function fit(b, n) {
 		let end = 0;
 		return clone(b).sort((x, y) => x.s - y.s).filter(q => {
@@ -65,8 +74,9 @@
 	function write(s) {
 		const q = { on: s.on ? 1 : 0 };
 		Object.keys(RANGE).forEach(k => { q[k] = round(s[k]); });
+		q.u = TICKS;
 		let left = MAX_BLOCKS;
-		q.r = s.rows.filter(r => r.b.length).slice(0, MAX_ROWS).map(r => { const b = r.b.slice(0, left); left -= b.length; return [r.l].concat(...b.map(x => [x.s, x.len, x.k + 8 * (x.d || 0), x.c])); });
+		q.r = s.rows.filter(r => r.b.length).slice(0, MAX_ROWS).map(r => { const b = r.b.slice(0, left); left -= b.length; return [r.l].concat(...b.map(x => [x.s + 256 * x.len + 131072 * (x.k + 8 * (x.d || 0)), x.c])); });
 		return q;
 	}
 	const isEmpty = q => !q || !Array.isArray(q.r) || !q.r.length;
@@ -86,23 +96,25 @@
 	/*
 		The blocks that do something to a layer at pos (beats since it started), older ones first, so that
 		a new one covers the tail of the last. e is how strong, x how far a moving one is, t its age in seconds.
+		grad(palette id) gives a function from 0..1 to [r, g, b]; without it gradients are white.
 	*/
-	function stages(s, blocks, pos) {
+	function stages(s, blocks, pos, grad) {
 		const out = [];
 		if (!blocks.length) return out;
-		const beat = 60 / s.bpm, at = pos % s.n, sr = Math.min(s.sr, MAX_HZ * beat);
+		const beat = 60 / s.bpm, at = (pos % s.n) * TICKS, sr = Math.min(s.sr, MAX_HZ * beat);
 		let cur = blocks.length - 1;
 		while (cur > 0 && blocks[cur].s > at) cur--;
 		if (blocks[cur].s > at) cur = blocks.length - 1; // the last one, from the round before
-		for (let j = 1; j <= blocks.length; j++) {
-			const q = blocks[(cur + j) % blocks.length], age = at >= q.s ? at - q.s : at - q.s + s.n;
+		for (let j = Math.max(1, blocks.length - MAX_STAGES + 1); j <= blocks.length; j++) {
+			const q = blocks[(cur + j) % blocks.length], len = q.len / TICKS, age = (at >= q.s ? at - q.s : at - q.s + s.n * TICKS) / TICKS;
 			if (age > pos) continue; // has not played yet
-			const t = age * beat, x = Math.min(1, age / q.len), flies = q.k === COMET || q.k === FIRE;
-			if (flies && age >= q.len) continue; // out at the far end, tail and all
-			const hold = Math.max(s.at, q.k >= WIPE ? q.len * beat : (q.len - 1 + s.ho) * beat);
+			const t = age * beat, x = Math.min(1, age / len), flies = q.k === COMET || q.k === FIRE;
+			if (flies && age >= len) continue; // out at the far end, tail and all
+			const hold = Math.max(s.at, MIN_HOLD, (q.k >= WIPE ? len : len - Math.min(len, 1) * (1 - s.ho)) * beat);
 			let e = flies ? 1 : t < hold ? (s.at > 0 ? Math.min(1, t / s.at) : 1) : s.de > 0 ? Math.max(0, 1 - (t - hold) / s.de) : 0;
 			if (q.k === STROBE && Math.floor(age * sr * 2) & 1) e = 0;
-			if (e > 0) out.push({ k: q.k, d: q.d || 0, own: q.k === OWN || q.c === LAYER, c: q.k === DARK || q.c === LAYER ? [0, 0, 0] : [q.c >> 16 & 255, q.c >> 8 & 255, q.c & 255], e, x, t, tl: s.tl });
+			const id = q.k === DARK || q.k === OWN ? -1 : gradOf(q.c);
+			if (e > 0) out.push({ k: q.k, g: id < 0 ? null : grad ? grad(id) : () => [255, 255, 255], d: q.d || 0, own: q.k === OWN || q.c === LAYER, c: q.k === DARK || q.c === LAYER ? [0, 0, 0] : [q.c >> 16 & 255, q.c >> 8 & 255, q.c & 255], e, x, t, tl: s.tl });
 		}
 		return out;
 	}
@@ -110,34 +122,38 @@
 	function led(s, st, i, n) {
 		let a = s.am, b = [0, 0, 0];
 		st.forEach(q => {
-			let m = q.e, c = q.c;
+			const u = (i + 0.5) / n;
+			let m = q.e, c = q.c, place = u;
 			if (q.k >= WIPE) {
-				const u = (i + 0.5) / n, v = q.d === 1 ? 1 - u : q.d === 2 ? Math.abs(2 * u - 1) : q.d === 3 ? 1 - Math.abs(2 * u - 1) : u, edge = (q.d > 1 ? 3 : 1.5) / n;
-				if (q.k === WIPE) m *= Math.max(0, Math.min(1, (q.x * (1 + edge) - v) / edge));
+				const v = q.d === 1 ? 1 - u : q.d === 2 ? Math.abs(2 * u - 1) : q.d === 3 ? 1 - Math.abs(2 * u - 1) : u, edge = (q.d > 1 ? 3 : 1.5) / n;
+				if (q.k === WIPE) { m *= Math.max(0, Math.min(1, (q.x * (1 + edge) - v) / edge)); place = v; }
 				else if (q.k === SPARKLE) {
 					const p = q.t * SPARK_HZ + hash(i, 7), cell = Math.floor(p), f = 1 - (p - cell);
 					m *= hash(i, cell + 100) < SPARK_PART ? f * f : 0;
+					place = hash(i, 11);
 				} else {
 					const d = q.x * (1 + q.tl) - v, near = 1 - d / q.tl; // behind the head
 					m = d < 0 ? Math.max(0, 1 + d / edge) : near > 0 ? near * near : 0;
+					place = Math.max(0, Math.min(1, near));
 					if (q.k === FIRE) {
 						const tick = Math.floor(q.t * EMBER_HZ);
 						if (d > edge) m *= 0.5 + 0.5 * hash(i, tick);
 						if (d > 0 && d < q.tl * 1.6 && hash(i, (tick >> 1) + 5000) > 0.96) m = Math.max(m, 0.5); // embers left behind
 						// white hot at the head, then the color, then its strongest part alone (orange turns red)
-						c = c.map(w => m > 0.75 ? w + (255 - w) * (m - 0.75) * 3.2 : w * (w / 255 + (1 - w / 255) * m / 0.75));
+						place = m;
+						if (!q.g) c = c.map(w => m > 0.75 ? w + (255 - w) * (m - 0.75) * 3.2 : w * (w / 255 + (1 - w / 255) * m / 0.75));
 					}
 				}
 			}
+			if (m <= 0) return;
+			if (q.g) c = q.g(place);
 			a = a * (1 - m) + (q.own ? m : 0);
 			b = b.map((w, k) => w * (1 - m) + c[k] * m);
 		});
 		return { a, b };
 	}
-	// for a layer without moving blocks every LED gets the same
-	const still = st => st.every(q => q.k < WIPE);
 	/*
-		The same for a whole layer without moving blocks.
+		The same for a whole layer without moving blocks and gradients.
 	*/
 	function gain(s, blocks, pos) {
 		return blocks.length ? led(s, stages(s, blocks, pos), 0, 1) : { a: 1, b: [0, 0, 0] };
@@ -145,16 +161,23 @@
 
 	// ---------- editing: every one gives a new list ----------
 	const covers = (q, step) => step >= q.s && step < q.s + q.len;
-	// a tap on a square: puts brush {k, d, c} there, changes the block there to it, or takes the same one away
-	function tap(b, step, brush) {
-		const q = b.find(x => covers(x, step));
-		if (!q) return clone(b).concat(Object.assign({ s: step, len: 1 }, brush)).sort((x, y) => x.s - y.s);
+	/*
+		A tap at tick at, on a square of unit ticks: puts brush {k, d, c} on the free part of the square,
+		changes the block there to it, or takes the same one away.
+	*/
+	function tap(b, at, brush, unit) {
+		const q = b.find(x => covers(x, at));
+		if (!q) {
+			let s = Math.floor(at / unit) * unit, end = s + unit;
+			b.forEach(x => { if (x.s > at) end = Math.min(end, x.s); else s = Math.max(s, x.s + x.len); });
+			return clone(b).concat(Object.assign({ s, len: end - s }, brush)).sort((x, y) => x.s - y.s);
+		}
 		if (q.k === brush.k && (!hasColor(q.k) || q.c === brush.c) && (!hasWay(q.k) || (q.d || 0) === (brush.d || 0))) return clone(b.filter(x => x !== q));
 		return b.map(x => Object.assign({}, x, x === q ? brush : null));
 	}
-	// a drag from square from to square to: one long block; those it covers go, those it cuts get shorter
-	function join(b, from, to, brush) {
-		const s = Math.min(from, to), end = Math.max(from, to) + 1, out = [Object.assign({ s, len: end - s }, brush)];
+	// a drag from the square at tick from to the one at to, unit ticks each: one long block; those it covers go, those it cuts get shorter
+	function join(b, from, to, brush, unit) {
+		const s = Math.min(from, to), end = Math.max(from, to) + unit, out = [Object.assign({ s, len: end - s }, brush)];
 		clone(b).forEach(q => {
 			const e = q.s + q.len;
 			if (q.s < s) out.push(Object.assign({}, q, { len: Math.min(e, s) - q.s }));
@@ -163,22 +186,35 @@
 		return out.sort((x, y) => x.s - y.s);
 	}
 	/*
-		Ready-made patterns over layers (names, in order): {n, rows}. down: one after another; up: the other
-		way; back: there and back again; random; all: together, every second beat.
+		Everything in the square of unit ticks at tick at becomes one block that fills the square (and what
+		its blocks reach beyond it), like the first of them. null when there is nothing to merge.
 	*/
-	function pattern(kind, names, brush, n) {
-		const k = names.length, one = i => Object.assign({ s: i, len: 1 }, brush), rows = names.map(l => ({ l, b: [] }));
+	function merge(b, at, unit) {
+		const s = Math.floor(at / unit) * unit, end = s + unit, hit = b.filter(q => q.s < end && q.s + q.len > s);
+		if (!hit.length) return null;
+		const last = hit[hit.length - 1], from = Math.min(s, hit[0].s), to = Math.max(end, last.s + last.len);
+		if (hit.length === 1 && hit[0].s === from && hit[0].len === to - from) return null;
+		return clone(b.filter(q => !hit.includes(q))).concat(Object.assign({}, hit[0], { s: from, len: to - from })).sort((x, y) => x.s - y.s);
+	}
+	/*
+		Ready-made patterns over layers (names, in order): {n, rows}. down: one after another; up: the other
+		way; back: there and back again; random; all: together, every second square. A square is unit ticks;
+		small ones repeat the pattern until its beats are full.
+	*/
+	function pattern(kind, names, brush, n, unit) {
+		const k = names.length, one = i => Object.assign({ s: i * unit, len: unit }, brush), per = TICKS / unit, rows = names.map(l => ({ l, b: [] }));
 		const order = [...Array(k).keys()];
 		if (kind === 'up') order.reverse();
 		if (kind === 'back') for (let i = k - 2; i > 0; i--) order.push(i);
-		if (kind === 'all') { rows.forEach(r => r.b.push(one(0))); return { n: 2, rows }; }
+		if (kind === 'all') { for (let i = 0; i < 2 * per; i += 2) rows.forEach(r => r.b.push(one(i))); return { n: 2, rows }; }
 		if (kind === 'random') {
 			n = Math.max(4, n);
-			for (let i = 0, last = -1; i < n; i++) { let r; do r = Math.floor(Math.random() * k); while (k > 1 && r === last); rows[last = r].b.push(one(i)); }
+			for (let i = 0, last = -1; i < n * per; i++) { let r; do r = Math.floor(Math.random() * k); while (k > 1 && r === last); rows[last = r].b.push(one(i)); }
 			return { n, rows };
 		}
-		order.slice(0, MAX_STEPS).forEach((r, i) => rows[r].b.push(one(i)));
-		return { n: Math.max(2, Math.min(MAX_STEPS, order.length)), rows };
+		order.length = Math.min(order.length, MAX_STEPS);
+		for (let i = 0; i < order.length * per; i++) rows[order[i % order.length]].b.push(one(i));
+		return { n: Math.max(2, order.length), rows };
 	}
 
 	// ---------- kept across restarts ----------
@@ -194,6 +230,6 @@
 		if (r.ok) kept[base] = text;
 	}
 
-	return { MAX_STEPS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, KINDS, WAYS, hasColor, hasWay, RANGE, stages, led, still, read, write, fit, isEmpty, same, gain, tap, join, pattern, keep };
+	return { MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, keep };
 });
 // AI: end
