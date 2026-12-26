@@ -88,6 +88,59 @@
 		board.widgets.push(n);
 		return n;
 	}
+	// ---------- changing the board ----------
+	const MAX_H = 12, overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+	const spots = board => board.widgets.map(q => [q, { x: q.x, y: q.y, w: q.w, h: q.h }]);
+	/*
+		Moves or resizes w to the place `to` ({x, y, w, h}, any of them). from = spots() before the drag, so
+		that every step of it starts at the same board. A control of the same size it lands on takes its
+		old place; others in the way move down.
+	*/
+	function move(board, w, to, from) {
+		if (from) from.forEach(([q, p]) => Object.assign(q, p));
+		const old = { x: w.x, y: w.y, w: w.w, h: w.h };
+		Object.assign(w, to);
+		w.w = Math.max(1, Math.min(COLS, w.w)); w.h = Math.max(1, Math.min(MAX_H, w.h));
+		w.x = Math.max(0, Math.min(COLS - w.w, w.x)); w.y = Math.max(0, w.y);
+		const hit = board.widgets.filter(q => q !== w && overlap(q, w));
+		if (hit.length === 1 && w.w === old.w && w.h === old.h && hit[0].w === w.w && hit[0].h === w.h && !overlap(old, w)) { hit[0].x = old.x; hit[0].y = old.y; }
+		const put = [w];
+		board.widgets.filter(q => q !== w).sort((a, b) => a.y - b.y || a.x - b.x).forEach(q => {
+			for (let o; (o = put.find(p => overlap(p, q)));) q.y = o.y + o.h;
+			put.push(q);
+		});
+	}
+	// closes rows that nothing covers
+	function tidy(board) {
+		for (let y = bottom(board) - 1; y >= 0; y--) if (!board.widgets.some(q => q.y <= y && y < q.y + q.h)) board.widgets.forEach(q => { if (q.y > y) q.y--; });
+	}
+	const isSwitch = m => m.a === 'look' || m.f === 'gate' || !!(AIMS[m.a] && AIMS[m.a].sw);
+	// the label a control gets from what it moves; one the user typed is kept
+	const autoName = m => /^(on|opacity)$/.test(m.a) && m.l !== '*' ? m.l : m.n;
+	function relabel(w, was) {
+		const m = [].concat(w.maps || [])[0];
+		if (w.label && !(was && [was.n, was.l, autoName(was)].includes(w.label))) return;
+		w.label = m ? autoName(m) : '';
+	}
+	const kindOf = w => w.type !== 'button' ? w.type : w.action ? 'action' : w.mode || 'toggle';
+	/*
+		Turns w into a 'slider', 'knob', 'pad', 'toggle' or 'key' in its place. What it moves stays; a switch
+		becomes the value next to it on a slider (On: opacity), and is dropped when there is none.
+	*/
+	function retype(board, w, kind) {
+		if (kind === kindOf(w)) return;
+		const button = kind === 'toggle' || kind === 'key', was = [].concat(w.maps || [], w.mx || [])[0] || (w.my || [])[0];
+		let maps = w.type === 'pad' ? (w.mx.length ? w.mx : w.my) : w.maps || [];
+		if (!button) maps = maps.map(m => m.a === 'on' ? mapAim(m.h, m.l, 'opacity') : m.a === 'power' ? mapAim(m.h, m.l, 'bri') : m).filter(m => !isSwitch(m));
+		const my = w.type === 'pad' ? w.my : [];
+		if (w.action) w.label = '';
+		['maps', 'mx', 'my', 'mode', 'in', 'out', 'action', 'spring', 'value', 'color', 'momentary', 'target', 'part', 'host'].forEach(k => delete w[k]);
+		w.type = button ? 'button' : kind;
+		if (kind === 'pad') { w.mx = maps; w.my = my; } else w.maps = maps;
+		if (button) { w.mode = kind; w.in = 0; w.out = kind === 'key' && maps.some(m => !isSwitch(m)) ? 0.3 : 0; }
+		if (kind !== 'pad') relabel(w, was); else if (was && [was.n, was.l].includes(w.label)) w.label = '';
+		if (kind === 'pad' && (w.w < 2 || w.h < 2)) { move(board, w, { w: Math.max(2, w.w), h: Math.max(2, w.h) }); }
+	}
 	/*
 		Puts map m on the board as kind 'slider', 'pad', 'toggle' or 'key': on the first control of that
 		type with nothing connected (a pad: with a free axis), else on a new one. Returns where it went.
@@ -148,6 +201,6 @@
 		return b;
 	}
 
-	return { AIMS, COLS, params, find, get, set, mapStep, mapAim, isEmpty, add, send, first, upgrade, bottom, newId };
+	return { AIMS, COLS, params, find, get, set, mapStep, mapAim, isEmpty, isSwitch, add, spots, move, tidy, relabel, kindOf, retype, send, first, upgrade, bottom, newId };
 });
 // AI: end

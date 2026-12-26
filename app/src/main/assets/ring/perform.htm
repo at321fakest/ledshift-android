@@ -68,9 +68,14 @@ body.editing #btnEdit { background: var(--acc); border-color: var(--acc); color:
 .w .trk { position: absolute; left: 10px; right: 10px; top: 26px; bottom: 22px; border-radius: 10px; background: var(--s2); overflow: hidden; pointer-events: none; }
 .w .fill { position: absolute; left: 0; bottom: 0; background: var(--acc); }
 .w.prev canvas.live { position: absolute; inset: auto 8px 8px; top: 24px; width: calc(100% - 16px); background: #07080A; border-radius: 10px; }
-.w .rz { display: none; position: absolute; right: 5px; bottom: 5px; width: 16px; height: 16px; border-right: 3px solid var(--acc); border-bottom: 3px solid var(--acc); border-radius: 0 0 6px 0; pointer-events: none; }
-body.editing .w { border: 1px dashed var(--mut); cursor: grab; }
+.w .rz { display: none; position: absolute; right: 0; bottom: 0; width: 44px; height: 44px; pointer-events: none; }
+.w .rz::after { content: ""; position: absolute; right: 7px; bottom: 7px; width: 18px; height: 18px; border-right: 4px solid var(--acc); border-bottom: 4px solid var(--acc); border-radius: 0 0 8px 0; filter: drop-shadow(0 0 2px #000); }
+body.editing .w { border: 1px dashed var(--mut); cursor: pointer; touch-action: pan-y; transition: left .15s, top .15s; }
+body.editing .w.sel { border: 2px solid var(--acc) !important; cursor: grab; touch-action: none; z-index: 4; }
+body.editing .w.drag { z-index: 5; box-shadow: 0 8px 24px #000a; transition: none; }
 body.editing .w > * { pointer-events: none; }
+body.editing .w.sel .rz { display: block; }
+body.editing .w.sel .wv { visibility: hidden; }
 .w.btn { flex-direction: column; }
 .w .wm { display: block; max-width: 100%; margin-top: 2px; font-size: 11px; font-weight: 400; opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w.btn .wl, .w.btn .wm { position: relative; left: 0; top: 0; }
@@ -93,9 +98,26 @@ body.editing .w > * { pointer-events: none; }
 .plist h3 { margin: 8px 0 0; font-size: 12px; color: var(--mut); font-weight: 600; }
 .plist button { display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; }
 .plist button span:last-child { color: var(--mut); font-variant-numeric: tabular-nums; }
-body.editing .w .rz { display: block; }
-#editBar { display: none; position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); gap: 8px; background: var(--bar); border: 1px solid var(--line); border-radius: 16px; padding: 8px; z-index: 8; box-shadow: 0 8px 24px #000a; white-space: nowrap; }
-body.editing #editBar { display: flex; }
+#btnUndo { display: none; }
+body.editing #btnUndo { display: block; }
+body.editing #btnSet { display: none; }
+#dock { display: none; flex-shrink: 0; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--bar); border-top: 1px solid var(--line); }
+body.editing #dock { display: flex; }
+#dock .top { display: flex; align-items: center; gap: 8px; }
+#dock .top b { flex-grow: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#dock .top button { min-height: 40px; padding: 0 12px; }
+#dock .top button:disabled { opacity: .4; }
+#dock .line { display: flex; gap: 6px; }
+#dock .line > button { flex: 1 1 0; min-width: 0; padding: 0 4px; font-size: 13px; }
+#dock .mv { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; text-align: left; width: 100%; }
+#dock .mv > span { color: var(--mut); font-size: 13px; }
+#dock .mv > b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#dock .step { flex: 1 1 0; display: flex; align-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--s1); font-size: 13px; }
+#dock .step button { border: 0; background: none; width: 44px; padding: 0; font-size: 20px; }
+#dock .step button:disabled { opacity: .3; }
+#dock .step span { flex-grow: 1; text-align: center; color: var(--mut); white-space: nowrap; }
+.plist button.now { border-color: var(--acc); }
+.mp .top b { cursor: pointer; }
 .frow { display: grid; grid-template-columns: 92px 1fr; gap: 8px; align-items: center; font-size: 13px; color: var(--mut); }
 .frow input:not([type=checkbox]), .frow select { height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--s1); padding: 0 8px; width: 100%; min-width: 0; }
 .frow2 { display: grid; grid-template-columns: 92px 1fr 1fr; gap: 8px; align-items: center; font-size: 13px; color: var(--mut); }
@@ -108,19 +130,15 @@ body.editing #editBar { display: flex; }
 <header>
 	<div class="scene">Play<div id="hint"></div></div>
 	<div class="dots" id="dots"></div>
-	<button id="btnEdit">Map</button>
+	<button id="btnUndo" disabled>Undo</button>
+	<button id="btnEdit">Edit</button>
 	<button class="icon" id="btnSet" aria-label="Settings">⋯</button>
 </header>
 <div id="grpRow" aria-label="Controls drive" hidden></div>
 <main>
 	<div id="board"><div id="boardIn"></div></div>
 </main>
-<div id="editBar">
-	<button data-add="slider">+ Slider</button>
-	<button data-add="pad">+ XY</button>
-	<button data-add="button">+ Button</button>
-	<button id="btnReset">Reset</button>
-</div>
+<div id="dock"></div>
 <div id="wsheet" class="sheet">
 	<div class="card" id="wform"></div>
 </div>
@@ -805,12 +823,16 @@ function firstBoard() {
 	const c = conns[hosts[0]];
 	return LSPlay.first(layersOf(c).map(g => ({ h: c.host, l: LSUI.segName(g), params: (recOf(c, g) || { list: [] }).list })), looks, c.host);
 }
+let boardTimer = 0;
+const BOARD_MS = 4000; // the controller gets a board being edited this long after the last change, or on Done
 function saveBoard(remote) {
 	localStorage.setItem('lsboard', JSON.stringify(board));
-	if (!remote || !homeHost) return;
+	clearTimeout(boardTimer); boardTimer = 0;
+	if (!homeHost) return;
+	if (!remote) { boardTimer = setTimeout(() => saveBoard(true), BOARD_MS); return; }
 	const fd = new FormData();
 	fd.append('data', new Blob([JSON.stringify(board)], { type: 'application/json' }), 'lsboard.json'); // WLED adds the leading slash
-	fetch(url(homeHost, '/upload'), { method: 'POST', body: fd })
+	fetch(url(homeHost, '/upload'), { method: 'POST', body: fd, keepalive: true })
 		.then(r => { if (!r.ok) throw new Error(r.status === 401 ? 'settings are locked' : 'HTTP ' + r.status); })
 		.catch(e => toast('Board kept on this device only: ' + e.message, true));
 }
@@ -840,6 +862,7 @@ function renderBoard() {
 		const el = document.createElement('div');
 		el.className = 'w ' + ({ button: 'btn', preview: 'prev' }[w.type] || w.type);
 		el.dataset.id = w.id;
+		if (editing && w.id === selId) el.classList.add('sel');
 		const lab = document.createElement('span');
 		lab.className = 'wl';
 		lab.textContent = w.label || '';
@@ -853,7 +876,7 @@ function renderBoard() {
 		if (LSPlay.isEmpty(w)) {
 			el.classList.add('empty');
 			el.appendChild(mk('div', 'hintx', 'Connect'));
-			el.addEventListener('click', () => { if (!editing) openWidget(w); });
+			el.addEventListener('click', () => { if (!editing) connectW(w, closeForm); });
 		}
 		el.appendChild(mk('div', 'rz'));
 		place(el, w, g);
@@ -867,9 +890,10 @@ function renderBoard() {
 			}
 		}
 	});
-	gId('hint').textContent = editing ? 'Tap a control to connect it, drag to move it' : '';
+	gId('hint').textContent = !editing ? '' : selId ? 'Drag to move, corner to resize' : 'Tap a control to change it';
 	box.style.height = (rows + (editing ? 2 : 0)) * (g.rh + GAP) + 'px';
 	boardSync();
+	drawDock();
 }
 const accent = () => getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#FFB547';
 function wEl(w) { return gId('boardIn').querySelector(`[data-id="${CSS.escape(w.id)}"]`); }
@@ -1031,43 +1055,139 @@ function fadeTo(w, to) {
 }
 
 // ---------- board: editing ----------
+/*
+	Edit: tap a control to select it, then drag it, pull its corner, or use the panel at the bottom
+	(#dock) for what it moves, its kind, its size, a copy or removing it. Only the selected control
+	can be dragged, so the board still scrolls under a finger. Undo takes back one change at a time.
+*/
+let selId = null, undo = [];
+const MAX_UNDO = 40;
+const selW = () => board && board.widgets.find(w => w.id === selId) || null;
+function mark() { undo.push(JSON.stringify(board)); if (undo.length > MAX_UNDO) undo.shift(); }
 function setEditing(on) {
-	editing = on;
+	editing = on; selId = null; undo = [];
 	document.body.classList.toggle('editing', on);
-	gId('btnEdit').textContent = on ? 'Done' : 'Map';
-	if (!on) saveBoard(true);
+	gId('btnEdit').textContent = on ? 'Done' : 'Edit';
+	if (on) { const w = board.widgets[0]; if (w) LSPlay.move(board, w, {}); } // parts controls that lie over each other
+	else { LSPlay.tidy(board); saveBoard(true); }
 	renderBoard();
 }
+// one change to the board: kept for Undo, saved and drawn
+function change(fn) { mark(); fn(); saveBoard(false); renderBoard(); showSel(); }
+function showSel() { const w = selW(), el = w && wEl(w); if (el) el.scrollIntoView({ block: 'nearest' }); }
+function select(w) { selId = w ? w.id : null; renderBoard(); showSel(); }
+function undoOne() {
+	const now = JSON.stringify(board);
+	while (undo.length && undo[undo.length - 1] === now) undo.pop(); // a form opened and closed without a change
+	if (undo.length) board = JSON.parse(undo.pop());
+	if (!selW()) selId = null;
+	saveBoard(false); updGroups(); renderBoard();
+}
+const HANDLE = 44, EDGE = 48; // px: the corner that resizes; how near the edge a drag scrolls the board
 function editDown(w, el, e) {
+	const x0 = e.clientX, y0 = e.clientY;
+	if (w.id !== selId) { // a tap selects; a swipe scrolls (the browser then cancels the pointer)
+		el.onpointerup = ev => { el.onpointerup = null; if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 10) select(w); };
+		el.onpointercancel = () => { el.onpointerup = null; };
+		return;
+	}
 	e.preventDefault();
 	el.setPointerCapture(e.pointerId);
-	const g = geom(), r = el.getBoundingClientRect(), sx = e.clientX, sy = e.clientY;
-	const resize = r.right - e.clientX < 32 && r.bottom - e.clientY < 32;
-	const o = { x: w.x, y: w.y, w: w.w, h: w.h };
-	let moved = false;
-	el.style.zIndex = 5;
-	el.onpointermove = ev => {
-		const dx = ev.clientX - sx, dy = ev.clientY - sy;
-		if (!moved && Math.abs(dx) + Math.abs(dy) < 8) return;
-		moved = true;
-		const cx = Math.round(dx / (g.cw + GAP)), cy = Math.round(dy / (g.rh + GAP));
-		if (resize) { w.w = clamp(o.w + cx, 1, COLS - w.x); w.h = clamp(o.h + cy, 1, 12); }
-		else { w.x = clamp(o.x + cx, 0, COLS - w.w); w.y = Math.max(0, o.y + cy); }
-		place(el, w, g);
+	const g = geom(), r = el.getBoundingClientRect(), box = gId('board'), top0 = box.scrollTop, from = LSPlay.spots(board), before = JSON.stringify(board);
+	const resize = r.right - x0 < HANDLE && r.bottom - y0 < HANDLE, o = { x: w.x, y: w.y, w: w.w, h: w.h };
+	let moved = false, cx = x0, cy = y0, timer = 0;
+	const step = () => {
+		const dx = Math.round((cx - x0) / (g.cw + GAP)), dy = Math.round((cy - y0 + box.scrollTop - top0) / (g.rh + GAP));
+		LSPlay.move(board, w, resize ? { w: clamp(o.w + dx, 1, COLS - o.x), h: Math.max(1, o.h + dy) } : { x: o.x + dx, y: o.y + dy }, from);
+		board.widgets.forEach(q => place(wEl(q), q, g));
+		gId('boardIn').style.height = (LSPlay.bottom(board) + 2) * (g.rh + GAP) + 'px';
+		drawW(w);
 	};
-	el.onpointerup = el.onpointercancel = ev => {
+	el.onpointermove = ev => {
+		cx = ev.clientX; cy = ev.clientY;
+		if (!moved && Math.abs(cx - x0) + Math.abs(cy - y0) < 8) return;
+		if (!moved) {
+			moved = true; el.classList.add('drag');
+			timer = setInterval(() => {
+				const b = box.getBoundingClientRect(), d = cy > b.bottom - EDGE ? 6 : cy < b.top + EDGE ? -6 : 0, at0 = box.scrollTop;
+				if (d) { box.scrollTop += d; if (box.scrollTop !== at0) step(); }
+			}, 16);
+		}
+		step();
+	};
+	el.onpointerup = el.onpointercancel = () => {
 		el.onpointermove = el.onpointerup = el.onpointercancel = null;
-		el.style.zIndex = '';
-		if (!moved) { if (ev.type === 'pointerup') openWidget(w); return; }
-		saveBoard(false);
+		clearInterval(timer);
+		if (!moved) return;
+		LSPlay.tidy(board);
+		if (JSON.stringify(board) !== before) { undo.push(before); saveBoard(false); }
 		renderBoard();
 	};
 }
 function addWidget(type) {
-	const w = LSPlay.add(board, type);
-	saveBoard(false);
-	renderBoard();
-	openWidget(w);
+	let w;
+	change(() => { w = LSPlay.add(board, type); selId = w.id; });
+	if (type !== 'preview') connectW(w, closeForm);
+}
+function removeW(w) { change(() => { board.widgets = board.widgets.filter(x => x !== w); LSPlay.tidy(board); selId = null; }); }
+function copyW(w) {
+	change(() => {
+		const n = LSPlay.add(board, w.type), spot = { x: n.x, y: n.y, w: n.w, h: n.h };
+		Object.assign(n, JSON.parse(JSON.stringify(w)), { id: n.id }, spot);
+		if (w.w !== n.w || w.h !== n.h) LSPlay.move(board, n, { x: w.x, y: LSPlay.bottom(board), w: w.w, h: w.h });
+		LSPlay.tidy(board);
+		selId = n.id;
+	});
+}
+// asks what an empty control moves; a pad asks for both directions, one after the other
+function connectW(w, done) {
+	if (w.type !== 'pad') { openPick(w, 'maps', 0, done); return; }
+	openPick(w, 'mx', 0, ok => { if (ok && !w.my.length) openPick(w, 'my', 0, done); else done(); });
+}
+const KINDS = [['slider', 'Slider'], ['knob', 'Knob'], ['pad', 'XY'], ['toggle', 'Toggle'], ['key', 'Key']];
+const mapsLabel = list => !list || !list.length ? '' : (list[0].l === '*' ? '' : list[0].l + ' › ') + list[0].n + (list.length > 1 ? ' +' + (list.length - 1) : '');
+function drawDock() {
+	gId('btnUndo').disabled = !undo.length;
+	const d = gId('dock'), w = selW();
+	d.innerHTML = '';
+	if (!editing) return;
+	const line = cls => d.appendChild(mk('div', cls)), btn = (to, t, fn, cls, say) => { const b = mk('button', cls || '', t); b.onclick = fn; if (say) b.setAttribute('aria-label', say); to.appendChild(b); return b; };
+	const top = line('top');
+	if (!w) {
+		top.appendChild(mk('b', '', 'Add a control'));
+		btn(top, 'Start over', () => change(() => { board = firstBoard(); }));
+		const add = line('line');
+		[['slider', 'Slider'], ['knob', 'Knob'], ['pad', 'XY'], ['button', 'Button'], ['preview', 'Preview']].forEach(([k, n]) => btn(add, '+ ' + n, () => addWidget(k)));
+		return;
+	}
+	const kind = LSPlay.kindOf(w);
+	top.appendChild(mk('b', '', w.label || TYPES[w.type]));
+	btn(top, 'Copy', () => copyW(w));
+	btn(top, 'Remove', () => removeW(w));
+	btn(top, '✕', () => select(null), '', 'Close');
+	const moves = (name, key, text) => {
+		const b = btn(d, '', () => openPick(w, key, 0, closeForm), 'mv' + (text ? '' : ' on'));
+		b.append(mk('span', '', name), mk('b', '', text || 'Choose…'), mk('span', '', '›'));
+	};
+	if (w.type === 'pad') { moves('↔', 'mx', mapsLabel(w.mx)); moves('↕', 'my', mapsLabel(w.my)); }
+	else if (w.action) moves('Does', 'maps', (ACTIONS[w.action] || ACTIONS.power).n);
+	else if (w.type !== 'preview') moves('Moves', 'maps', mapsLabel(w.maps));
+	if (w.type !== 'preview') {
+		const kinds = line('line');
+		KINDS.forEach(([k, n]) => btn(kinds, n, () => {
+			if (k === kind) return;
+			change(() => LSPlay.retype(board, w, k));
+			if (LSPlay.isEmpty(w)) connectW(w, closeForm);
+		}, k === kind ? 'on' : ''));
+	}
+	const size = line('line');
+	[['w', 'Wide', COLS], ['h', 'High', 12]].forEach(([k, n, max]) => {
+		const s = size.appendChild(mk('div', 'step')), by = v => change(() => { LSPlay.move(board, w, { [k]: w[k] + v }); LSPlay.tidy(board); });
+		btn(s, '−', () => by(-1), '', 'Less ' + n.toLowerCase()).disabled = w[k] <= 1;
+		s.appendChild(mk('span', '', n + ' ' + w[k]));
+		btn(s, '+', () => by(1), '', 'More ' + n.toLowerCase()).disabled = w[k] >= max;
+	});
+	btn(size, 'More…', () => { mark(); openWidget(w); }).style.flex = '0 0 72px';
 }
 
 const hostLabel = h => (conns[h] && conns[h].info && conns[h].info.name ? conns[h].info.name + ' · ' : '') + h;
@@ -1136,7 +1256,7 @@ function newSection(w, host, row, changed) {
 */
 function mk(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 const KEY_OUT = 0.3; // seconds a new key takes to fall back
-const closeForm = () => { gId('wsheet').classList.remove('open'); if (!editing) saveBoard(true); };
+const closeForm = () => { gId('wsheet').classList.remove('open'); if (editing) drawDock(); else saveBoard(true); };
 function openWidget(w) {
 	const f = gId('wform');
 	f.innerHTML = '';
@@ -1192,30 +1312,25 @@ function openWidget(w) {
 		(w.type === 'pad' ? [['mx', 'Sideways'], ['my', 'Up and down']] : [['maps', '']]).forEach(([key, title]) => {
 			const list = w[key] || (w[key] = []);
 			if (title) f.appendChild(mk('h2', '', title)).style.margin = '0';
-			list.forEach(m => f.appendChild(mapCard(w, list, m, changed)));
+			list.forEach((m, i) => f.appendChild(mapCard(w, list, m, changed, () => openPick(w, key, i, () => openWidget(w)))));
 			const add = mk('button', list.length ? '' : 'on', list.length ? '+ Another parameter' : 'Choose what it moves');
-			add.onclick = () => openPick(w, key);
+			add.onclick = () => openPick(w, key, list.length, () => openWidget(w));
 			f.appendChild(add);
 		});
 		if (w.type === 'pad') tick('Back to the middle when let go', w.spring, v => w.spring = v);
 		if (w.type === 'button' && w.maps.some(m => !specOf(m).sw)) row('Fade s', [inp(w.in || '', v => w.in = Math.max(0, +v || 0), 'number', 'in'), inp(w.out || '', v => w.out = Math.max(0, +v || 0), 'number', 'out')], 'frow2');
-		if (w.type === 'slider' || w.type === 'knob') row('Shape', sel({ slider: 'Slider', knob: 'Knob' }, w.type, v => { w.type = v; }));
 	}
-	const btns = mk('div', 'row'), btn = (t, fn, cls) => { const b = mk('button', cls || '', t); b.onclick = fn; btns.appendChild(b); };
-	btn('Duplicate', () => {
-		const n = Object.assign(JSON.parse(JSON.stringify(w)), { id: LSPlay.newId(), x: 0, y: LSPlay.bottom(board) });
-		board.widgets.push(n); saveBoard(false); renderBoard(); openWidget(n);
-	});
-	btn('Delete', () => { board.widgets = board.widgets.filter(x => x !== w); saveBoard(false); renderBoard(); closeForm(); });
-	btn('Done', closeForm, 'on');
-	f.appendChild(btns);
+	const ok = mk('button', 'on', 'Done');
+	ok.onclick = closeForm;
+	f.appendChild(ok);
 	gId('wsheet').classList.add('open');
 }
-// one thing a control moves: its name, the values at both ends, and a button that takes it off
-function mapCard(w, list, m, changed) {
+// one thing a control moves: its name (tap: something else instead), the values at both ends, and a button that takes it off
+function mapCard(w, list, m, changed, swap) {
 	const d = mk('div', 'mp'), top = mk('div', 'top'), t = targets(m)[0], q = specOf(m), b = mk('b', '', m.n), x = mk('button', '', '✕'), aim = LSPlay.AIMS[m.a];
 	const where = [hosts.length > 1 && m.h ? (conns[m.h] && conns[m.h].info && conns[m.h].info.name) || m.h : '', m.a === 'look' ? 'Look' : m.l !== '*' ? m.l : aim && aim.all ? 'Everything' : 'All layers', t && t.p ? t.p.g : ''].filter(Boolean).join(' › ');
 	b.appendChild(mk('small', '', where + (t ? '' : ' · not playing now')));
+	b.onclick = swap;
 	x.setAttribute('aria-label', 'Remove ' + m.n);
 	x.onclick = () => { list.splice(list.indexOf(m), 1); changed(); };
 	top.append(b, x);
@@ -1236,32 +1351,51 @@ function mapCard(w, list, m, changed) {
 	d.appendChild(two);
 	return d;
 }
-// everything that can be moved: choose where, then what. It then joins w[key]
+/*
+	Everything a control can do: choose where, then what. It takes place `at` in w[key] (instead of what
+	was there); a button can also get one of ACTIONS. done(true) when something was chosen, done() on Back.
+*/
 let pickAt = '';
-function openPick(w, key) {
-	const f = gId('wform'), places = [['all', 'Everything']], btn = w.type === 'button', A = LSPlay.AIMS;
+const pickPlace = m => m.a === 'look' ? 'looks' : m.l === '*' ? 'all' : (m.h || hosts[0]) + '\t' + m.l;
+function openPick(w, key, at, done, stay) {
+	const f = gId('wform'), places = [['all', 'Everything']], btn = w.type === 'button', A = LSPlay.AIMS, now = (w[key] || [])[at];
 	hosts.forEach(h => layersOf(conns[h]).forEach(g => places.push([h + '\t' + LSUI.segName(g), (hosts.length > 1 ? ((conns[h].info || {}).name || h) + ' › ' : '') + LSUI.segName(g)])));
 	if (btn && looks.length) places.push(['looks', 'Looks']);
+	if (btn && at === 0) places.push(['acts', 'Actions']);
+	if (!stay && w.action) pickAt = 'acts'; else if (!stay && now) pickAt = pickPlace(now);
 	if (!places.some(p => p[0] === pickAt)) pickAt = (places[1] || places[0])[0];
 	f.innerHTML = '';
-	f.appendChild(mk('h2', '', 'What should it move?'));
+	f.appendChild(mk('h2', '', key === 'mx' ? 'What should ↔ sideways move?' : key === 'my' ? 'What should ↕ up and down move?' : btn ? 'What should it do?' : 'What should it move?'));
 	const chips = mk('div', 'chips');
-	places.forEach(([k, n]) => { const b = mk('button', k === pickAt ? 'on' : '', n); b.onclick = () => { pickAt = k; openPick(w, key); }; chips.appendChild(b); });
+	places.forEach(([k, n]) => { const b = mk('button', k === pickAt ? 'on' : '', n); b.onclick = () => { pickAt = k; openPick(w, key, at, done, true); }; chips.appendChild(b); });
 	f.appendChild(chips);
 	const box = mk('div', 'plist');
-	const take = m => {
+	const taken = fn => { if (editing) mark(); fn(); saveBoard(false); updGroups(); renderBoard(); done(true); };
+	const take = m => taken(() => {
+		const was = w.action ? { n: ACTIONS[w.action].n } : now;
+		if (w.action) { delete w.action; w.mode = 'toggle'; w.in = w.out = 0; }
 		const list = w[key] || (w[key] = []);
-		if (key === 'maps' && !list.length && !w.label) w.label = m.a === 'on' ? m.l : m.n;
-		list.push(m);
+		list[at] = m;
+		if (key === 'maps' && at === 0) LSPlay.relabel(w, was);
 		if (btn && w.mode === 'key' && !w.out && !specOf(m).sw) w.out = KEY_OUT;
-		saveBoard(false); renderBoard(); openWidget(w);
+	});
+	const act = k => {
+		taken(() => {
+			const was = w.action ? ACTIONS[w.action].n : now && [now.n, now.l].includes(w.label) ? w.label : '';
+			if (!w.label || w.label === was) w.label = ACTIONS[k].n;
+			w.mode = 'action'; w.action = k; delete w.maps;
+		});
+		if (ACTIONS[k].val) openWidget(w); // needs a number
 	};
 	const line = m => {
 		const v = readMap(m), b = mk('button'), sw = specOf(m).sw, quiet = v == null || m.a === 'look' || m.a === 'pal' || m.f === 'gate';
 		b.append(mk('span', '', m.n), mk('span', '', quiet ? '' : sw ? (v ? 'on' : 'off') : String(shown(m, v))));
+		if (now && ['h', 'l', 'a', 't', 'i', 'k', 'f', 'v'].every(k => (m[k] || '') === (now[k] || ''))) b.classList.add('now');
 		b.onclick = () => take(m);
 		box.appendChild(b);
 	};
+	if (pickAt === 'acts') Object.keys(ACTIONS).forEach(k => { const b = mk('button', k === w.action ? 'now' : ''); b.append(mk('span', '', ACTIONS[k].n)); b.onclick = () => act(k); box.appendChild(b); });
+	else
 	if (pickAt === 'all') {
 		const h = hosts.length > 1 ? '' : hosts[0];
 		['bri', 'power'].forEach(a => { if (btn || !A[a].sw) line(LSPlay.mapAim(h, '*', a)); });
@@ -1277,8 +1411,9 @@ function openPick(w, key) {
 	}
 	f.appendChild(box);
 	const back = mk('button', '', 'Back');
-	back.onclick = () => openWidget(w);
+	back.onclick = () => done();
 	f.appendChild(back);
+	gId('wsheet').classList.add('open');
 	f.scrollTop = 0;
 }
 
@@ -1301,8 +1436,9 @@ async function loadPalettes(h) {
 
 function bindBoard() {
 	gId('btnEdit').onclick = () => { if (board) setEditing(!editing); };
-	document.querySelectorAll('#editBar [data-add]').forEach(b => b.onclick = () => addWidget(b.dataset.add));
-	gId('btnReset').onclick = () => { if (confirm('Put the first layout back? What you connected is lost.')) { board = firstBoard(); saveBoard(false); renderBoard(); } };
+	gId('btnUndo').onclick = undoOne;
+	gId('board').addEventListener('click', e => { if (editing && selId && (e.target.id === 'board' || e.target.id === 'boardIn')) select(null); });
+	window.addEventListener('pagehide', () => { if (boardTimer) saveBoard(true); });
 	gId('wsheet').onclick = e => { if (e.target.id === 'wsheet') closeForm(); };
 	window.addEventListener('resize', renderBoard);
 }
