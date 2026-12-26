@@ -313,8 +313,12 @@ button.icon svg { width: 22px; height: 22px; }
 .sqcells i.beat { background: var(--s2); }
 .sqcells i.now { border-color: var(--acc); }
 .sqcells b { position: absolute; top: 0; bottom: 0; margin: 0 2px; border-radius: 10px; border: 1px solid rgba(255,255,255,.25); pointer-events: none; }
+.sqcells b em { position: absolute; left: 6px; bottom: 3px; font-size: 13px; font-style: normal; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 .sqcells b.now { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--acc); }
-.sqcols { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.sqways { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.sqways button { padding: 0 2px; font-size: 12px; }
+.sqways button.on { border-color: var(--acc); color: var(--acc); }
+.sqcols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 .sqcols > * { height: 44px; min-height: 0; border-radius: 12px; padding: 0; border: 1px solid var(--line); width: 100%; }
 .sqcols > .on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--acc); }
 .sqkinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
@@ -3044,8 +3048,8 @@ function bindFx() {
 	layer on a beat with the chosen color and kind, a drag along the row makes one long block. The
 	controller plays it; this page only guesses where it is (seqPos) to mark the beat.
 */
-let seq = null, seqBrush = { k: 0, c: 0xFFFFFF }, seqPat = '', seqPage = 0, seqLive = null, seqDrag = null;
-const SEQ_COLORS = [0xFFFFFF, 0xFF2A3C, 0xFF9A1F, 0x18C8FF, 0x8A3CFF], SEQ_PAGE = 8, SEQ_DRAG_PX = 10, SEQ_DIM = 0.2;
+let seq = null, seqBrush = { k: 0, d: 0, c: 0xFFFFFF }, seqPat = '', seqPage = 0, seqLive = null, seqDrag = null;
+const SEQ_COLORS = [0xFFFFFF, 0xFF2A3C, 0xFF9A1F, 0x18C8FF, 0x8A3CFF], SEQ_PAGE = 8, SEQ_DRAG_PX = 10, SEQ_DIM = 0.2, SEQ_FIRE = 0xFF6A00, SEQ_ARROWS = ['→', '←', '↔', '→←'], SEQ_OWN_BG = 'linear-gradient(135deg, #7a3a86, #b8903a)';
 const hasSeq = c => !!(c && c.info && c.info.ls && c.info.ls.seq);
 const seqOf = s => LSSeq.isEmpty(s.ls && s.ls.sq) ? { on: 0 } : LSSeq.write(LSSeq.read(s.ls.sq));
 const cssHex = c => '#' + c.toString(16).padStart(6, '0');
@@ -3098,7 +3102,19 @@ function closeSeq() {
 	if (tab === 'tLayers') updLayers();
 	lookSoon();
 }
-const seqKindBg = q => q.k === LSSeq.DARK ? '#000' : q.k === LSSeq.OWN ? 'linear-gradient(135deg, #7a3a86, #b8903a)' : q.k === LSSeq.STROBE ? `repeating-linear-gradient(135deg, ${cssHex(q.c)} 0 5px, #17191f 5px 10px)` : cssHex(q.c);
+function seqKindBg(q) {
+	const S = LSSeq, own = q.c === S.LAYER, c = own ? '#b06a60' : cssHex(q.c), turn = [90, 270, 90, 90][q.d || 0], mid = q.d === 2, to = q.d === 3;
+	switch (q.k) {
+		case S.DARK: return '#000';
+		case S.OWN: return SEQ_OWN_BG;
+		case S.STROBE: return `repeating-linear-gradient(135deg, ${c} 0 5px, #17191f 5px 10px)`;
+		case S.WIPE: return mid || to ? `linear-gradient(90deg, ${to ? c : '#17191f'}, ${to ? '#17191f' : c} 50%, ${to ? c : '#17191f'})` : `linear-gradient(${turn}deg, ${c} 45%, #17191f)`;
+		case S.COMET: return mid || to ? `linear-gradient(90deg, ${mid ? c : '#17191f'}, ${mid ? '#17191f' : c} 50%, ${mid ? c : '#17191f'})` : `linear-gradient(${turn}deg, #17191f 20%, ${c} 92%, #17191f)`;
+		case S.FIRE: return `linear-gradient(${turn}deg, #17191f 5%, #6a1200 35%, ${c} 75%, #fff 94%, #17191f)`;
+		case S.SPARKLE: return `radial-gradient(circle at 25% 30%, ${c} 0 2px, transparent 3px), radial-gradient(circle at 65% 20%, ${c} 0 2px, transparent 3px), radial-gradient(circle at 45% 65%, ${c} 0 3px, transparent 4px), radial-gradient(circle at 82% 72%, ${c} 0 2px, transparent 3px), #17191f`;
+		default: return c;
+	}
+}
 function drawSeq() {
 	const c = ctl[cur], box = gId('seqIn'), rings = seqRings(c);
 	if (seqLive) { seqLive.stop(); seqLive = null; }
@@ -3106,7 +3122,7 @@ function drawSeq() {
 		<div><h1>Sequence</h1><div class="mut">Tap a square. Drag along a row to hold.</div></div><button data-a="play"></button></div>
 		<canvas class="live"></canvas><div class="chips" id="seqPats"></div><div id="seqGrid"></div>
 		<div class="line"><span class="mut grow">Steps</span><div class="chips" id="seqPg"></div><button data-a="less" aria-label="One step fewer" style="width:48px;padding:0;font-size:20px">−</button><b id="seqN" style="min-width:22px;text-align:center"></b><button data-a="more" aria-label="One step more" style="width:48px;padding:0;font-size:20px">+</button></div>
-		<div class="sqkinds"></div><div class="sqcols"></div><div id="seqVals" style="display:grid;gap:4px"></div>
+		<div class="sqkinds"></div><div class="sqways"></div><div class="sqcols"></div><div id="seqVals" style="display:grid;gap:4px"></div>
 		<div class="pairbtns"><button data-a="tap">Tap tempo</button><button data-a="clear">Clear</button></div>`;
 	seqLive = LSLive.attach(box.querySelector('canvas'), cur, { len: ledCount(c), maxH: 210, stripH: 34, rings: rings, view: LSUI.get().bgView });
 	const act = (a, fn) => { box.querySelector(`[data-a=${a}]`).onclick = fn; };
@@ -3161,6 +3177,7 @@ function drawSeqGrid() {
 			if (e <= a) return;
 			const b = el('b'); b.dataset.s = q.s; b.dataset.e = q.s + q.len;
 			b.style.cssText = `left:${(a - from) / cnt * 100}%;width:calc(${(e - a) / cnt * 100}% - 4px);background:${seqKindBg(q)}`;
+			if (LSSeq.hasWay(q.k)) b.appendChild(el('em', '', SEQ_ARROWS[q.d || 0]));
 			cells.appendChild(b);
 		});
 		row.appendChild(cells); box.appendChild(row);
@@ -3183,7 +3200,7 @@ function bindSeqGrid() {
 		const to = d.at(e);
 		if (to === d.to || (!d.joined && to === d.s)) return;
 		d.joined = true; d.to = to;
-		const hit = d.was.find(q => d.s >= q.s && d.s < q.s + q.len), brush = hit ? { k: hit.k, c: hit.c } : seqBrush; // a block that is dragged longer keeps its color
+		const hit = d.was.find(q => d.s >= q.s && d.s < q.s + q.len), brush = hit ? { k: hit.k, d: hit.d || 0, c: hit.c } : seqBrush; // a block that is dragged longer keeps its color
 		setSeqBlocks(d.l, LSSeq.join(d.was, d.s, to, brush));
 		drawSeqGrid();
 	};
@@ -3201,29 +3218,42 @@ function drawSeqBrush() {
 	LSSeq.KINDS.forEach((n, k) => {
 		const b = el('button', k === seqBrush.k ? 'on' : '', n);
 		b.onclick = () => {
-			seqBrush = { k, c: seqBrush.c };
+			let col = seqBrush.c;
+			if (k === LSSeq.FIRE && (col === 0xFFFFFF || col === LSSeq.LAYER)) col = SEQ_FIRE;
+			if (col === LSSeq.LAYER && k < LSSeq.WIPE) col = 0xFFFFFF;
+			seqBrush = { k, d: seqBrush.d, c: col };
 			if (k === LSSeq.OWN && seq.am > 0.9) { seq.am = SEQ_DIM; seqSend(['am']); drawSeqVals(); toast('The layers are dimmed between beats, so their own effect stands out'); }
 			drawSeqBrush(); drawSeqVals();
 		};
 		kinds.appendChild(b);
 	});
-	cols.hidden = seqBrush.k > LSSeq.STROBE;
+	const ways = gId('seqIn').querySelector('.sqways');
+	ways.innerHTML = '';
+	ways.style.display = LSSeq.hasWay(seqBrush.k) ? '' : 'none';
+	LSSeq.WAYS.forEach((n, d) => { const b = el('button', d === seqBrush.d ? 'on' : '', SEQ_ARROWS[d] + ' ' + n); b.onclick = () => { seqBrush = { k: seqBrush.k, d, c: seqBrush.c }; drawSeqBrush(); }; ways.appendChild(b); });
+	cols.hidden = !LSSeq.hasColor(seqBrush.k);
 	cols.style.display = cols.hidden ? 'none' : '';
-	const pick = c => { seqBrush = { k: seqBrush.k, c }; drawSeqBrush(); };
+	const pick = c => { seqBrush = { k: seqBrush.k, d: seqBrush.d, c }; drawSeqBrush(); };
 	SEQ_COLORS.forEach(c => { const b = el('button', c === seqBrush.c ? 'on' : ''); b.style.background = cssHex(c); b.setAttribute('aria-label', 'Color ' + cssHex(c)); b.onclick = () => pick(c); cols.appendChild(b); });
-	const own = el('input', SEQ_COLORS.includes(seqBrush.c) ? '' : 'on');
-	own.type = 'color'; own.value = cssHex(seqBrush.c); own.setAttribute('aria-label', 'Another color');
+	if (seqBrush.k >= LSSeq.WIPE && seqBrush.k !== LSSeq.FIRE) { // the layer itself as the paint
+		const b = el('button', seqBrush.c === LSSeq.LAYER ? 'on' : ''); b.style.background = SEQ_OWN_BG;
+		b.setAttribute('aria-label', 'The layer\'s own effect');
+		b.onclick = () => { if (seq.am > 0.9) { seq.am = SEQ_DIM; seqSend(['am']); drawSeqVals(); toast('The layers are dimmed between beats, so their own effect stands out'); } pick(LSSeq.LAYER); };
+		cols.appendChild(b);
+	}
+	const own = el('input', SEQ_COLORS.includes(seqBrush.c) || seqBrush.c === LSSeq.LAYER ? '' : 'on');
+	own.type = 'color'; own.value = cssHex(seqBrush.c === LSSeq.LAYER ? 0xFFFFFF : seqBrush.c); own.setAttribute('aria-label', 'Another color');
 	own.onchange = () => pick(parseInt(own.value.slice(1), 16));
 	cols.appendChild(own);
 }
 function drawSeqVals() {
-	const box = gId('seqVals'), strobe = seqBrush.k === LSSeq.STROBE || seq.rows.some(r => r.b.some(q => q.k === LSSeq.STROBE));
+	const box = gId('seqVals'), used = (...ks) => ks.includes(seqBrush.k) || seq.rows.some(r => r.b.some(q => ks.includes(q.k)));
 	box.innerHTML = '';
-	[['bpm', 'BPM', 1, 0, 1], ['at', 'Attack s', 1, 2, 2], ['ho', 'Hold %', 100, 0, 1], ['de', 'Decay s', 1, 2, 2], ['am', 'Layers %', 100, 0, 1]].concat(strobe ? [['sr', 'Strobe / beat', 1, 0, 1]] : []).forEach(([k, label, unit, digits, bend]) => {
+	[['bpm', 'BPM', 1, 0, 1], ['at', 'Attack s', 1, 2, 2], ['ho', 'Hold %', 100, 0, 1], ['de', 'Decay s', 1, 2, 2], ['am', 'Layers %', 100, 0, 1]].concat(used(LSSeq.COMET, LSSeq.FIRE) ? [['tl', 'Tail %', 100, 0, 1]] : [], used(LSSeq.STROBE) ? [['sr', 'Strobe / beat', 1, 0, 1]] : []).forEach(([k, label, unit, digits, bend]) => {
 		const [lo, hi] = LSSeq.RANGE[k];
 		box.appendChild(valueRow({ label, lo: lo * unit, hi: hi * unit, unit, digits, bend }, () => seq[k], v => { seq[k] = v; seqSend([k]); }));
 	});
-	box.appendChild(el('div', 'mut', 'Layers: how bright their own effects are between beats.'));
+	box.appendChild(el('div', 'mut', 'Layers: how bright their own effects are between beats. A longer block makes a wipe or comet slower.'));
 }
 function seqTick() {
 	if (gId('seqSheet').hidden) return;
