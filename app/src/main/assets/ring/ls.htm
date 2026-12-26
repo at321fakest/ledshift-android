@@ -358,6 +358,7 @@ button.icon svg { width: 22px; height: 22px; }
 <script src="lsfx.js"></script>
 <script src="lsgraph.js"></script>
 <script src="lsstack.js"></script>
+<script src="lsplay.js"></script>
 <script>
 window.__noDevBanner = true;
 const onDevice = location.protocol.startsWith('http') && !/^(localhost|127\.|\[::1\])/.test(location.hostname);
@@ -501,7 +502,7 @@ function updLights() {
 			card.querySelector('input[type=range]').oninput = e => { send(h, { on: true, bri: +e.target.value }); };
 			card.querySelector('.grow').onclick = () => { selectHost(h); showTab('tLayers'); };
 			box.appendChild(card);
-			card._live = LSLive.attach(card.querySelector('canvas'), h, { style: 'dot', len: ledCount(c) });
+			card._live = LSLive.attach(card.querySelector('canvas'), h, { len: ledCount(c) });
 		}
 		card._live.setLen(ledCount(c));
 		const s = c.state || {}, seg = (s.seg || [])[0];
@@ -530,7 +531,7 @@ function updPin() {
 	if (!show) { if (pinLive) { pinLive.stop(); pinLive = null; } return; }
 	if (!pinLive || pinLive.host !== cur) {
 		if (pinLive) pinLive.stop();
-		pinLive = LSLive.attach(gId('pinCv'), cur, { style: 'dot', len: ledCount(c), maxH: 120 });
+		pinLive = LSLive.attach(gId('pinCv'), cur, { len: ledCount(c), maxH: 120 });
 	}
 	pinLive.setLen(ledCount(c));
 	updGroups();
@@ -1949,6 +1950,13 @@ function addDriver(body, L, step, key, q) {
 		kinds.appendChild(b);
 	});
 	box.appendChild(kinds);
+	const play = el('div', 'line', '<span class="mut">To Play</span>'), pc = el('div', 'chips');
+	[['slider', 'Slider'], ['pad', 'XY'], ['toggle', 'Toggle'], ['key', 'Key']].forEach(([k, n]) => {
+		const b = el('button', '', '+ ' + n);
+		b.onclick = () => toPlay(L, step, key, k, b);
+		pc.appendChild(b);
+	});
+	play.appendChild(pc);
 	if (d) {
 		const D = LSStack.DRIVERS[d.t], set = f => v => { stackLive(L, step, key, v, f); line.textContent = about(); };
 		const hears = d.t === 'audio' || (d.t === 'trigger' && d.s.on === LSStack.ON_SOUND), ls = (ctl[cur].info || {}).ls || {};
@@ -1996,7 +2004,36 @@ function addDriver(body, L, step, key, q) {
 			box.appendChild(b);
 		}
 	}
+	box.appendChild(play);
 	body.appendChild(box);
+}
+/*
+	Puts this slider on the Play page as kind (LSPlay.send). Driven, it is the driver that goes there:
+	the button of a Trigger, else its Rate, else its To.
+*/
+async function toPlay(L, step, key, kind, btn) {
+	const l = segName(L.g), button = kind === 'toggle' || kind === 'key', home = homeHost || cur;
+	btn.disabled = true;
+	try {
+		await stepsQueue;
+		let m;
+		if (step.t === 'out' && !LSStack.driverOf(step, key)) m = LSPlay.mapAim(cur, l, 'opacity');
+		else {
+			const list = LSPlay.params(L.rec).filter(p => p.step === step && p.k === key), p = (button && list.find(q => q.f === 'gate')) || list.find(q => !q.f || q.f === 'rate') || list.find(q => q.f === 'hi');
+			if (!p) throw new Error('not ready yet');
+			m = LSPlay.mapStep(cur, l, p, button);
+		}
+		let b = null;
+		try { b = LSPlay.upgrade(await fetchJson(home, '/lsboard.json', { cache: 'no-store' })); } catch (e) { if (!/^HTTP 4/.test(e.message)) throw e; } // never replace a board that could not be read
+		if (!b) {
+			const looksNow = lookIds().map(i => [i, presets[i].n || 'Preset ' + i]);
+			b = LSPlay.first(looks(ctl[cur], '').map(g => { const q = layerOf(g); return { h: cur, l: segName(g), params: q.rec ? LSPlay.params(q.rec) : [] }; }), looksNow, cur);
+		}
+		const where = LSPlay.send(b, kind, m);
+		await uploadText(home, 'lsboard.json', JSON.stringify(b));
+		toast(`${l} ${m.n} is on Play: ${where}`);
+	} catch (e) { toast('Could not put it on Play: ' + e.message, true); }
+	btn.disabled = false;
 }
 /*
 	The driver as a moving line, 0 at the bottom and 1 at the top: its own program run here with the
@@ -2174,7 +2211,7 @@ function layerCard(L, open) {
 	if (!(g.stopY > 1)) { // a part of a matrix has no place on a strip
 		const cv = el('canvas', 'live');
 		card.appendChild(cv);
-		layerLive.push(LSLive.attach(cv, cur, { mode: 'strip', style: 'dot', len: ledCount(ctl[cur]), from: g.start, to: g.stop, stripH: 18 }));
+		layerLive.push(LSLive.attach(cv, cur, { mode: 'strip', len: ledCount(ctl[cur]), from: g.start, to: g.stop, stripH: 18 }));
 	}
 	if (!open || L.wait) return card;
 	const box = el('div', 'steps');
@@ -2942,7 +2979,7 @@ function updCue() {
 	gId('fxFav').textContent = fav ? '★' : '☆';
 	gId('fxFav').classList.toggle('on', fav);
 	// the live layer shows the real lights; a cued effect plays its recording
-	if (isLive && !cueLive) cueLive = LSLive.attach(gId('fxCueCv'), cur, { mode: 'strip', style: 'dot', len: ledCount(ctl[cur]), stripH: 44 });
+	if (isLive && !cueLive) cueLive = LSLive.attach(gId('fxCueCv'), cur, { mode: 'strip', len: ledCount(ctl[cur]), stripH: 44 });
 	if (!isLive && cueLive) { cueLive.stop(); cueLive = null; }
 	if (!isLive) LSFX.draw(gId('fxCueCv'), recd || null, fxData ? fxData.dots : 32, 0, fxTint(cueFx));
 }

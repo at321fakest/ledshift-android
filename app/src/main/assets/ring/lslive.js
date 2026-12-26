@@ -245,7 +245,7 @@
 			cv.className = 'ls-back';
 			cv.setAttribute('aria-hidden', 'true');
 			document.body.appendChild(cv);
-			back = attach(cv, host, { len, maxH: Math.max(200, innerHeight * 0.7), style: 'dot', rings: pieces.length ? pieces : [[0, len]], view: s.bgView });
+			back = attach(cv, host, { len, maxH: Math.max(200, innerHeight * 0.7), rings: pieces.length ? pieces : [[0, len]], view: s.bgView });
 			back.key = key;
 		}
 		back.canvas.style.opacity = s.bg;

@@ -916,7 +916,7 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 		const sig = slotOf(g) + '/' + p.frame.join();
 		if (r.sig !== sig) { r.sig = sig; r.fs = G.newFrameState(); r.last = null; }
 		const env = { t: t % 3600, padX: g.c1 / 255, padY: g.c2 / 255, speed: g.sx / 255, intensity: g.ix / 255, band: snd, bass: snd[0], mid: (snd[1] + snd[2] + snd[3]) / 3, high: snd[4], vol: snd[5], par: p.par, u: 0, v: 0, i: 0 };
-		if (p.frame.length) G.runFrame(p.frame, env, r.fs, dt);
+		if (p.frame.length) G.runFrame(p.frame, env, r.fs, dt * (g.tm ? Math.pow(g.tm / 128, 2) : 1)); // tempo of the layer
 		const own = lutOf(g.pal || 0, g.col), plain = !g.pal, luts = {};
 		const pal = (i, v, id) => { // the way WLED reads a gradient: place and brightness in 256 steps
 			const at = Math.floor(i * 255) & 255;
