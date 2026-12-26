@@ -995,6 +995,7 @@ function drawW(w) {
 		el.querySelector('.wv').textContent = m ? shown(m, at(m, n)) : '';
 		return;
 	}
+	if (w.type === 'preview') return; // LSLive draws that canvas; clearing it here blanks it until the next frame
 	const cvs = el.querySelector('canvas');
 	if (!cvs) return;
 	const dpr = window.devicePixelRatio || 1, W = el.clientWidth, H = el.clientHeight;
