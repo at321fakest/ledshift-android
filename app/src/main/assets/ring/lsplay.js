@@ -134,7 +134,7 @@
 		if (!button) maps = maps.map(m => m.a === 'on' ? mapAim(m.h, m.l, 'opacity') : m.a === 'power' ? mapAim(m.h, m.l, 'bri') : m).filter(m => !isSwitch(m));
 		const my = w.type === 'pad' ? w.my : [];
 		if (w.action) w.label = '';
-		['maps', 'mx', 'my', 'mode', 'in', 'out', 'action', 'spring', 'value', 'color', 'momentary', 'target', 'part', 'host'].forEach(k => delete w[k]);
+		['maps', 'mx', 'my', 'mode', 'in', 'out', 'action', 'spring', 'value', 'color', 'hz', 'duty', 'bpm', 'through', 'momentary', 'target', 'part', 'host'].forEach(k => delete w[k]);
 		w.type = button ? 'button' : kind;
 		if (kind === 'pad') { w.mx = maps; w.my = my; } else w.maps = maps;
 		if (button) { w.mode = kind; w.in = 0; w.out = kind === 'key' && maps.some(m => !isSwitch(m)) ? 0.3 : 0; }
@@ -173,7 +173,7 @@
 		for (let i = 0; i < 3; i++) add(b, 'slider', L[i] ? { label: L[i].l, maps: [mapAim(L[i].h, L[i].l, 'opacity')] } : {});
 		for (let i = 0; i < 8; i++) {
 			const look = i > 3 && looks[i - 4];
-			add(b, 'button', L[i] ? { label: L[i].l, maps: [mapAim(L[i].h, L[i].l, 'on')] } : i === 3 ? { label: 'Flash', mode: 'action', action: 'flash', maps: undefined } : look ? { label: look[1], maps: [{ h, l: '*', a: 'look', v: look[0], n: look[1], lo: 0, hi: 1 }] } : {});
+			add(b, 'button', L[i] ? { label: L[i].l, maps: [mapAim(L[i].h, L[i].l, 'on')] } : i === 3 ? { label: 'White', mode: 'action', action: 'flash', maps: undefined } : look ? { label: look[1], maps: [{ h, l: '*', a: 'look', v: look[0], n: look[1], lo: 0, hi: 1 }] } : {});
 		}
 		return b;
 	}
@@ -183,7 +183,10 @@
 	// an older board turned into this kind; null for the default one, which nobody made. Buttons keep their action
 	function upgrade(b) {
 		if (!b || !Array.isArray(b.widgets)) return null;
-		if (b.v === 2) return b;
+		if (b.v === 2) {
+			b.widgets.forEach(w => { if (w.action === 'flash' && /^Flash colou?r$/.test(w.label)) w.label = 'Solid color'; }); // its name in 0.4.3 and 0.4.4
+			return b;
+		}
 		if (b.widgets.map(w => [w.type, w.tx, w.ty, w.target, w.action].filter(Boolean).join(' ')).join() === OLD_BOARD) return null;
 		const maps = (w, key) => (OLD_AIMS[key] || []).map(a => {
 			const l = w.part && w.part.n != null ? w.part.n : '*', m = mapAim(w.host || '', l, a === 'bri' && l !== '*' ? 'opacity' : a), num = v => v != null && v !== '' ? Math.min(1, Math.max(0, +v / 255)) : null;

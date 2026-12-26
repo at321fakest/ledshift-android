@@ -118,6 +118,7 @@ body.editing #dock { display: flex; }
 .fades > div { min-width: 0; }
 .fades .cap { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .fades .cap input { width: 58px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--s1); padding: 0 6px; font-size: 16px; color: var(--tx); text-align: right; }
+.fades .unit { width: 48px; height: 68px; padding: 0; font-size: 12px; }
 .fades input[type=color] { width: 48px; height: 68px; padding: 3px; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); }
 #dock .step { flex: 1 1 0; display: flex; align-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--s1); font-size: 13px; }
 #dock .step button { border: 0; background: none; width: 44px; padding: 0; font-size: 20px; }
@@ -292,7 +293,7 @@ function updGroups() {
 	const c0 = conns[hosts[0]];
 	grp = c0 && c0.segs ? LSUI.activeGroup(c0.segs) : '';
 	// only buttons that step through effects or set a value on "Everything" follow the chosen group
-	const need = !!board && board.widgets.some(w => w.action && !w.part && !/^(power|preset|nextps|flash|blackout)$/.test(w.action));
+	const need = !!board && board.widgets.some(w => w.action && !w.part && !/^(power|preset|nextps|flash|strobe|blackout)$/.test(w.action));
 	if (!need) grp = '';
 	LSUI.renderChips(gId('grpRow'), need ? names : [], grp, pickGroup);
 }
@@ -629,7 +630,8 @@ const ACTIONS = {
 		const v = readFor(w, TARGETS.pal);
 		sendW(w, { seg: { pal: palIds[((v == null ? -1 : v) + 1) % palIds.length] } });
 	} },
-	flash: { n: 'Flash color', color: true, held: true, down: w => holdDown(w, hexRgb(w.color)), up: w => holdUp(w) },
+	flash: { n: 'Solid color', color: true, held: true, down: w => holdDown(w, hexRgb(w.color)), up: w => holdUp(w) },
+	strobe: { n: 'Strobe color', color: true, held: true, rate: true, down: w => holdDown(w, hexRgb(w.color), c => strobeFx(c, w)), up: w => holdUp(w) },
 	blackout: { n: 'Blackout', held: true, down: w => holdDown(w, [0, 0, 0]), up: w => holdUp(w) },
 	set: { n: 'Set a value', val: 'Value', down: w => {
 		const t = TARGETS[w.target] || TARGETS.bri;
@@ -683,7 +685,7 @@ function sendW(w, obj) { send(obj, w.host, w.part); }
 // effects the next / previous / random buttons step through: not hidden in Settings, not reserved
 function fxIds(c) {
 	const names = (c && c.fxNames) || [], hid = new Set(LSUI.get().hideFx || []);
-	return names.map((n, i) => i).filter(i => { const n = names[i]; return n && n !== '-' && !n.startsWith('RSVD') && n !== 'LEDshift Graph' && (i === 0 || !hid.has(n)); });
+	return names.map((n, i) => i).filter(i => { const n = names[i]; return n && n !== '-' && !n.startsWith('RSVD') && !/^LEDshift (Graph|Strobe)$/.test(n) && (i === 0 || !hid.has(n)); });
 }
 // d = 1 next, -1 previous, 0 random
 function stepFx(w, d) {
@@ -698,7 +700,7 @@ function stepFx(w, d) {
 function nextId(c) { return Math.max(c.top == null ? 0 : c.top, ...(c.held || [])) + 1; }
 
 /*
-	Flash and Blackout put a temporary segment (LSUI.TEMP) over the LEDs they act on: it is drawn
+	Solid color, Strobe color and Blackout put a temporary segment (LSUI.TEMP) over the LEDs they act on: it is drawn
 	over everything below, so the look underneath keeps running unchanged, and it is deleted on
 	release. Its opacity rises over Attack (w.in) and falls over Decay (w.out) seconds after the key is
 	let go. A quick tap still rises all the way; a key hit again while it falls rises from there. A deleted segment's slot is reused by the next one, so holds do not use up segments.
@@ -729,7 +731,17 @@ function holdRamp(h, w, to, secs, then) {
 	};
 	step(t0);
 }
-function holdDown(w, rgb) {
+/*
+	The strobe runs on the controller (LEDshift Strobe effect, usermods/ledshift), so its timing does not
+	depend on the WiFi: w.hz flashes a second, lit for w.duty of each. w.through: black stays out, so
+	the look shows between flashes. A controller without the effect gets WLED's Blink at about that rate.
+*/
+const HZ = { lo: 0.1, hi: 15, def: 8 }, DUTY = { lo: 0.05, hi: 0.95, def: 0.5 };
+function strobeFx(c, w) {
+	const hz = w.hz || HZ.def, duty = w.duty || DUTY.def, mhz = Math.round(hz * 1000), id = (c.fxNames || []).indexOf('LEDshift Strobe'), bm = w.through ? 16 : 0;
+	return id >= 0 ? { fx: id, sx: mhz >> 8, ix: mhz & 255, c1: Math.round(duty * 255), bm } : { fx: 1, sx: clamp(Math.round(255 - (1000 / hz - 48) / 20), 0, 255), ix: Math.round(duty * 255), bm };
+}
+function holdDown(w, rgb, fxOf) {
 	const was = holds[w.id];
 	if (was && was.list.length) { // hit again while it falls
 		was.up = false; was.at = Date.now();
@@ -743,10 +755,11 @@ function holdDown(w, rgb) {
 		if (!c || !c.info) return;
 		const max = (c.info.leds && c.info.leds.maxseg) || 32, ids = [];
 		let id = nextId(c);
+		const fx = fxOf ? fxOf(c) : {};
 		const seg = holdRects(c, w).filter(() => id < max).map(r => {
 			ids.push(id);
-			return { id: id++, n: LSUI.TEMP, start: r.start, stop: r.stop, startY: r.startY || 0, stopY: r.stopY || 1, fx: 0, col: [rgb, [0, 0, 0], [0, 0, 0]], bri: soft ? 1 : 255, on: true,
-				sel: false, bm: 0, rev: false, mi: false, rY: false, mY: false, tp: false, grp: 1, spc: 0, of: 0, frz: false };
+			return Object.assign({ id: id++, n: LSUI.TEMP, start: r.start, stop: r.stop, startY: r.startY || 0, stopY: r.stopY || 1, fx: 0, col: [rgb, [0, 0, 0], [0, 0, 0]], bri: soft ? 1 : 255, on: true,
+				sel: false, bm: 0, rev: false, mi: false, rY: false, mY: false, tp: false, grp: 1, spc: 0, of: 0, frz: false }, fx);
 		});
 		if (!seg.length) return;
 		c.held = (c.held || []).concat(ids);
@@ -1188,8 +1201,8 @@ function connectW(w, done) {
 }
 /*
 	Attack and Decay of a key, toggle or held action, as sliders with the seconds to type next to them,
-	and the color of a Flash. The sliders are squared, so short times are easy to hit. edit() runs
-	before the first change of a drag.
+	and the color, rate and lit part of a colored one. Times are squared on the slider and the rate is
+	exponential, so small values are easy to hit. edit() runs before the first change of a drag.
 */
 const FADE_MAX = 5;
 const hasFades = w => w.type === 'button' && (w.action ? !!(ACTIONS[w.action] || {}).held : (w.maps || []).some(m => !specOf(m).sw));
@@ -1201,15 +1214,25 @@ function fadeRow(w, edit) {
 		c.oninput = () => { w.color = c.value; saveBoard(false); drawW(w); };
 		d.appendChild(c);
 	}
-	[['in', 'Attack s'], ['out', 'Decay s']].forEach(([k, n]) => {
-		const box = d.appendChild(mk('div')), cap = box.appendChild(mk('div', 'cap')), i = mk('input'), s = mk('input'), say = () => { i.value = +(+w[k] || 0).toFixed(2); };
+	const time = { lo: 0, hi: FADE_MAX, def: 0, unit: 1, to: x => x * x * FADE_MAX, of: v => Math.sqrt(v / FADE_MAX) };
+	const rate = Object.assign({ unit: w.bpm ? 60 : 1, to: x => HZ.lo * Math.pow(HZ.hi / HZ.lo, x), of: v => Math.log(v / HZ.lo) / Math.log(HZ.hi / HZ.lo) }, HZ);
+	const lit = Object.assign({ unit: 100, to: x => DUTY.lo + (DUTY.hi - DUTY.lo) * x, of: v => (v - DUTY.lo) / (DUTY.hi - DUTY.lo) }, DUTY);
+	const strobe = w.action && ACTIONS[w.action].rate;
+	[['in', 'Attack s', time], ['out', 'Decay s', time]].concat(strobe ? [['hz', w.bpm ? 'BPM' : 'Speed Hz', rate], ['duty', 'Lit %', lit]] : []).forEach(([k, n, q]) => {
+		if (k === 'hz') {
+			const u = d.appendChild(mk('button', 'unit', w.bpm ? 'BPM' : 'Hz'));
+			u.setAttribute('aria-label', 'Speed in Hz or BPM');
+			u.onclick = () => { edit(); w.bpm = !w.bpm; saveBoard(false); d.replaceWith(fadeRow(w, edit)); };
+		}
+		const now = () => w[k] == null || w[k] === '' ? q.def : +w[k];
+		const box = d.appendChild(mk('div')), cap = box.appendChild(mk('div', 'cap')), i = mk('input'), s = mk('input'), say = () => { const v = now() * q.unit; i.value = +v.toFixed(v < 10 ? 2 : v < 20 ? 1 : 0); };
 		cap.append(mk('span', '', n), i);
-		i.type = 'number'; i.min = 0; i.max = FADE_MAX; i.step = 'any'; i.setAttribute('aria-label', n);
-		s.type = 'range'; s.min = 0; s.max = 1; s.step = 0.005; s.value = Math.sqrt((+w[k] || 0) / FADE_MAX); s.setAttribute('aria-label', n);
+		i.type = 'number'; i.min = q.lo * q.unit; i.max = q.hi * q.unit; i.step = 'any'; i.setAttribute('aria-label', n);
+		s.type = 'range'; s.min = 0; s.max = 1; s.step = 0.005; s.value = q.of(now()); s.setAttribute('aria-label', n);
 		let fresh = true;
-		s.oninput = () => { if (fresh) edit(); fresh = false; const v = s.value * s.value * FADE_MAX; w[k] = +v.toFixed(v < 1 ? 2 : 1); say(); saveBoard(false); };
+		s.oninput = () => { if (fresh) edit(); fresh = false; const v = q.to(+s.value) * q.unit; w[k] = clamp(+v.toFixed(v < 1 ? 2 : v < 20 ? 1 : 0) / q.unit, q.lo, q.hi); say(); saveBoard(false); };
 		s.onchange = () => { fresh = true; };
-		i.onchange = () => { edit(); w[k] = clamp(parseFloat(i.value) || 0, 0, FADE_MAX); say(); s.value = Math.sqrt(w[k] / FADE_MAX); saveBoard(false); };
+		i.onchange = () => { edit(); const v = parseFloat(i.value); if (!isNaN(v)) w[k] = clamp(v / q.unit, q.lo, q.hi); say(); s.value = q.of(now()); saveBoard(false); };
 		say();
 		box.appendChild(s);
 	});
@@ -1231,7 +1254,7 @@ function drawDock() {
 		[['slider', 'Slider'], ['knob', 'Knob'], ['pad', 'XY'], ['button', 'Button'], ['preview', 'Preview']].forEach(([k, n]) => btn(add, '+ ' + n, () => addWidget(k)));
 		return;
 	}
-	const act = ACTIONS[w.action], kind = act && act.held ? 'key' : LSPlay.kindOf(w); // Flash and Blackout are played like a key
+	const act = ACTIONS[w.action], kind = act && act.held ? 'key' : LSPlay.kindOf(w); // held ones are played like a key
 	top.appendChild(mk('b', '', w.label || TYPES[w.type]));
 	btn(top, 'Copy', () => copyW(w));
 	btn(top, 'Remove', () => removeW(w));
@@ -1375,6 +1398,7 @@ function openWidget(w) {
 		if (w.action === 'set') row('Controls', sel(tOpts, w.target || 'bri', v => w.target = v));
 		if (a.val) row(a.val, inp(w.value, v => w.value = v, 'number'));
 		if (a.held) f.appendChild(fadeRow(w, () => {}));
+		if (a.rate) tick('Show the layer between flashes', w.through, v => w.through = v);
 		if (w.action === 'set') tick('Only while held', w.momentary, v => w.momentary = v);
 		actsOn(w, row, changed);
 	} else if (w.type === 'preview') {
@@ -1450,7 +1474,7 @@ function openPick(w, key, at, done, stay) {
 	const taken = fn => { if (editing) mark(); fn(); saveBoard(false); updGroups(); renderBoard(); done(true); };
 	const take = m => taken(() => {
 		const was = w.action ? { n: ACTIONS[w.action].n } : now;
-		if (w.action) { w.mode = (ACTIONS[w.action] || {}).held ? 'key' : 'toggle'; ['action', 'part', 'host', 'color'].forEach(k => delete w[k]); w.in = w.out = 0; }
+		if (w.action) { w.mode = (ACTIONS[w.action] || {}).held ? 'key' : 'toggle'; ['action', 'part', 'host', 'color', 'hz', 'duty', 'bpm', 'through'].forEach(k => delete w[k]); w.in = w.out = 0; }
 		const list = w[key] || (w[key] = []);
 		list[at] = m;
 		if (key === 'maps' && at === 0) LSPlay.relabel(w, was);
@@ -1487,7 +1511,7 @@ function openPick(w, key, at, done, stay) {
 	} else if (pickAt === 'looks') looks.forEach(([v, n]) => line({ h: hosts[0], l: '*', a: 'look', v, n, lo: 0, hi: 1 }));
 	else {
 		const [h, l] = pickAt.split('\t'), c = conns[h], g = layersOf(c).find(x => LSUI.segName(x) === l), rec = recOf(c, g), hasFx = !rec || !!LSUI.stepsOf(g, c.segs);
-		if (btn && at === 0 && g) { box.appendChild(mk('h3', '', 'Play over this layer')); ['flash', 'blackout'].forEach(k => actLine(k, h, partOf(g))); }
+		if (btn && at === 0 && g) { box.appendChild(mk('h3', '', 'Play over this layer')); ['flash', 'strobe', 'blackout'].forEach(k => actLine(k, h, partOf(g))); }
 		box.appendChild(mk('h3', '', 'Layer'));
 		Object.keys(A).filter(a => !A[a].all && (btn || !A[a].sw) && (!A[a].fx || hasFx) && !(/^c[12]$/.test(a) && g.fx !== c.fx)).forEach(a => line(LSPlay.mapAim(h, l, a)));
 		let last = '';
