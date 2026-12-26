@@ -19,6 +19,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -35,6 +36,7 @@ class MainActivity : Activity() {
 	@Volatile private var onLauncher = true
 	private var clearHistoryOnLoad = false
 	private var fileCallback: ValueCallback<Array<Uri>>? = null
+	private val ringFile by lazy { java.io.File(filesDir, "testring.json") }
 	private val mic = MicStreamer()
 	private val prefs by lazy { getSharedPreferences("ledshift", MODE_PRIVATE) }
 
@@ -185,6 +187,13 @@ class MainActivity : Activity() {
 			runOnUiThread { web.loadUrl("http://$host$path") }
 		}
 
+		/** What the Test Ring remembers (its state and files), as one text; empty = start over. */
+		@JavascriptInterface fun ringLoad(): String = synchronized(ringFile) { try { ringFile.readText() } catch (_: java.io.IOException) { "" } }
+		@JavascriptInterface fun ringSave(text: String) {
+			if (text.length > RING_MAX) return
+			synchronized(ringFile) { try { if (text.isEmpty()) ringFile.delete() else ringFile.writeText(text) } catch (_: java.io.IOException) {} }
+		}
+
 		@JavascriptInterface fun version(): String = versionName()
 
 		/**
@@ -222,6 +231,27 @@ class MainActivity : Activity() {
 			return true
 		}
 
+		/**
+		 * The Test Ring: LEDshift pages from the app's own files (assets/ring, built by
+		 * tools/testring in the firmware repo) under an address that does not exist. A script in
+		 * them plays the controller, so only the files themselves are asked for here.
+		 */
+		override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
+			if (req.url.host != TEST_RING) return null
+			val path = (req.url.path ?: "/").trim('/')
+			val name = when {
+				path.isEmpty() || !RING_FILE.matches(path) -> "index.htm" // the classic WLED pages are not in it
+				path.contains('.') -> path
+				else -> "$path.htm"
+			}
+			val page = try { assets.open("ring/$name") } catch (_: java.io.IOException) {
+				if (name.endsWith(".htm")) assets.open("ring/index.htm")
+				else return WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), "".byteInputStream())
+			}
+			val type = when (name.substringAfterLast('.')) { "htm" -> "text/html"; "js" -> "text/javascript"; else -> "application/octet-stream" }
+			return WebResourceResponse(type, "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store"), page)
+		}
+
 		override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
 			onLauncher = url.startsWith(LAUNCHER)
 			keepScreenOn(!onLauncher && Uri.parse(url).path?.startsWith("/perform") == true)
@@ -257,17 +287,20 @@ class MainActivity : Activity() {
 		}
 	}
 
-	private companion object {
-		const val ASSET_ROOT = "file:///android_asset/"
-		const val LAUNCHER = ASSET_ROOT + "launcher.html"
-		const val PICK_FILE = 7
-		const val MIC_PERMISSION = 8
-		const val BG = 0xFF0C0C0C.toInt()
-		val HOST_RE = Regex("^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$")
-		val PATHS = setOf("/", "/ls", "/ls#settings", "/perform", "/nodes", "/map")
+	companion object {
+		const val TEST_RING = "testring"
+		private const val ASSET_ROOT = "file:///android_asset/"
+		private const val LAUNCHER = ASSET_ROOT + "launcher.html"
+		private const val PICK_FILE = 7
+		private const val MIC_PERMISSION = 8
+		private const val BG = 0xFF0C0C0C.toInt()
+		private val HOST_RE = Regex("^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$")
+		private const val RING_MAX = 4_000_000
+		private val RING_FILE = Regex("^[a-z]+(\\.[a-z]+)?$")
+		private val PATHS = setOf("/", "/ls", "/ls#settings", "/perform", "/nodes", "/map")
 
 		/** Private-network addresses, .local names, and WLED's setup access point (4.3.2.1). */
-		fun isLocalHost(h: String?): Boolean {
+		private fun isLocalHost(h: String?): Boolean {
 			if (h.isNullOrEmpty()) return false
 			if (h.endsWith(".local") || !h.contains('.')) return true
 			val p = h.split('.').map { it.toIntOrNull() ?: return false }

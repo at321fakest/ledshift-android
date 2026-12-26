@@ -71,6 +71,7 @@ input[type=range] { width: 100%; height: 36px; margin: 0; padding: 0; border: 0;
 .nm { font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .meta { color: var(--mut); font-size: 12.5px; flex: none; }
 .more { width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--mut); font-size: 20px; flex: none; }
+iframe.strip { border: 0; pointer-events: none; }
 .strip { display: block; width: 100%; height: 22px; border-radius: 11px; background: #000; }
 html.ls-soft .dot, html.ls-sq .dot { border-radius: 50% !important; }
 html.ls-soft .sw span, html.ls-soft .sw span::after { border-radius: 15px !important; }
@@ -114,6 +115,10 @@ footer { margin-top: 28px; text-align: center; }
 
 <h2>Controllers <span id="status"></span></h2>
 <div id="list"></div>
+	<div class="row" id="ring" hidden>
+		<div class="line"><button class="open" id="ringGo"><span class="dot ok"></span><span class="nm">Test Ring</span><span class="meta">in the app</span></button><button class="more" id="ringMore" aria-label="More for the Test Ring">⋯</button></div>
+		<div id="ringBox"><iframe class="strip" id="ringStrip" src="http://testring/strip" title="Live LEDs of the Test Ring"></iframe></div>
+	</div>
 
 <button id="addBtn">+ Add by address</button>
 <div id="addBox" hidden>
@@ -364,6 +369,7 @@ function render() {
 			drawStrip(c);
 		}
 	}
+	$('ring').hidden = false;
 	$('status').textContent = scanning ? 'scanning…' : foundNow.size ? foundNow.size + ' online' : '';
 	$('scan').classList.toggle('busy', scanning);
 	$('scan').querySelector('span').textContent = scanning ? 'Scanning' : 'Scan';
@@ -385,6 +391,40 @@ window.lsFound = function (info) {
 	save(); render();
 	if (info.ls) fetchLook(info.host);
 };
+
+/*
+	The Test Ring: a make-believe controller inside the app (assets/ring), to try things without any
+	lights around. Its strip is a small page of its own, as its state is kept under its own address.
+	Looks (theme, accent, ...) go both ways, the newest wins.
+*/
+const RING = 'testring', ringFrame = $('ringStrip');
+$('ringGo').onclick = $('ringBox').onclick = () => open({ host: RING }, '/ls');
+$('ringMore').onclick = () => {
+	const card = $('sheet').firstChild, go = el('div', 'go');
+	card.textContent = '';
+	card.appendChild(el('h3', '', 'Test Ring'));
+	card.appendChild(el('div', 'mut', 'In the app only · 230 LEDs, three rings like the Ring'));
+	card.appendChild(el('div', 'note', 'Try layers, drivers, looks and Play without a controller. LEDshift layers are exact; WLED effects are recordings, so only their speed and colours follow you.'));
+	[['Layers', '/ls'], ['Play', '/perform'], ['Nodes', '/nodes'], ['Map', '/map'], ['Start over…', '/']].forEach(([n, p], i) => {
+		const b = el('button', i === 0 ? 'pri' : '', n);
+		b.onclick = () => { $('sheet').hidden = true; open({ host: RING }, p); };
+		go.appendChild(b);
+	});
+	card.appendChild(go);
+	const close = el('button', '', 'Close');
+	close.onclick = () => { $('sheet').hidden = true; };
+	card.appendChild(close);
+	$('sheet').hidden = false;
+};
+addEventListener('message', e => {
+	if (e.source !== ringFrame.contentWindow || !e.data) return;
+	const mine = lookGet();
+	if (e.data.type === 'ls-ready') ringFrame.contentWindow.postMessage({ type: 'ls-look', look: mine }, '*');
+	else if (e.data.type === 'ls-look' && e.data.look && (!mine || (mine.at || 0) < (e.data.look.at || 0))) {
+		localStorage.setItem(LOOK_KEY, JSON.stringify(e.data.look));
+		applyLook(e.data.look);
+	}
+});
 
 window.lsScanDone = function () { scanning = false; render(); };
 
@@ -411,8 +451,8 @@ function showErr(msg) { const e = $('err'); e.textContent = msg; e.hidden = !msg
 $('scan').onclick = scan;
 // the look is set on a controller: open the first LEDshift one at Settings
 $('look').onclick = () => {
-	const d = devices.find(o => o.ls && foundNow.has(idOf(o))) || devices.find(o => o.ls);
-	if (d) open(d, '/ls#settings'); else showErr('Look and logo are set on a LEDshift controller: scan for one first.');
+	const d = devices.find(o => o.ls && foundNow.has(idOf(o))); // none here: the Test Ring's settings
+	open(d || { host: RING }, '/ls#settings');
 };
 $('allOn').onchange = e => liveHosts().forEach(h => { if (live[h]) live[h].on = e.target.checked; sendState(h, { on: e.target.checked }); syncRow(h); });
 $('allBri').oninput = e => liveHosts().forEach(h => sendState(h, { on: true, bri: +e.target.value }));
