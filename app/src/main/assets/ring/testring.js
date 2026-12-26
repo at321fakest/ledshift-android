@@ -1360,9 +1360,11 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 				});
 			});
 		}
+		painted.forEach(i => { if (leds[i]) leds[i] = [255, 255, 255]; }); // as drawPaint() in ledshift.cpp
 		if (!S.on) leds.forEach(c => c.fill(0));
 		return leds;
 	}
+	const painted = new Set(); // LEDs painted white
 	function frameBytes() {
 		const px = render(), b = new Uint8Array(2 + px.length * 3), k = S.bri / 255;
 		b[0] = 76; b[1] = 1; // "L", 1: a strip
@@ -1448,6 +1450,10 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 				S.ls = { sq: self.LSSeq.write(self.LSSeq.read(q)) };
 				S.ps = -1;
 			}
+			if (o.ls.pt) {
+				if (o.ls.pt.clr) painted.clear();
+				['off', 'on'].forEach(k => { const r = o.ls.pt[k] || []; for (let j = 0; j + 1 < r.length; j += 2) for (let i = r[j]; i < r[j] + r[j + 1]; i++) painted[k === 'on' ? 'add' : 'delete'](i); });
+			}
 			if (o.ls.reload) Object.keys(programs).forEach(k => delete programs[k]);
 			if (o.ls.groups) { const g = readJson('lsgroups.json'); if (g && g.seg) applySegs(g.seg.concat(Array.from({ length: Math.max(0, S.seg.length - g.seg.length) }, (_, i) => ({ id: g.seg.length + i, stop: 0 })))); }
 			const gp = o.ls.gp, p = Array.isArray(gp) && program(gp[0]);
@@ -1471,7 +1477,7 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 		}
 		saveSoon();
 	}
-	const stateOut = () => Object.assign({ transition: 7, bs: 0, pl: -1, ledmap: 0, nl: { on: false, dur: 60, mode: 1, tbri: 0, rem: -1 }, udpn: { send: false, recv: true, sgrp: 1, rgrp: 1 }, lor: 0 }, copy(S), S.ls && S.ls.sq && S.ls.sq.r.some(r => r.length > 1) ? { ls: { sq: Object.assign({ p: S.ls.sq.on ? seqPos : 0 }, copy(S.ls.sq)) } } : { ls: undefined });
+	const stateOut = () => Object.assign({ transition: 7, bs: 0, pl: -1, ledmap: 0, nl: { on: false, dur: 60, mode: 1, tbri: 0, rem: -1 }, udpn: { send: false, recv: true, sgrp: 1, rgrp: 1 }, lor: 0 }, copy(S), { ls: Object.assign({}, painted.size ? { pt: painted.size } : {}, S.ls && S.ls.sq && S.ls.sq.r.some(r => r.length > 1) ? { sq: Object.assign({ p: S.ls.sq.on ? seqPos : 0 }, copy(S.ls.sq)) } : {}) });
 	function infoOut() {
 		const used = Object.values(db.files).reduce((a, t) => a + (t ? t.length : 0), 60000);
 		return {
@@ -1479,7 +1485,7 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 			leds: { count: ledCount(), rgbw: false, wv: false, cct: 0, pwr: 0, maxpwr: 0, fps: 25, maxseg: MAX_SEGS, lc: 1, seglc: S.seg.map(() => 1), bootps: 0 },
 			cpalcount: customPals().length, umpalcount: 0, cpalmax: 100, fxcount: SEED.effects.length, palcount: SEED.palettes.length,
 			wifi: { signal: 100, rssi: -40, channel: 0 }, fs: { u: Math.round(used / 1000), t: 983, pmt: 0 }, ndc: 0, freeheap: 100000, uptime: Math.round(now() / 1000), ip: '', live: false, lm: '', lip: '', ws: 1,
-			ls: { clk: 0, snd: mic() ? 2 : 1, below: 1, mix: 1, seq: 1, slots: SLOT_MAX }, u: { LEDshift: ['test controller'] }
+			ls: { clk: 0, snd: mic() ? 2 : 1, below: 1, mix: 1, seq: 1, pt: 1, slots: SLOT_MAX }, u: { LEDshift: ['test controller'] }
 		};
 	}
 	const merge = (a, b) => { Object.keys(b).forEach(k => { if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k] && typeof a[k] === 'object') merge(a[k], b[k]); else a[k] = b[k]; }); return a; };

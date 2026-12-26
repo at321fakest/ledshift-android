@@ -71,6 +71,11 @@ body.editing #btnEdit { background: var(--acc); border-color: var(--acc); color:
 .w.prev canvas.live { position: absolute; inset: auto 8px 8px; top: 24px; width: calc(100% - 16px); background: #07080A; border-radius: 10px; }
 .w .rz { display: none; position: absolute; right: 0; bottom: 0; width: 44px; height: 44px; pointer-events: none; }
 .w .rz::after { content: ""; position: absolute; right: 7px; bottom: 7px; width: 18px; height: 18px; border-right: 4px solid var(--acc); border-bottom: 4px solid var(--acc); border-radius: 0 0 8px 0; filter: drop-shadow(0 0 2px #000); }
+.ptbar { position: absolute; right: 2px; top: 0; z-index: 1; display: flex; background: var(--s1); }
+.ptbar[hidden], body.editing .ptbar { display: none; }
+.ptbar button { min-height: 0; height: 24px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--mut); font-size: 12px; position: relative; }
+.ptbar button::after { content: ""; position: absolute; inset: 0 0 -10px; }
+.ptbar button.on { background: var(--acc); color: var(--on-acc); }
 body.editing .w { border: 1px dashed var(--mut); cursor: pointer; touch-action: pan-y; transition: left .15s, top .15s; }
 body.editing .w.sel { border: 2px solid var(--acc) !important; cursor: grab; touch-action: none; z-index: 4; }
 body.editing .w.drag { z-index: 5; box-shadow: 0 8px 24px #000a; transition: none; }
@@ -302,9 +307,10 @@ function updGroups() {
 // the previz behind the page (Settings), of the first controller
 function updBack() {
 	const c = conns[hosts[0]], segs = (c && c.segs) || [], n = c && c.info && c.info.leds ? c.info.leds.count : 0;
-	const pieces = segs.filter(g => g.stop > g.start && !LSUI.isMask(g, segs) && !(g.start === 0 && g.stop >= n)).sort((a, b) => a.start - b.start);
-	LSLive.background(hosts[0] || '', pieces.map(g => [g.start, g.stop]), n);
+	LSLive.background(hosts[0] || '', piecesOf(segs, n), n);
 }
+const piecesOf = (segs, n) => segs.filter(g => g.stop > g.start && !LSUI.isMask(g, segs) && !(g.start === 0 && g.stop >= n)).sort((a, b) => a.start - b.start).map(g => [g.start, g.stop]);
+const ringsOf = c => { const p = c && c.segs && c.info && c.info.leds ? piecesOf(c.segs, c.info.leds.count) : []; return p.length > 1 && p.length < 5 ? p : null; };
 function pickGroup(name) {
 	hosts.forEach(h => {
 		const c = conns[h];
@@ -957,7 +963,10 @@ function renderBoard() {
 			const h = w.host || hosts[0], c = conns[h];
 			if (h) {
 				const ih = w.h * g.rh + (w.h - 1) * GAP - 32;
-				previews.push(LSLive.attach(el.querySelector('canvas'), h, { len: c && c.info && c.info.leds ? c.info.leds.count : 0, stripH: Math.max(20, ih), maxH: Math.max(20, ih) }));
+				const p = LSLive.attach(el.querySelector('canvas'), h, { len: c && c.info && c.info.leds ? c.info.leds.count : 0, stripH: Math.max(20, ih), maxH: Math.max(20, ih) });
+				previews.push(p);
+				if (ih >= 110) p.fit = () => p.setRings(ringsOf(conns[h]), LSUI.get().bgView); // a tall one has room for the pieces as rings
+				paintOn(p, el);
 			}
 		}
 	});
@@ -965,6 +974,26 @@ function renderBoard() {
 	box.style.height = (rows + (editing ? 2 : 0)) * (g.rh + GAP) + 'px';
 	boardSync();
 	drawDock();
+}
+/*
+	A finger on a live preview paints: the LEDs under it turn white (LSLive.paint). Erase and Clear
+	show in the corner while there is paint. Not while editing, or with firmware that cannot.
+*/
+function paintOn(p, el) {
+	const bar = mk('div', 'ptbar'), er = mk('button', '', 'Erase'), cl = mk('button', '', 'Clear'), can = () => { const c = conns[p.host]; return !!(c && c.info && c.info.ls && c.info.ls.pt); };
+	let erase = false;
+	p.bar = () => {
+		const c = conns[p.host];
+		bar.hidden = !can() || !LSLive.painted(p.host, c && c.state);
+		if (bar.hidden) erase = false;
+		er.classList.toggle('on', erase);
+	};
+	er.onclick = () => { erase = !erase; p.bar(); };
+	cl.onclick = () => { LSLive.clearPaint(p.host); p.bar(); };
+	bar.appendChild(er); bar.appendChild(cl);
+	el.appendChild(bar);
+	LSLive.paint(p, { when: () => !editing && can(), erase: () => erase, done: p.bar });
+	p.bar();
 }
 const accent = () => getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#FFB547';
 function wEl(w) { return gId('boardIn').querySelector(`[data-id="${CSS.escape(w.id)}"]`); }
@@ -990,7 +1019,7 @@ function boardSync() {
 		}
 		drawW(w);
 	});
-	previews.forEach(p => { const c2 = conns[p.host]; if (c2 && c2.info && c2.info.leds) p.setLen(c2.info.leds.count); });
+	previews.forEach(p => { const c2 = conns[p.host]; if (c2 && c2.info && c2.info.leds) p.setLen(c2.info.leds.count); if (p.fit) p.fit(); p.bar(); });
 }
 function drawW(w) {
 	const el = wEl(w);
@@ -1049,6 +1078,7 @@ function drawW(w) {
 
 // ---------- board: playing ----------
 function playDown(w, el, e) {
+	if (w.type === 'preview') return; // paintOn()
 	e.preventDefault();
 	el.setPointerCapture(e.pointerId);
 	wGrab[w.id] = true;

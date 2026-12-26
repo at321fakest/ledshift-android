@@ -132,6 +132,15 @@ canvas.live { display: block; width: 100%; height: 30px; background: #07080A; bo
 #pinRuler .rp span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
 #pinRuler .rp.on { border-top-color: var(--acc); color: var(--acc); }
 #pinRuler .rp.on::before, #pinRuler .rp.on::after { background: var(--acc); }
+#pin .bar .row { display: flex; align-items: center; gap: 8px; }
+#pin .bar .row > div { flex: 1; min-width: 0; }
+#btnPaint { flex-shrink: 0; width: 44px; min-height: 44px; margin: -7px -4px -7px 0; }
+#btnPaint[hidden], #paintRow[hidden] { display: none; }
+#btnPaint.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+#pinCv.paint { touch-action: none; cursor: crosshair; }
+#paintRow { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 10px; }
+#paintRow button { min-height: 44px; font-size: 13px; }
+#paintRow button.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
 #pin .bar { background: var(--s1); border: 1px solid var(--s2); border-radius: 16px; padding: 10px; }
 #lookBar { display: flex; gap: 6px; }
 #lookBar button { min-height: 44px; font-size: 13px; }
@@ -358,7 +367,11 @@ button.icon svg { width: 22px; height: 22px; }
 	<label class="sw" title="All lights"><input type="checkbox" id="allOn"><span></span></label>
 </header>
 <div id="pin" class="off">
-	<div class="bar"><canvas class="live" id="pinCv"></canvas><div id="pinRuler" hidden></div></div>
+	<div class="bar">
+		<div class="row"><div><canvas class="live" id="pinCv"></canvas><div id="pinRuler" hidden></div></div>
+			<button class="icon ghost" id="btnPaint" aria-label="Paint on the lights" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4c-5 2-9 6-11 9l2 2c3-2 7-6 9-11z"/><path d="M8 14c-3 0-3 3-5 5 3 1 7 0 7-3z"/></svg></button></div>
+		<div id="paintRow" hidden><button data-p="draw">Paint</button><button data-p="erase">Erase</button><button data-p="clear">Clear all</button></div>
+	</div>
 	<div id="grpRow" aria-label="Controls drive" hidden></div>
 	<div id="lookBar"></div>
 </div>
@@ -417,6 +430,7 @@ const SWATCHES = ['#FF2A00', '#FF8A00', '#FFC864', '#FFF4E5', '#00E0B0', '#00A8F
 let hosts = [], ctl = {}, cur = '', curSeg = 0, colSlot = 0, pickCb = null, hsv = { h: 30, s: 1, v: 1 }, tab = 'tLayers';
 let fxNames = [], palNames = [], palPrev = {}, cfgTimers = null, presets = {};
 let lsMap = null; // the map kept on the home controller, if any
+let painting = ''; // painting on that preview: '', 'draw' or 'erase'
 let pinLive = null; // live preview of the selected controller, pinned under the header
 let fxMeta = [], fxData = null, fxSeg = 0, cueFx = -1, fxMode = 'colour', fxMake = null, fxAny = false, fxCat = 'All', fxTimer = 0, fxFrame = 0, cueLive = null, fxSeen = new Set(), fxObs = null, rec = null;
 
@@ -581,11 +595,22 @@ function updPin() {
 	if (!show) updBack();
 	pin.classList.toggle('off', !show);
 	if (!show) { if (pinLive) { pinLive.stop(); pinLive = null; } return; }
-	if (!pinLive || pinLive.host !== cur) {
+	const can = !!(c.info && c.info.ls && c.info.ls.pt) && LSUI.get().live !== false;
+	if (!can) painting = '';
+	// while painting it is large, and the pieces are rings when the sequence shows them so
+	const rings = painting && c.state ? seqRings(c) : null, key = cur + (painting ? JSON.stringify([rings]) : '');
+	if (!pinLive || pinLive.key !== key) {
 		if (pinLive) pinLive.stop();
-		pinLive = LSLive.attach(gId('pinCv'), cur, { len: ledCount(c), maxH: 120 });
+		pinLive = LSLive.attach(gId('pinCv'), cur, painting ? { len: ledCount(c), maxH: Math.max(200, innerHeight * 0.42), stripH: 72, rings: rings, view: LSUI.get().bgView } : { len: ledCount(c), maxH: 120 });
+		pinLive.key = key;
+		LSLive.paint(pinLive, { when: () => !!painting, erase: () => painting === 'erase' });
 	}
 	pinLive.setLen(ledCount(c));
+	gId('btnPaint').hidden = !can;
+	gId('btnPaint').classList.toggle('on', !!painting);
+	gId('pinCv').classList.toggle('paint', !!painting);
+	gId('paintRow').hidden = !painting;
+	gId('paintRow').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.p === painting));
 	updGroups();
 	updLook();
 }
@@ -3681,6 +3706,12 @@ async function init() {
 
 function bindUi() {
 	document.querySelectorAll('nav button').forEach(b => b.onclick = () => b.dataset.go ? location.href = b.dataset.go : showTab(b.dataset.tab));
+	gId('btnPaint').onclick = () => { painting = painting ? '' : 'draw'; updPin(); };
+	gId('paintRow').onclick = e => {
+		const p = e.target.dataset.p;
+		if (p === 'clear') { LSLive.clearPaint(cur); painting = 'draw'; } else if (p) painting = p;
+		updPin();
+	};
 	gId('btnSet').onclick = () => showTab(tab === 'tSet' ? 'tLayers' : 'tSet');
 	gId('sub').onclick = () => showTab(tab === 'tLights' ? 'tLayers' : 'tLights');
 	bindFx();

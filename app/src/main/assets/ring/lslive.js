@@ -14,19 +14,22 @@
 
 	Usage: const p = LSLive.attach(canvas, host, { mode: 'auto' | 'strip', len, style }); p.stop();
 	LSLive.setMap(map) once the map source is known. Needs lsmap.js for map layouts.
+	LSLive.paint(p, opts) lets a finger turn LEDs white on the preview and on the lights.
 */
 (function (root) {
 	'use strict';
 	const conns = {};       // host -> shared connection
 	const subs = new Set(); // attached previews
 	let map = null, raf = 0;
+	const PAINT_MS = 40;   // smallest gap between two paint messages
+	const PAINT_RUNS = 60; // LED runs per message: WLED drops WebSocket messages above 1428 bytes
 	const DOT_PX = 8; // smallest gap between dots of a strip preview
 
 	function urlFor(host, path) { return !host || host === location.host ? path : 'http://' + host + path; }
 
 	function connect(host) {
 		if (conns[host]) return conns[host];
-		const c = conns[host] = { host, inv: null, w: 0, frame: null, ws: null, open: false, retry: 0, last: 0 };
+		const c = conns[host] = { host, inv: null, w: 0, frame: null, ws: null, open: false, retry: 0, last: 0, wet: new Map(), clear: false, sent: [], timer: 0, hot: new Map() };
 		fetch(urlFor(host, '/ledmap.json'), { cache: 'no-store' }).then(r => r.ok ? r.text() : null).then(t => {
 			if (!t) return;
 			const lm = JSON.parse(t);
@@ -46,9 +49,9 @@
 		const ws = new WebSocket('ws://' + (c.host || location.host) + '/ws');
 		ws.binaryType = 'arraybuffer';
 		c.ws = ws;
-		ws.onopen = () => { c.open = true; ws.send('{"lv":true}'); };
+		ws.onopen = () => { c.open = true; ws.send('{"lv":true}'); sendPaint(c); };
 		ws.onmessage = e => {
-			if (typeof e.data === 'string') return; // state updates
+			if (typeof e.data === 'string') { if (e.data.startsWith('{"error":3')) paintAgain(c); return; } // else state updates
 			const b = new Uint8Array(e.data);
 			if (b[0] !== 76) return; // 'L'
 			c.frame = b; c.last = Date.now();
@@ -76,6 +79,11 @@
 		if (!b || ph < 0) return null;
 		const logical = c.inv ? c.inv.get(ph) : ph;
 		if (logical == null) return null;
+		if (c.hot.size) { // painted a moment ago: white at once, before the stream shows it
+			const t = c.hot.get(logical);
+			if (t > Date.now()) return [255, 255, 255];
+			if (t) c.hot.delete(logical);
+		}
 		let at;
 		if (b[1] === 2) {
 			const wn = b[2], hn = b[3], w = c.w || wn, n = Math.max(1, Math.round(w / Math.max(1, wn)));
@@ -163,6 +171,8 @@
 		// glow underneath: it grows with the LED's brightness, so dim LEDs stay tight and bright ones bloom
 		const glow = +ui().glow;
 		g.globalCompositeOperation = 'lighter';
+		sub.at = p => pos(p); // where a dot is on the canvas, for paint()
+		sub.gap = Math.min(...[lay.pts[0], lay.pts[n - 1]].map(pitchPx));
 		lay.pts.forEach(p => {
 			const col = c && (p.phs ? groupColor(c, p.phs, lay.len) : colorOf(c, p.ph, lay.len));
 			p.col = col;
@@ -224,9 +234,106 @@
 			setTimeout(() => { if (!hostInUse(host) && conns[host]) { closeWs(conns[host]); delete conns[host]; } }, 0);
 		};
 		sub.setLen = len => { if (len && len !== sub.len) { sub.len = len; sub.lay = layout(sub); schedule(); } };
+		// shows the pieces as rings, or no longer (null)
+		sub.setRings = (rings, view) => { if (JSON.stringify([rings, view]) === JSON.stringify([sub.rings, sub.view])) return; sub.rings = rings; sub.view = view; sub.lay = layout(sub); schedule(); };
 		sub.live = () => { const c = conns[host]; return !!c && Date.now() - c.last < 3000; };
 		return sub;
 	}
+
+	// ---------- painting ----------
+	/*
+		Painted LEDs show white over everything that plays, until they are erased. The controller keeps
+		them (LEDshiftUsermod::drawPaint) as {"ls":{"pt":{"clr":1,"on":[first LED, count, ...],"off":[...]}}},
+		numbered as in the live stream. Strokes are collected and go out over the preview's own
+		connection; a message the controller was too busy to take ({"error":3}) is sent again.
+	*/
+	function wet(c, logical, on) {
+		c.wet.set(logical, on);
+		if (on) c.hot.set(logical, Date.now() + 400); else c.hot.delete(logical);
+		c.painted = on || c.painted;
+		if (!c.timer) c.timer = setTimeout(() => { c.timer = 0; sendPaint(c); }, PAINT_MS);
+	}
+	function sendPaint(c) {
+		if (!c.open || !(c.wet.size || c.clear)) return;
+		const pt = {}, px = new Map(), keys = [...c.wet.keys()].sort((a, b) => a - b);
+		if (c.clear) pt.clr = 1;
+		let runs = 0, key = '', end = -1;
+		for (const i of keys) {
+			const k = c.wet.get(i) ? 'on' : 'off';
+			if (k === key && i === end) pt[k][pt[k].length - 1]++;
+			else {
+				if (runs++ >= PAINT_RUNS) break;
+				(pt[k] || (pt[k] = [])).push(i, 1);
+				key = k;
+			}
+			end = i + 1;
+			px.set(i, c.wet.get(i));
+			c.wet.delete(i);
+		}
+		c.sent = c.sent.filter(m => Date.now() - m.t < 500).concat({ t: Date.now(), clear: c.clear, px });
+		c.clear = false;
+		c.ws.send(JSON.stringify({ ls: { pt } }));
+		if (c.wet.size && !c.timer) c.timer = setTimeout(() => { c.timer = 0; sendPaint(c); }, PAINT_MS);
+	}
+	// puts what went out lately back in front of what waits; painting an LED twice does no harm
+	function paintAgain(c) {
+		if (!c.sent.length) return;
+		const all = new Map(), late = c.wet, cleared = c.clear;
+		c.sent.forEach(m => { if (m.clear) { all.clear(); c.clear = true; } m.px.forEach((on, i) => all.set(i, on)); });
+		if (cleared) all.clear();
+		late.forEach((on, i) => all.set(i, on));
+		c.wet = all; c.sent = [];
+		if (!c.timer) c.timer = setTimeout(() => { c.timer = 0; sendPaint(c); }, PAINT_MS);
+	}
+	/*
+		Lets a finger paint on the preview sub. opts.when() says whether it may now, opts.erase() whether
+		it takes paint away, opts.done() is called after a stroke. Ends with sub.stop().
+	*/
+	function paint(sub, opts) {
+		const cv = sub.canvas, last = {}; // pointer id -> where it was
+		const spot = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+		// all dots within reach of the line from a to b; a tap next to them takes the nearest one
+		const stroke = (a, b, tap) => {
+			const c = conns[sub.host], lay = sub.lay;
+			if (!c || !lay || !sub.at) return;
+			const strip = lay.kind === 'strip', reach = Math.max(6, sub.gap * 0.75), dx = b[0] - a[0], dy = strip ? 0 : b[1] - a[1], len2 = dx * dx + dy * dy;
+			let near = null, best = 24, any = false;
+			const put = p => (p.phs || [p.ph]).forEach(ph => { const i = c.inv ? c.inv.get(ph) : ph; if (i >= 0) wet(c, i, !opts.erase()); });
+			lay.pts.forEach(p => {
+				const [x, y] = sub.at(p), py = strip ? 0 : y - a[1], t = len2 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + py * dy) / len2)) : 0;
+				const d = Math.hypot(x - a[0] - t * dx, py - t * dy);
+				if (d <= reach) { put(p); any = true; } else if (d < best) { best = d; near = p; }
+			});
+			if (tap && !any && near) put(near);
+			schedule();
+		};
+		const down = e => {
+			if (!opts.when() || !liveOn()) return;
+			e.preventDefault();
+			try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+			last[e.pointerId] = spot(e);
+			stroke(last[e.pointerId], last[e.pointerId], true);
+		};
+		const move = e => {
+			if (!last[e.pointerId]) return;
+			const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+			(list.length ? list : [e]).forEach(q => { const p = spot(q); stroke(last[e.pointerId], p); last[e.pointerId] = p; });
+		};
+		const up = e => { if (last[e.pointerId]) { delete last[e.pointerId]; if (opts.done) opts.done(); } };
+		const all = { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up };
+		Object.keys(all).forEach(k => cv.addEventListener(k, all[k]));
+		const stop = sub.stop;
+		sub.stop = () => { Object.keys(all).forEach(k => cv.removeEventListener(k, all[k])); stop(); };
+	}
+	function clearPaint(host) {
+		const c = conns[host];
+		if (!c) return;
+		c.wet.clear(); c.hot.clear(); c.clear = true; c.painted = false;
+		sendPaint(c);
+		schedule();
+	}
+	// is there paint on host; state is its last /json/state
+	function painted(host, state) { const c = conns[host]; return c && c.painted != null ? c.painted : !!(state && state.ls && state.ls.pt); }
 
 	/*
 		The previz behind the page: the lights as they are now, large and faint, on every screen that
@@ -259,6 +366,6 @@
 	});
 	window.addEventListener('resize', schedule);
 
-	root.LSLive = { attach, background, setMap, redraw: schedule };
+	root.LSLive = { attach, background, paint, clearPaint, painted, setMap, redraw: schedule };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end
