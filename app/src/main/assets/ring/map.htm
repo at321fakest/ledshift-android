@@ -460,11 +460,11 @@ function render() {
 /*
 	One fixture's LEDs in the chosen pixel style (view setting, kept in this browser):
 	dot    circles, as before;
-	line   each LED colours its own slice of the strip, so a strip reads as one continuous line;
+	line   each LED colors its own slice of the strip, so a strip reads as one continuous line;
 	square one square per LED, one LED pitch wide, with a black gap like a matrix, turned with
 	       the strip direction.
-	col is the fixture colour, or null in live view (then each LED gets its live colour).
-	Line pixels carry their colour in stroke (data-a="stroke"), the others in fill.
+	col is the fixture color, or null in live view (then each LED gets its live color).
+	Line pixels carry their color in stroke (data-a="stroke"), the others in fill.
 */
 function renderPixels(f, leds, col, r, p) {
 	const style = pixStyle(), pitch = Math.min(LSMap.fixtureSpacing(f), 50), n = leds.length;
@@ -601,7 +601,7 @@ function renderLists() {
 		<button data-act="missing">Add strips for empty outputs</button></div>`;
 	gId('ctlList').innerHTML = h;
 
-	h = `<p class="mut" style="margin:0 0 8px">A group is a section of LEDs you control as one: it becomes a WLED segment with its name on every controller it reaches, so effects, colours and presets can differ per group. Use Section to tap the first and last LED of a run, or pick a group for a whole fixture in its settings.</p><button data-act="section" style="width:100%;margin-bottom:8px">Section LEDs by tapping</button>`;
+	h = `<p class="mut" style="margin:0 0 8px">A group is a section of LEDs you control as one: it becomes a WLED segment with its name on every controller it reaches, so effects, colors and presets can differ per group. Use Section to tap the first and last LED of a run, or pick a group for a whole fixture in its settings.</p><button data-act="section" style="width:100%;margin-bottom:8px">Section LEDs by tapping</button>`;
 	(M.groups || []).forEach(g => {
 		const fx = M.fixtures.filter(f => f.group === g.id), n = fx.reduce((a, f) => a + LSMap.fixtureCount(f), 0);
 		h += `<div class="card${selGrp === g.id ? ' sel' : ''}" style="gap:6px"><div style="display:flex;gap:8px;align-items:center"><span class="dot" style="background:${groupColor(g)}"></span>
@@ -679,7 +679,7 @@ function renderCompile() {
 		h += '</table>';
 		const notPlaced = r.controllers.filter(c => c.unplaced > 0).map(c => `${esc(c.name)}: ${c.unplaced}`);
 		if (notPlaced.length) h += `<p class="mut" style="margin:0">LEDs not in any fixture (dark in 2D effects): ${notPlaced.join(', ')}</p>`;
-		h += `<p class="mut" style="margin:0">Each controller gets a grid of at most ${LSMap.MAX_CELLS} cells for WLED's 2D effects. Where LEDs are denser than the grid, neighbours share a cell and show the same colour.</p>`;
+		h += `<p class="mut" style="margin:0">Each controller gets a grid of at most ${LSMap.MAX_CELLS} cells for WLED's 2D effects. Where LEDs are denser than the grid, neighbors share a cell and show the same color.</p>`;
 	}
 	(r ? r.issues : []).forEach(i => { h += `<div class="issue ${i.level}">${esc(i.msg)}</div>`; });
 	h += `<label class="row"><input type="checkbox" id="reboot" checked> Restart controllers after applying</label>
@@ -726,10 +726,10 @@ function drawPreview() {
 
 // ---------- live view ----------
 /*
-	Each controller streams its LED colours over its WebSocket after {"lv":true} (see ws.cpp):
+	Each controller streams its LED colors over its WebSocket after {"lv":true} (see ws.cpp):
 	"L", version, then RGB per LED (version 1), or "L", 2, width, height, then RGB per cell
 	of the 2D grid (version 2, when a ledmap with width/height is loaded). The stream holds
-	logical (map) order and is thinned to every n-th LED above 1024. To colour a physical LED
+	logical (map) order and is thinned to every n-th LED above 1024. To color a physical LED
 	we therefore read the ledmap the controller actually uses and invert it.
 	A controller serves one live viewer at a time; WLED's own peek view takes it over.
 */
@@ -794,7 +794,7 @@ function paintLive() {
 	});
 }
 
-// colour physical LED ph of controller ctrl shows right now, from the latest live frame
+// color physical LED ph of controller ctrl shows right now, from the latest live frame
 function liveColor(ctrl, ph) {
 	const s = live && live.conns[ctrl], b = s && s.frame;
 	if (!s || ph < 0) return '#26292F'; // not on a controller: dim, so the layout stays visible
@@ -850,8 +850,8 @@ async function findControllers() {
 // the three rings of a ring lamp, outer first
 function lampRings(id) { return M.fixtures.filter(f => f.lamp && f.lamp.id === id).sort((a, b) => a.lamp.ring - b.lamp.ring); }
 /*
-	Keeps the lamp where it was dragged: the outer ring's centre is compared with where the lamp's
-	settings put it, and the difference moves the lamp's centre. Call before changing the settings.
+	Keeps the lamp where it was dragged: the outer ring's center is compared with where the lamp's
+	settings put it, and the difference moves the lamp's center. Call before changing the settings.
 */
 function syncLampCentre(id) {
 	const rings = lampRings(id), outer = rings[0];
@@ -942,7 +942,7 @@ function renderCam() {
 	gId('camBody').innerHTML = h;
 	if (cam.runs) drawCam();
 }
-// the video's "all on" frame, dimmed, with each LED found drawn in its piece's colour (bigger dot = first LED)
+// the video's "all on" frame, dimmed, with each LED found drawn in its piece's color (bigger dot = first LED)
 function drawCam() {
 	const cv = gId('camCv'), W = cam.w, H = cam.h;
 	cv.width = W * 2; cv.height = H * 2;
@@ -1040,7 +1040,7 @@ async function camDecode(file) {
 		cam.lamp = lamp ? lamp.lamp.id : null;
 	} finally { URL.revokeObjectURL(v.src); }
 }
-// median distance between neighbouring LEDs in the pieces found
+// median distance between neighboring LEDs in the pieces found
 function camStep(runs) {
 	const d = [];
 	runs.forEach(r => { for (let i = 1; i < r.points.length; i++) d.push(Math.hypot(r.points[i][0] - r.points[i - 1][0], r.points[i][1] - r.points[i - 1][1])); });
@@ -1049,7 +1049,7 @@ function camStep(runs) {
 }
 /*
 	Replaces the controller's fixtures with one exact strip per piece the camera found (each LED
-	where it was seen), scaled so neighbouring LEDs sit at the map's LED spacing and placed where
+	where it was seen), scaled so neighboring LEDs sit at the map's LED spacing and placed where
 	the old fixtures were. A piece is cut where it crosses from one output to the next.
 */
 function camApply() {
@@ -1625,7 +1625,7 @@ function switchTab(t) {
 	gId('fxList').hidden = t !== 'fx';
 	gId('ctlList').hidden = t !== 'ctl';
 	gId('grpList').hidden = t !== 'grp';
-	if (M) render(); // the Groups tab colours LEDs by group
+	if (M) render(); // the Groups tab colors LEDs by group
 }
 
 function toast(msg, err = false) {

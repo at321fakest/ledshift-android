@@ -8,11 +8,11 @@
 	               the steps read its picture
 	  value steps  make or change a brightness value per LED (Ramp, Noise, Solid, Strobe, Sound, Level);
 	               a second source joins the value so far by its blend (Multiply, Add, Lighten, Replace)
-	  Group        value and Colour steps combined into one named step: worked out on their own,
-	               then blended in; with a Colour inside it brings its own colours
-	  Colour       turns the value into colour through the layer's gradient or one of its own (pal),
-	               laid along the LEDs, picked by brightness or noise, or one colour at a time;
-	               a second one blends its gradient into the colours so far, by Amount
+	  Group        value and Color steps combined into one named step: worked out on their own,
+	               then blended in; with a Color inside it brings its own colors
+	  Color       turns the value into color through the layer's gradient or one of its own (pal),
+	               laid along the LEDs, picked by brightness or noise, or one color at a time;
+	               a second one blends its gradient into the colors so far, by Amount
 	  Trail        keeps some of the previous frame (one per stack, always last)
 	build() turns a stack into an ordinary node graph (lsgraph.js compiles it). Every slider is a
 	Control node, so it changes the running effect without saving the graph again, and every speed
@@ -31,13 +31,13 @@
 
 	const VERSION = 1;
 	const BLENDS = ['Multiply', 'Add', 'Lighten', 'Replace', 'Overlay'];
-	const COLOUR_BLENDS = ['Multiply', 'Add', 'Lighten', 'Mix', 'Overlay']; // the same for a Colour step: Replace by an Amount is a mix
+	const COLOUR_BLENDS = ['Multiply', 'Add', 'Lighten', 'Mix', 'Overlay']; // the same for a Color step: Replace by an Amount is a mix
 	const MULTIPLY = 0, LIGHTEN = 2, REPLACE = 3, OVERLAY = 4;
 	const BANDS = ['Bass', 'Low Mid', 'Mid', 'High Mid', 'High', 'Full'];
-	const JUST_UNDER_ONE = 0.9999; // the gradient wraps at 1: the far end stays its last colour
+	const JUST_UNDER_ONE = 0.9999; // the gradient wraps at 1: the far end stays its last color
 	const NOISE_SPREAD = 1.6;      // noise sits near the middle: spread it over black to white
 
-	// kind: 'src' makes a value, 'mod' changes it, 'col' colours it, 'fb' is the trail
+	// kind: 'src' makes a value, 'mod' changes it, 'col' colors it, 'fb' is the trail
 	// c: sliders [key, label, min, max, default, bend]; bend > 1 gives low values more of the slider; sel: dropdowns {key: [label, options]}
 	const TYPES = {
 		out: { kind: 'out', label: 'Layer', help: '', c: [['opacity', 'Opacity', 0, 1, 1]], sel: {} }, // st.out: only there when the layer's opacity is driven
@@ -54,7 +54,7 @@
 		group: { kind: 'grp', label: 'Group', help: 'Steps combined into one', c: [], sel: {} },
 		level: { kind: 'mod', label: 'Level', help: 'Contrast and offset',
 			c: [['contrast', 'Contrast', 0, 6, 1], ['offset', 'Offset', -1, 1, 0]], sel: { invert: ['Invert', ['Off', 'On']] } },
-		colour: { kind: 'col', label: 'Colour', help: 'A gradient: a second one mixes with the first',
+		colour: { kind: 'col', label: 'Color', help: 'A gradient: a second one mixes with the first',
 			c: [['repeat', 'Repeat', 0.1, 16, 1], ['offset', 'Offset', -1, 1, 0], ['speed', 'Speed', -2, 2, 0], ['scale', 'Scale', 0.5, 20, 3], ['amount', 'Amount', 0, 1, 0.5]],
 			sel: { from: ['Mode', ['Ramp', 'From brightness', 'Noise', 'Solid']], wrap: ['Ends', ['Repeat', 'Mirror']], rough: ['Detail', ['Smooth', 'Soft', 'Rough', 'Gritty']] } },
 		trail: { kind: 'fb', label: 'Trail', help: 'Light lingers and fades',
@@ -148,16 +148,16 @@
 		}
 		return v;
 	}
-	// where a Colour step's place on its gradient comes from (s.from)
+	// where a Color step's place on its gradient comes from (s.from)
 	const FROM_BRIGHTNESS = 1, FROM_NOISE = 2, FROM_SOLID = 3;
-	const COLOUR_SEED = 7; // so colour noise is not the same pattern as a Noise step's brightness
-	// does the step use control key: a Colour step's depend on its mode
+	const COLOUR_SEED = 7; // so color noise is not the same pattern as a Noise step's brightness
+	// does the step use control key: a Color step's depend on its mode
 	function uses(step, key) {
 		if (step.t !== 'colour') return true;
 		if (key === 'scale' || key === 'rough') return step.s.from === FROM_NOISE;
 		return key !== 'repeat' || step.s.from !== FROM_SOLID;
 	}
-	// a Colour step's mode; Noise and Solid start moving, Solid there and back so it never jumps
+	// a Color step's mode; Noise and Solid start moving, Solid there and back so it never jumps
 	function setMode(step, from) {
 		step.s.from = from;
 		if (from !== FROM_NOISE && from !== FROM_SOLID) return;
@@ -203,11 +203,11 @@
 		if (st.out && !depth) { cleanDrivers(out, st.out); if (out.d) res.out = out; }
 		return res;
 	}
-	// the one Effect comes first, then value steps and groups, then Colours, each in their order, and the one Trail last
+	// the one Effect comes first, then value steps and groups, then Colors, each in their order, and the one Trail last
 	const isVal = x => ['src', 'mod', 'grp'].includes(TYPES[x.t].kind);
 	const isCol = x => TYPES[x.t].kind === 'col';
 	const canGroup = x => isVal(x) || isCol(x);
-	// does the step bring colours of its own
+	// does the step bring colors of its own
 	const coloured = x => isCol(x) || (x.t === 'group' && x.steps.some(coloured));
 	function order(steps) {
 		const kind = x => TYPES[x.t].kind;
@@ -218,9 +218,9 @@
 	function canAdd(st, t) { const k = TYPES[t].kind; return k !== 'out' && (k !== 'fb' && k !== 'fx') || !st.steps.some(x => TYPES[x.t].kind === k); }
 	const label = step => step.t === 'group' ? step.n : TYPES[step.t].label;
 	/*
-		combine(steps, picked, name) puts neighbouring value and Colour steps into one Group in their
-		place and returns it; null when they are not neighbours. The Group takes over the first one's
-		blend, except that colours over other colours start as Lighten: multiplied they go dark.
+		combine(steps, picked, name) puts neighboring value and Color steps into one Group in their
+		place and returns it; null when they are not neighbors. The Group takes over the first one's
+		blend, except that colors over other colors start as Lighten: multiplied they go dark.
 		ungroup() puts them back.
 	*/
 	function combine(steps, picked, name) {
@@ -305,8 +305,8 @@
 		const posId = N('position');
 		const X = [posId, 'x'], Y = [posId, 'y'];
 		/*
-			What the steps have made so far: val a brightness; col [r, g, b] once a step brought colour,
-			with val then the brightness they were drawn at (null = full). colour is the finished one.
+			What the steps have made so far: val a brightness; col [r, g, b] once a step brought color,
+			with val then the brightness they were drawn at (null = full). color is the finished one.
 		*/
 		let val = null, col = null, colour = null, fx = false;
 		// the Ramp's curve: its first value plus, for each stretch, the rise that x has covered
@@ -353,7 +353,7 @@
 			return node('mix', { a: ctl('low'), b: 1, t: v });
 		};
 		const join = (a, b, blend) => !a || blend === REPLACE ? b : node(blend === OVERLAY ? 'overlay' : ['mul', 'add', 'max'][blend] || 'mul', { a, b });
-		// blends value v, and colours c when the new step has them, into what is there
+		// blends value v, and colors c when the new step has them, into what is there
 		const joinAll = (v, c, blend) => {
 			if (!val && !col) { val = v; col = c; return; }
 			if (blend === REPLACE) col = c;
@@ -364,10 +364,10 @@
 			val = join(val || 1, v || 1, blend);
 		};
 		const last = st.steps.filter(x => TYPES[x.t].kind !== 'fb').pop();
-		// a Colour step: its gradient drawn at the brightness so far, or blended into the colours there are
+		// a Color step: its gradient drawn at the brightness so far, or blended into the colors there are
 		const paint = (step, s) => {
 			if (col && !val) val = 1;
-			const along = s.from !== FROM_BRIGHTNESS || !val; // the brightness so far is not in the colour yet: draw at it
+			const along = s.from !== FROM_BRIGHTNESS || !val; // the brightness so far is not in the color yet: draw at it
 			let i;
 			if (s.from === FROM_SOLID) i = node('add', { a: ctl('offset'), b: clock('speed') });
 			else {
@@ -376,7 +376,7 @@
 				if (s.from !== FROM_NOISE) i = node('sub', { a: i, b: clock('speed') });
 			}
 			if (s.wrap === 1) i = node('mul', { a: node('tri', { x: node('mul', { a: i, b: 0.5 }) }), b: JUST_UNDER_ONE });
-			if (!col && step === last) { // the only colours: the controller reads the gradient itself
+			if (!col && step === last) { // the only colors: the controller reads the gradient itself
 				colour = node('palette', { i, v: along && val ? val : 1 }, { pal: step.pal }, 'color');
 				return;
 			}
@@ -428,9 +428,9 @@
 		});
 		runSteps(st.steps);
 		if (!colour && col) colour = node('rgb', { r: col[0], g: col[1], b: col[2] }, {}, 'color');
-		if (!colour && fx) colour = node('belowcolor', { v: val }, {}, 'color'); // no Colour step: the effect keeps its own colours
-		if (!colour) colour = node('rgb', { r: val || 1, g: val || 1, b: val || 1 }, {}, 'color'); // no Colour step: grey
-		if (st.out && driverOf(st.out, 'opacity')) { // dims the colour, whatever drew it
+		if (!colour && fx) colour = node('belowcolor', { v: val }, {}, 'color'); // no Color step: the effect keeps its own colors
+		if (!colour) colour = node('rgb', { r: val || 1, g: val || 1, b: val || 1 }, {}, 'color'); // no Color step: gray
+		if (st.out && driverOf(st.out, 'opacity')) { // dims the color, whatever drew it
 			at = st.out;
 			colour = node('mul', { a: colour, b: ctl('opacity') });
 		}

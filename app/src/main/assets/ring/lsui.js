@@ -25,7 +25,7 @@
 	const CORNERS = { round: 'Rounded', soft: 'Soft', square: 'Square' };
 	// card borders: auto = the gradient when the accent is one, else the theme's line; or always one of these
 	const BORDERS = { auto: 'Automatic', accent: 'Accent', line: 'Subtle', white: 'White', none: 'None' };
-	// text colour; accent uses the accent (the first colour of a gradient accent)
+	// text color; accent uses the accent (the first color of a gradient accent)
 	const TEXTS = { theme: { n: 'Theme' }, white: { n: 'White', c: '#FFFFFF' }, warm: { n: 'Warm white', c: '#F4EADB' }, cool: { n: 'Cool white', c: '#E2ECFF' }, accent: { n: 'Accent' } };
 	// fonts the phone has built in (Android names first, then fallbacks for other systems)
 	const FONTS = {
@@ -48,7 +48,7 @@
 		ice: { n: 'Ice', stops: [[0, '#E8F6FF'], [128, '#7FD4FF'], [255, '#5B7CFF']] },
 		neon: { n: 'Neon', stops: [[0, '#00F5D4'], [128, '#9B5DE5'], [255, '#F15BB5']] }
 	};
-	// white (or the text colour) for the first part of the word, then the gradient
+	// white (or the text color) for the first part of the word, then the gradient
 	function fadeCss(tx, stops) { return 'linear-gradient(90deg,' + tx + ' 0%,' + tx + ' 38%,' + stops.map(([p, c]) => c + ' ' + (55 + p / 255 * 45).toFixed(1) + '%').join(',') + ')'; }
 	function gradCss(stops, deg) { return 'linear-gradient(' + (deg || 90) + 'deg,' + stops.map(([p, c]) => c + ' ' + (p / 2.55).toFixed(1) + '%').join(',') + ')'; }
 	// gradient the logo uses: its own pick, else the gradient accent, else Aurora
@@ -122,7 +122,7 @@ html.ls-soft input[type=range]::-webkit-slider-thumb, html.ls-sq input[type=rang
 	/*
 		Gradient accent: the gradient runs down the whole screen (background-attachment: fixed), and
 		card borders, slider tracks and chosen buttons show the part of it where they sit. A border is
-		the gradient behind a padding-box layer of the card's own colour (--cbg). Where a browser
+		the gradient behind a padding-box layer of the card's own color (--cbg). Where a browser
 		does not fix backgrounds to the screen, each element shows the whole gradient instead.
 	*/
 	// borders and font settings
@@ -231,12 +231,12 @@ canvas.ls-back { position: fixed; z-index: -1; left: 0; right: 0; top: 50%; widt
 	/*
 		A mask is a second segment over the same LEDs as a layer, above it (higher id), with a blend
 		mode: it plays an effect in white only, and the blend (Multiply by default) lets the layer's
-		colours through where the mask is bright. It carries the layer's name, so choosing the group
+		colors through where the mask is bright. It carries the layer's name, so choosing the group
 		chooses both.
 	*/
 	const MASK_BLENDS = { 6: 'Multiply', 10: 'Screen', 11: 'Overlay', 8: 'Lighten', 9: 'Darken', 16: 'Stencil' };
-	// palette "* Color Gradient" runs colour 3 → 2 → 1: white, black, white gives palette effects
-	// the whole range from black to white, and effects that paint a background use black (colour 2)
+	// palette "* Color Gradient" runs color 3 → 2 → 1: white, black, white gives palette effects
+	// the whole range from black to white, and effects that paint a background use black (color 2)
 	// name of the preset that keeps the layers across restarts (home.htm), hidden from preset lists
 	const LAYOUT_PS = 'LEDshift layers';
 	const MASK_WHITE = { pal: 4, col: [[255, 255, 255], [0, 0, 0], [255, 255, 255]] };
@@ -396,7 +396,7 @@ canvas.ls-back { position: fixed; z-index: -1; left: 0; right: 0; top: 50%; widt
 	/*
 		tidyPals(names): names = palette names by id, custom ones (200, 199, ...) included. Gives
 		same-named built-ins their own name (in place) and returns the ids left out of the lists: the
-		palettes made from a layer's colours (0-5) and near copies. They stay on the controller, so
+		palettes made from a layer's colors (0-5) and near copies. They stay on the controller, so
 		looks that use them still play.
 	*/
 	function tidyPals(names) {
@@ -412,8 +412,8 @@ canvas.ls-back { position: fixed; z-index: -1; left: 0; right: 0; top: 50%; widt
 		if (names[70]) names[70] = 'Candy 2';
 		return cut;
 	}
-	// place of a gradient in colour order: red round the colour wheel to pink, then those without a
-	// main colour. stops = [[pos 0-255, r, g, b], ...]. Hue and chroma in OKLab (bottosson.github.io/posts/oklab)
+	// place of a gradient in color order: red round the color wheel to pink, then those without a
+	// main color. stops = [[pos 0-255, r, g, b], ...]. Hue and chroma in OKLab (bottosson.github.io/posts/oklab)
 	const PAL_MULTI = [31, 71], PAL_N = 32;
 	function palRank(id, stops) {
 		if (!Array.isArray(stops) || !Array.isArray(stops[0])) return 9999;
@@ -434,7 +434,7 @@ canvas.ls-back { position: fixed; z-index: -1; left: 0; right: 0; top: 50%; widt
 		const multi = PAL_MULTI.includes(id) || Math.hypot(sa, sb) < 0.6 * tot || bins.filter(v => v > 0.06 * tot).length > 5;
 		return (multi ? 1000 : 0) + hue;
 	}
-	// ids in list order: your own (custom) gradients, then WLED's, both by colour
+	// ids in list order: your own (custom) gradients, then WLED's, both by color
 	function sortPals(ids, stops) {
 		const r = {};
 		ids.forEach(i => { r[i] = (i > 100 ? 0 : 10000) + palRank(i, stops[i]); });

@@ -10,7 +10,7 @@
 <script>LSUI.gateSliders();</script>
 <style>
 /* nerdGRAPH-style editor: neutral dark panels, recessed grid canvas, chamfered matte node slabs
-   with family-coloured corner brackets, filled port dots on the card edge. */
+   with family-colored corner brackets, filled port dots on the card edge. */
 :root {
 	--bg: #141414; --bar: #1c1c1c; --s1: #1c1c1c; --s2: #242424; --line: #2c2c2c; --soft: #242424;
 	--tx: #e8e8e8; --mut: #909090; --acc: #cc8833; --acc-h: #e0a050; --on-acc: #140c04; --err: #ef4444;
@@ -180,7 +180,7 @@ main { flex-grow: 1; display: flex; min-height: 0; }
 window.__noDevBanner = true; // full-viewport layout, see common.js
 const onDevice = location.protocol.startsWith('http') && !/^(localhost|127\.|\[::1\])/.test(location.hostname);
 const homeHost = onDevice ? location.host : '';
-// family colours (nerdGRAPH families: generator amber, math green, texture teal, post purple, io lime)
+// family colors (nerdGRAPH families: generator amber, math green, texture teal, post purple, io lime)
 const GROUP_COLOR = { Inputs: '#cc8833', Generate: '#d4b02a', Math: '#44aa55', Warp: '#3399cc', Color: '#8855cc', Output: '#a6e22e' };
 // generators read the LED position on an unconnected x or y
 const posIn = (t, name) => (t.group === 'Generate' && (name === 'x' || name === 'y')) || ((t.type === 'palette' || t.type === 'gradient') && name === 'i');
@@ -330,7 +330,7 @@ function setupLeds(map) {
 }
 /*
 	The preview's LEDs: the map's, or a grid when there is none. With a canvas resolution (G.res)
-	each LED reads the centre of its cell (LSGraph.canvasUV); without a map the grid is the canvas
+	each LED reads the center of its cell (LSGraph.canvasUV); without a map the grid is the canvas
 	itself, as a strip without a map is laid out on the controller.
 */
 function layoutLeds() {
@@ -400,7 +400,7 @@ function changed(persist = true) {
 	gId('gName').value = G.name;
 	const res = LSGraph.resOf(G);
 	gId('resX').value = res ? res.x : ''; gId('resY').value = res ? res.y : '';
-	gId('resNote').textContent = res ? `Drawn on a ${res.x}×${res.y} canvas: each LED takes the colour of its cell. A strip without a map wraps every ${res.x} LEDs.` : 'Auto: each LED at its own position. Set X and Y to draw on a canvas of that size.';
+	gId('resNote').textContent = res ? `Drawn on a ${res.x}×${res.y} canvas: each LED takes the color of its cell. A strip without a map wraps every ${res.x} LEDs.` : 'Auto: each LED at its own position. Set X and Y to draw on a canvas of that size.';
 	renderNodes();
 	renderProps();
 	if (persist) {
@@ -581,8 +581,8 @@ function renderProps() {
 // ---------- gradients for the Palette node ----------
 /*
 	The first controller's palettes: names from /json/palettes (custom ones, IDs 200, 199, ...,
-	from /lspalnames.json) and colour stops from /json/palx. Only real gradients (stops) can be a
-	Palette node's fixed choice; palettes 1-5 are made from the segment's colours.
+	from /lspalnames.json) and color stops from /json/palx. Only real gradients (stops) can be a
+	Palette node's fixed choice; palettes 1-5 are made from the segment's colors.
 */
 let pals = [], palOpen = false;
 const palStops = {}, palFns = {};
@@ -609,7 +609,7 @@ async function loadPals() {
 	} catch (e) {}
 }
 const palCss = id => { const st = palStops[id]; return st ? 'linear-gradient(90deg,' + st.map(q => `rgb(${q[1]},${q[2]},${q[3]}) ${(q[0] / 2.55).toFixed(1)}%`).join(',') + ')' : ''; };
-// preview colour of gradient id at i (0..1, wrapping like the controller's LINEARBLEND), brightness v; undefined = stand-in
+// preview color of gradient id at i (0..1, wrapping like the controller's LINEARBLEND), brightness v; undefined = stand-in
 function palFn(id) {
 	if (id == null || !palStops[id]) return undefined;
 	if (palFns[id]) return palFns[id];
@@ -623,7 +623,7 @@ function palFn(id) {
 		return [1, 2, 3].map(c => Math.round((a[c] + (b[c] - a[c]) * f) * v));
 	});
 }
-// for LSGraph.run: colour of the graph's gradient id, or of the one a Gradient channels node names (own)
+// for LSGraph.run: color of the graph's gradient id, or of the one a Gradient channels node names (own)
 const palRun = id => (i, v, own) => { const f = palFn(own >= 0 ? own : id); return f ? f(i, v) : LSGraph.hsv(i, 0.85, v); };
 // the Palette node's gradient picker: the choice, and the list while open
 function palPicker(n) {

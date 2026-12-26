@@ -145,7 +145,7 @@ let scanning = false;
 // ---------- look ----------
 // The look (theme, accent, logo) is set in Settings on a LEDshift controller (Home, gear) and kept
 // there as /lsui.json; this page takes the newest copy it finds and remembers it. Same names and
-// colours as lsui.js in the firmware.
+// colors as lsui.js in the firmware.
 const LOOK_KEY = 'ls-ui';
 const THEMES = {
 	graphite: { bg: '#0B0C0F', s1: '#16181D', s2: '#1F2228', line: '#2A2E36', tx: '#ECEDEF', mut: '#9BA1AB' },
@@ -170,7 +170,7 @@ function applyLook(s) {
 	if (grad) st.setProperty('--acg', gradCss(grad, 180)); else st.removeProperty('--acg');
 	document.documentElement.classList.toggle('ls-soft', s.corners === 'soft');
 	document.documentElement.classList.toggle('ls-sq', s.corners === 'square');
-	// card borders, text colour and font (same choices as Settings in the controller's pages)
+	// card borders, text color and font (same choices as Settings in the controller's pages)
 	const bd = { accent: acc, white: 'rgba(255,255,255,.75)', none: 'transparent' }[s.border];
 	if (bd) st.setProperty('--line', bd); else st.removeProperty('--line');
 	const txc = { white: '#FFFFFF', warm: '#F4EADB', cool: '#E2ECFF', accent: acc }[s.text];
@@ -225,7 +225,7 @@ function bars(signal) {
 function open(d, path) { closeLive(); if (app) app.open(d.host, path); }
 
 /*
-	Live LEDs and state. Each controller that answered streams its LED colours over its WebSocket
+	Live LEDs and state. Each controller that answered streams its LED colors over its WebSocket
 	after {"lv":true} (binary frames: 'L', version, [width, height when version is 2], then RGB per
 	LED) and sends its state as text on the same socket. Sockets close when this page is hidden.
 */
@@ -404,7 +404,7 @@ $('ringMore').onclick = () => {
 	card.textContent = '';
 	card.appendChild(el('h3', '', 'Test Ring'));
 	card.appendChild(el('div', 'mut', 'In the app only · 230 LEDs, three rings like the Ring'));
-	card.appendChild(el('div', 'note', 'Try layers, drivers, looks and Play without a controller. LEDshift layers are exact; WLED effects are recordings, so only their speed and colours follow you.'));
+	card.appendChild(el('div', 'note', 'Try layers, drivers, looks and Play without a controller. LEDshift layers are exact; WLED effects are recordings, so only their speed and colors follow you.'));
 	[['Layers', '/ls'], ['Play', '/perform'], ['Nodes', '/nodes'], ['Map', '/map'], ['Start over…', '/']].forEach(([n, p], i) => {
 		const b = el('button', i === 0 ? 'pri' : '', n);
 		b.onclick = () => { $('sheet').hidden = true; open({ host: RING }, p); };

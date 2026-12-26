@@ -10,7 +10,7 @@
 	Program file (/lsg<slot>.json on the controller; flat name: /upload cannot create folders):
 	  {"v":1,"n":"Drift field","code":[op, imm?, op, ...]}
 	Every op is one number; CONST, LOAD and STORE are followed by one immediate.
-	All values are floats. Colours are produced by the final OUT_* op.
+	All values are floats. Colors are produced by the final OUT_* op.
 */
 (function (root, factory) {
 	if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -53,7 +53,7 @@
 		PARAM: 93,
 		// outputs (pop 3, finish)
 		OUT_HSV: 100, OUT_RGB: 101, OUT_PAL: 102,
-		OUT_SRC: 103, // pops a brightness: the colour of the layer below at it
+		OUT_SRC: 103, // pops a brightness: the color of the layer below at it
 		// feedback: pops decay, offset x, offset y, zoom, rotate; immediate = blend mode; pushes nothing
 		FB: 110,
 		// frame program only (once per frame, before the LEDs); immediate = frame value k; push nothing
@@ -118,7 +118,7 @@
 			case 2: o = 255 - (255 - c) * (255 - q) / 255; break;
 			case 3: o = c + (p - c) * f.decay; break;
 			case 4: o = Math.abs(c - q); break;
-			case 5: { // the previous frame overlaid on the colour, faded in by decay
+			case 5: { // the previous frame overlaid on the color, faded in by decay
 				const v = c < 127.5 ? 2 * c * p / 255 : 255 - 2 * (255 - c) * (255 - p) / 255;
 				o = c + (v - c) * f.decay;
 			} break;
@@ -211,7 +211,7 @@
 		Evaluate a program for one LED.
 		env: {u, v, t, i, padX, padY, speed, intensity, bass, mid, high, vol, band[6], fr[8]}
 		returns [r, g, b] 0..255
-		palette(i, v, id): colour of the segment palette, or of WLED palette id when given and not -1
+		palette(i, v, id): color of the segment palette, or of WLED palette id when given and not -1
 		fs, dt: only for a frame program, whose Trigger / Sound ops update fs
 	*/
 	function run(code, env, palette = previewPalette, fs = null, dt = 0) {
@@ -371,16 +371,16 @@
 		'Blends each LED with the previous frame, read from a moved, zoomed (per frame) and rotated (degrees per frame) spot: trails, tunnels and spirals. Goes right before Pixel out.');
 	def('hsv', 'Color', 'HSV', [['h', 0], ['s', 1], ['v', 1]], ['color'], null, 'Hue in turns (0 to 1 is one trip round the wheel).');
 	def('rgb', 'Color', 'RGB', [['r', 1], ['g', 1], ['b', 1]], ['color'], null);
-	def('belowcolor', 'Color', 'Colour below', [['v', 1]], ['color'], null, 'Colour of the layer under this one, at brightness v.');
+	def('belowcolor', 'Color', 'Color below', [['v', 1]], ['color'], null, 'Color of the layer under this one, at brightness v.');
 	def('palette', 'Color', 'Palette', [['i', 0], ['v', 1], ['repeat', 1], ['offset', 0], ['speed', 0]], ['color'], null,
-		'Colour from a gradient at i, brightness v: the segment palette (set on the Colors page or by a preset) or a fixed gradient. Unconnected, i is the LED position across, so the whole gradient spans the canvas; repeat fits it that many times (below 1 stretches it), offset shifts it and speed scrolls it (cycles per second).');
+		'Color from a gradient at i, brightness v: the segment palette (set on the Colors page or by a preset) or a fixed gradient. Unconnected, i is the LED position across, so the whole gradient spans the canvas; repeat fits it that many times (below 1 stretches it), offset shifts it and speed scrolls it (cycles per second).');
 	def('ramp', 'Generate', 'Ramp', [['x', 0], ['y', 0], ['start', 0], ['end', 1], ['offset', 0], ['speed', 0]], ['out'], null,
-		'A 0 to 1 gradient across the map: horizontal, vertical, diagonal, radial from the centre or angular around it. Speed moves it (cycles per second); loop mode wraps, holds at 1 or goes back and forth. x and y default to the LED position.');
+		'A 0 to 1 gradient across the map: horizontal, vertical, diagonal, radial from the center or angular around it. Speed moves it (cycles per second); loop mode wraps, holds at 1 or goes back and forth. x and y default to the LED position.');
 	def('noisegen', 'Generate', 'Noise generator', [['x', 0], ['y', 0], ['scale', 3], ['speed', 0.2], ['amplitude', 1], ['offset', 0.5]], ['out'], null,
 		'Layered noise, 0 to 1: FBM, smooth, ridge or billow. Octaves add finer detail (each costs time on the controller). x and y default to the LED position.');
 	def('gradient', 'Generate', 'Gradient channels', [['i', 0]], ['r', 'g', 'b'], null,
 		'Red, green and blue of a gradient at i, each 0 to 1. As numbers they can be mixed or blended with another gradient; put them together again with RGB. Unconnected, i is the LED position across.');
-	def('out', 'Output', 'Pixel out', [['color', 0]], [], null, 'The colour of each LED.');
+	def('out', 'Output', 'Pixel out', [['color', 0]], [], null, 'The color of each LED.');
 
 	// editor hints: dropdown params (stored as the option index) and slider ranges
 	T.feedback.select = { mode: FB_MODES };
@@ -429,7 +429,7 @@
 		number of instructions run per LED (a rough cost figure).
 
 		probe {id, port} compiles one node output instead of the whole graph, for the editor's
-		per-node previews: numbers come out as grey (0 black, 1 white), colours as colours.
+		per-node previews: numbers come out as gray (0 black, 1 white), colors as colors.
 	*/
 	const PROBE_REG = MAX_REGS - 1;
 	function compile(g, probe) {
@@ -529,9 +529,9 @@
 			else code.push(OP.CONST, param(n, name, dflt));
 		}
 		/*
-			Colour × number: a Multiply with a colour on one input and a number on the other dims the
-			colour (a mask). Colours are not values on the stack, so the number joins the colour node's
-			brightness instead: v for HSV and Palette, each channel for RGB. Two colours cannot be multiplied.
+			Color × number: a Multiply with a color on one input and a number on the other dims the
+			color (a mask). Colors are not values on the stack, so the number joins the color node's
+			brightness instead: v for HSV and Palette, each channel for RGB. Two colors cannot be multiplied.
 		*/
 		const COLOR_TYPES = ['hsv', 'rgb', 'palette', 'belowcolor', 'feedback'];
 		function givesColour(id, depth = 0) {
@@ -542,12 +542,12 @@
 			const a = linkTo[n.id + ':a'], b = linkTo[n.id + ':b'];
 			return !!(a && givesColour(a[0], depth + 1)) || !!(b && givesColour(b[0], depth + 1));
 		}
-		// follows Multiplys down to the colour node; dims collects [node, number input] to multiply in
+		// follows Multiplys down to the color node; dims collects [node, number input] to multiply in
 		function colourNode(c, dims) {
 			while (c && c.type === 'mul') {
 				const a = linkTo[c.id + ':a'], b = linkTo[c.id + ':b'];
 				const ca = !!(a && givesColour(a[0])), cb = !!(b && givesColour(b[0]));
-				if (ca && cb) { errors.push('Multiply can dim a colour by a number, not mix two colours'); return null; }
+				if (ca && cb) { errors.push('Multiply can dim a color by a number, not mix two colors'); return null; }
 				if (!ca && !cb) return c;
 				dims.push([c, ca ? 'b' : 'a']);
 				c = byId[(ca ? a : b)[0]];
@@ -596,7 +596,7 @@
 				code.push(OP.T); input(n, 'speed', 0.2); code.push(OP.MUL);
 				code.push(OP.NOISE, OP.CONST, 0.5, OP.SUB, OP.CONST, 2, OP.MUL, OP.MUL, OP.ADD);
 			} else if (n.type === 'feedback' || n.type === 'hsv' || n.type === 'rgb' || n.type === 'palette' || n.type === 'belowcolor' || n.type === 'out') {
-				errors.push(`${t.label} gives a colour: connect it to Pixel out, Feedback or a Multiply that dims it`);
+				errors.push(`${t.label} gives a color: connect it to Pixel out, Feedback or a Multiply that dims it`);
 				code.push(OP.CONST, 0);
 			} else if (n.type === 'value') {
 				code.push(OP.CONST, param(n, 'value', 0.5));
@@ -647,7 +647,7 @@
 		}
 		/*
 			Noise generator: octaves of value noise at frequency lacunarity^k and weight persistence^k,
-			each shaped by the type (ridge: (1 − |2n − 1|)², billow: |2n − 1|), normalised to 0..1, then
+			each shaped by the type (ridge: (1 − |2n − 1|)², billow: |2n − 1|), normalized to 0..1, then
 			raised to exponent, scaled about 0.5 by amplitude, moved to offset and cut to the
 			threshold range. Seed moves the whole field, so two nodes with different seeds differ.
 		*/
@@ -691,7 +691,7 @@
 			const pn = byId[probe.id], pt = pn && T[pn.type];
 			if (!pt) return { code: [], errors: ['no node'], ops: 0 };
 			if (pt.group === 'Color' || pn.type === 'out' || (pn.type === 'mul' && givesColour(pn.id))) {
-				// preview a colour node as if it fed Pixel out (feedback shows its input)
+				// preview a color node as if it fed Pixel out (feedback shows its input)
 				let c = pn.type === 'out' ? null : pn;
 				while (c && c.type === 'feedback') { const l = linkTo[c.id + ':color']; c = l && byId[l[0]]; }
 				if (pn.type === 'out') { const l = linkTo[pn.id + ':color']; c = l && byId[l[0]]; while (c && c.type === 'feedback') { const m = linkTo[c.id + ':color']; c = m && byId[m[0]]; } }
@@ -711,12 +711,12 @@
 			['decay', 'offsetX', 'offsetY', 'zoom', 'rotate'].forEach((name, i) => input(cn, name, [0.9, 0, 0, 1, 0][i]));
 			const mode = Math.round(param(cn, 'mode', 0));
 			code.push(OP.FB, mode >= 0 && mode < FB_MODES.length ? mode : 0);
-			if (dims.length) { errors.push('Dim the colour before Feedback, not after it'); dims.length = 0; }
+			if (dims.length) { errors.push('Dim the color before Feedback, not after it'); dims.length = 0; }
 			src = linkTo[cn.id + ':color'];
 			cn = colourNode(src && byId[src[0]], dims);
 			if (cn && cn.type === 'feedback') { errors.push('Only one Feedback per graph'); cn = null; }
 		}
-		if (!cn) errors.push(hasFb ? 'Connect a colour to Feedback' : 'Connect a colour to Pixel out');
+		if (!cn) errors.push(hasFb ? 'Connect a color to Feedback' : 'Connect a color to Pixel out');
 		else if (cn.type === 'hsv') { input(cn, 'h', 0); input(cn, 's', 1); input(cn, 'v', 1); dimBy(dims); code.push(OP.OUT_HSV); }
 		else if (cn.type === 'belowcolor') { input(cn, 'v', 1); dimBy(dims); code.push(OP.OUT_SRC); }
 		else if (cn.type === 'rgb') { ['r', 'g', 'b'].forEach(ch => { input(cn, ch, 1); dimBy(dims); }); code.push(OP.OUT_RGB); }
@@ -731,7 +731,7 @@
 			dimBy(dims);
 			code.push(OP.OUT_PAL);
 		}
-		else errors.push(cn.type === 'mul' ? 'Pixel out needs a colour: Multiply has only numbers here' : 'Pixel out needs an HSV, RGB or Palette node');
+		else errors.push(cn.type === 'mul' ? 'Pixel out needs a color: Multiply has only numbers here' : 'Pixel out needs an HSV, RGB or Palette node');
 		code.push(OP.END);
 		if (code.length > MAX_CODE) errors.push(`Graph is too big (${code.length} of ${MAX_CODE})`);
 		if (!probe) g.nodes.forEach(n => { if (n.type === 'feedback' && !hasFb) errors.push('Feedback must connect straight to Pixel out'); });
@@ -776,7 +776,7 @@
 
 	/*
 		Canvas resolution (g.res = {x, y}): the graph is drawn on an x×y canvas and each LED takes
-		the colour of the cell it falls in. The canvas frame has its longer side 0..1 like the map.
+		the color of the cell it falls in. The canvas frame has its longer side 0..1 like the map.
 		fx, fy are an LED's place across the map's box (0..1). A strip without a map is laid out
 		on the canvas row by row (stripUV), x LEDs per row. ls_vm.h / ledshift.cpp do the same.
 	*/

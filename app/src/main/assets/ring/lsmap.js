@@ -11,7 +11,7 @@
 	- the reader searches for the first "map" key and reads numbers up to its "]",
 	  so no key before it may be named "map". The only key allowed after "map" is
 	  "dup" (LEDshift firmware): [physical, logical, ...] pairs for LEDs that share
-	  a cell with another LED and copy its colour. Stock WLED ignores it.
+	  a cell with another LED and copy its color. Stock WLED ignores it.
 	- width/height are clamped to 255.
 
 	Works in the browser (window.LSMap) and in Node (require) for tests.
@@ -125,7 +125,7 @@
 		return pos;
 	}
 
-	// smallest distance between neighbouring LEDs of a fixture
+	// smallest distance between neighboring LEDs of a fixture
 	function fixtureSpacing(f) {
 		const n = fixtureCount(f);
 		if (f.type === 'grid') {
@@ -207,7 +207,7 @@
 		if (map.cell > 0) return Math.max(map.cell, minCell);
 		let spacing = Infinity;
 		fixtures.forEach(f => { spacing = Math.min(spacing, fixtureSpacing(f)); });
-		// 0.7 keeps diagonal neighbours in separate cells (cos 45° ≈ 0.707)
+		// 0.7 keeps diagonal neighbors in separate cells (cos 45° ≈ 0.707)
 		const want = isFinite(spacing) && spacing > 0 ? spacing * 0.7 : 1;
 		return Math.max(want, minCell, 1e-3);
 	}
@@ -228,7 +228,7 @@
 		Rasterise the map, one grid per controller (each with its own cell size).
 		Returns { controllers:[{id, name, host, cell, ox, oy, width, height,
 		  placed, nudged, shared, unplaced, cells, ledmap}], issues }
-		shared LEDs have no cell of their own and copy a neighbour (ledmap "dup").
+		shared LEDs have no cell of their own and copy a neighbor (ledmap "dup").
 		(ox, oy) is the position in cm of grid cell (0,0); ledmap is ready for ledmapToJson().
 	*/
 	function compile(map) {
@@ -262,7 +262,7 @@
 				let cy = Math.min(h - 1, Math.floor((l.y - b.minY) / cell + 1e-9));
 				if (grid[cy * w + cx] !== -1) {
 					const free = nearestFree(grid, w, h, cx, cy, NUDGE_RADIUS);
-					if (!free) { dup.push(l.phys, cy * w + cx); res.shared++; return; } // copy the colour of the cell it sits in
+					if (!free) { dup.push(l.phys, cy * w + cx); res.shared++; return; } // copy the color of the cell it sits in
 					cx = free[0]; cy = free[1];
 					res.nudged++;
 				}
@@ -420,7 +420,7 @@
 		return { before, mid, after };
 	}
 
-	// centre of a fixture's outline
+	// center of a fixture's outline
 	function fixtureCenter(f) {
 		if (f.type === 'grid') return [f.origin[0] + f.size[0] / 2, f.origin[1] + f.size[1] / 2];
 		const b = boundsOf((f.points || []).map(p => ({ x: p[0], y: p[1] })));
@@ -429,7 +429,7 @@
 
 	/*
 		Rotates (degrees, clockwise on screen since y points down) or mirrors a fixture around its
-		centre, in place. kind: 'rot' with deg, 'flipH' or 'flipV'. Grids only turn in 90° steps;
+		center, in place. kind: 'rot' with deg, 'flipH' or 'flipV'. Grids only turn in 90° steps;
 		their start corner and wiring direction turn with them so every LED keeps its index.
 	*/
 	function transformFixture(f, kind, deg) {
@@ -577,7 +577,7 @@
 			const x = p % w, y = (p / w) | 0;
 			sx[idx] += x * c; sy[idx] += y * c; sw[idx] += c;
 		}
-		// second pass: only pixels near each LED's first centre, so stray misread pixels elsewhere drop out
+		// second pass: only pixels near each LED's first center, so stray misread pixels elsewhere drop out
 		const c1 = Array.from({ length: n }, (_, i) => sw[i] ? [sx[i] / sw[i], sy[i] / sw[i]] : null);
 		const gaps = [];
 		for (let i = 1; i < n; i++) if (c1[i] && c1[i - 1]) gaps.push(Math.hypot(c1[i][0] - c1[i - 1][0], c1[i][1] - c1[i - 1][1]));
@@ -594,7 +594,7 @@
 		return Array.from({ length: n }, (_, i) => sw[i] ? [sx[i] / sw[i], sy[i] / sw[i], sw[i]] : null);
 	}
 
-	// median distance between neighbouring LEDs that were both seen
+	// median distance between neighboring LEDs that were both seen
 	function medianStep(pos) {
 		const d = [];
 		for (let i = 1; i < pos.length; i++) if (pos[i] && pos[i - 1]) d.push(Math.hypot(pos[i][0] - pos[i - 1][0], pos[i][1] - pos[i - 1][1]));
@@ -618,7 +618,7 @@
 			if (to - start + 1 >= minRun) {
 				const pts = [];
 				for (let i = start; i <= to; i++) pts.push(pos[i] ? [pos[i][0], pos[i][1]] : null);
-				for (let i = 0; i < pts.length; i++) if (!pts[i]) { // fill from the seen neighbours
+				for (let i = 0; i < pts.length; i++) if (!pts[i]) { // fill from the seen neighbors
 					let a = i - 1, b = i + 1;
 					while (b < pts.length && !pts[b]) b++;
 					const pa = pts[a], pb = b < pts.length ? pts[b] : pa;

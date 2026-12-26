@@ -2,10 +2,10 @@
 /*
 	LEDshift live preview: draws on a canvas what a controller's LEDs show right now.
 
-	Each controller streams its LED colours over its WebSocket after {"lv":true} (ws.cpp,
+	Each controller streams its LED colors over its WebSocket after {"lv":true} (ws.cpp,
 	sendLiveLedsWs): "L", 1, RGB per LED, or "L", 2, width, height, RGB per cell of the 2D grid
 	when a ledmap with width/height is loaded, thinned to every n-th LED above 1024. The stream
-	is in logical order, so the controller's /ledmap.json is read and inverted to find the colour
+	is in logical order, so the controller's /ledmap.json is read and inverted to find the color
 	of each physical LED. A controller serves one live viewer at a time, so every preview of the
 	same controller on a page shares one connection.
 
@@ -70,7 +70,7 @@
 
 	function hostInUse(host) { for (const s of subs) if (s.host === host) return true; return false; }
 
-	// colour of physical LED ph from the latest frame, or null
+	// color of physical LED ph from the latest frame, or null
 	function colorOf(c, ph, len) {
 		const b = c.frame;
 		if (!b || ph < 0) return null;
@@ -89,7 +89,7 @@
 		return at + 2 < b.length ? [b[at], b[at + 1], b[at + 2]] : null;
 	}
 
-	// mean colour of a group of LEDs, kept as bright as its brightest LED so a lone lit LED still shows
+	// mean color of a group of LEDs, kept as bright as its brightest LED so a lone lit LED still shows
 	function groupColor(c, phs, len) {
 		let r = 0, g = 0, b = 0, n = 0, peak = 0;
 		phs.forEach(ph => { const q = colorOf(c, ph, len); if (!q) return; r += q[0]; g += q[1]; b += q[2]; n++; peak = Math.max(peak, q[0], q[1], q[2]); });
@@ -121,7 +121,7 @@
 			});
 			return { pts, len: sub.len, kind: 'map' };
 		}
-		// a strip shows separate dots: neighbouring LEDs share a dot when they would sit closer than DOT_PX
+		// a strip shows separate dots: neighboring LEDs share a dot when they would sit closer than DOT_PX
 		const len = sub.len || 0, a = Math.min(sub.from, len), b = sub.to ? Math.min(sub.to, len) : len, pts = [], W = sub.canvas.clientWidth || 360;
 		const per = Math.max(1, Math.ceil((b - a) * DOT_PX / W));
 		for (let i = a; i < b; i += per) {

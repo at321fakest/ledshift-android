@@ -66,7 +66,7 @@
 		Draws frame f of a recording as a dot strip, in the same look as the live previews: a glow that
 		grows with brightness under each dot. data = null draws dark dots.
 	*/
-	// tint: optional (r, g, b, data, i, dots) => [r, g, b] that re-colours recorded dot i (see home.htm fxTint)
+	// tint: optional (r, g, b, data, i, dots) => [r, g, b] that re-colors recorded dot i (see home.htm fxTint)
 	function draw(cv, data, dots, f, tint) {
 		const W = cv.clientWidth, H = cv.clientHeight;
 		if (!W || !H) return;
@@ -100,7 +100,7 @@
 		}
 	}
 
-	// DOTS colours from a live frame ("L",1,RGB... or "L",2,w,h,RGB...): each dot is the mean of its
+	// DOTS colors from a live frame ("L",1,RGB... or "L",2,w,h,RGB...): each dot is the mean of its
 	// LEDs, kept as bright as the brightest of them so single lit LEDs still show
 	function sample(frame, out, at) {
 		const off = frame[1] === 2 ? 4 : 2, n = Math.floor((frame.length - off) / 3);
@@ -147,7 +147,7 @@
 			const list = [];
 			try {
 				ws.send('{"lv":true}');
-				// every layer selected, default colours, full brightness while recording
+				// every layer selected, default colors, full brightness while recording
 				await post({ on: true, bri: 255, tt: 0, seg: st0.seg.map(g => ({ id: g.id, sel: true, on: true, bri: 255, col: [[255, 160, 0], [0, 0, 0], [0, 0, 0]] })) });
 				for (let k = 0; k < todo.length && !stop; k++) {
 					const { n, i } = todo[k];

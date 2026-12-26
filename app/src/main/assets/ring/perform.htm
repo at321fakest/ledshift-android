@@ -160,7 +160,7 @@ body.editing #dock { display: flex; }
 		</div>
 		<div>
 			<h2>Clock sync</h2>
-			<p>The leader shares its effect clock over WLED sync every few seconds, so a graph runs continuously across all controllers. Followers take effect, colour and brightness from the leader.</p>
+			<p>The leader shares its effect clock over WLED sync every few seconds, so a graph runs continuously across all controllers. Followers take effect, color and brightness from the leader.</p>
 			<select id="leader"></select>
 			<div class="row" style="margin-top:8px">
 				<button id="btnSync">Apply sync</button>
@@ -607,7 +607,7 @@ const TARGETS = {
 	c1: segT('Custom 1', 'c1'),
 	c2: segT('Custom 2', 'c2'),
 	c3: segT('Custom 3', 'c3', 31),
-	hue: { n: 'Colour hue', lo: 0, hi: 359, msg: v => ({ seg: { col: [hueRgb(v)] } }), read: (s, g) => g && g.col && rgbHue(g.col[0]) },
+	hue: { n: 'Color hue', lo: 0, hi: 359, msg: v => ({ seg: { col: [hueRgb(v)] } }), read: (s, g) => g && g.col && rgbHue(g.col[0]) },
 	pal: { n: 'Palette', lo: 0, hi: () => Math.max(1, palIds.length) - 1, msg: v => ({ seg: { pal: palIds.length ? palIds[clamp(v, 0, palIds.length - 1)] : v } }),
 		read: (s, g) => g && (palIds.length ? Math.max(0, palIds.indexOf(g.pal)) : g.pal), show: v => palNames[palIds[v]] },
 	fx: { n: 'Effect', lo: 0, hi: () => fxCount - 1, msg: v => ({ seg: { fx: v } }), read: (s, g) => g && g.fx }
@@ -629,7 +629,7 @@ const ACTIONS = {
 		const v = readFor(w, TARGETS.pal);
 		sendW(w, { seg: { pal: palIds[((v == null ? -1 : v) + 1) % palIds.length] } });
 	} },
-	flash: { n: 'Flash colour', color: true, held: true, down: w => holdDown(w, hexRgb(w.color)), up: w => holdUp(w) },
+	flash: { n: 'Flash color', color: true, held: true, down: w => holdDown(w, hexRgb(w.color)), up: w => holdUp(w) },
 	blackout: { n: 'Blackout', held: true, down: w => holdDown(w, [0, 0, 0]), up: w => holdUp(w) },
 	set: { n: 'Set a value', val: 'Value', down: w => {
 		const t = TARGETS[w.target] || TARGETS.bri;
@@ -1188,7 +1188,7 @@ function connectW(w, done) {
 }
 /*
 	Attack and Decay of a key, toggle or held action, as sliders with the seconds to type next to them,
-	and the colour of a Flash. The sliders are squared, so short times are easy to hit. edit() runs
+	and the color of a Flash. The sliders are squared, so short times are easy to hit. edit() runs
 	before the first change of a drag.
 */
 const FADE_MAX = 5;
@@ -1196,7 +1196,7 @@ const hasFades = w => w.type === 'button' && (w.action ? !!(ACTIONS[w.action] ||
 function fadeRow(w, edit) {
 	const tint = w.action && ACTIONS[w.action].color, d = mk('div', 'fades' + (tint ? ' col' : ''));
 	if (tint) {
-		const c = mk('input'); c.type = 'color'; c.value = w.color || '#ffffff'; c.setAttribute('aria-label', 'Colour');
+		const c = mk('input'); c.type = 'color'; c.value = w.color || '#ffffff'; c.setAttribute('aria-label', 'Color');
 		c.onclick = edit;
 		c.oninput = () => { w.color = c.value; saveBoard(false); drawW(w); };
 		d.appendChild(c);
@@ -1523,7 +1523,7 @@ function bindBoard() {
 	gId('btnUndo').onclick = undoOne;
 	gId('board').addEventListener('click', e => { if (editing && selId && (e.target.id === 'board' || e.target.id === 'boardIn')) select(null); });
 	window.addEventListener('pagehide', () => {
-		Object.keys(holds).forEach(id => holdEnd(holds[id], { id }, true)); // no colour stays behind
+		Object.keys(holds).forEach(id => holdEnd(holds[id], { id }, true)); // no color stays behind
 		if (boardTimer) saveBoard(true);
 	});
 	gId('wsheet').onclick = e => { if (e.target.id === 'wsheet') closeForm(); };
