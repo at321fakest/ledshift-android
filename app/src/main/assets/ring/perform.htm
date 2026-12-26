@@ -556,7 +556,7 @@ function writeMap(m, v) {
 			return;
 		}
 		const sq = (LSPlay.AIMS[m.a] || {}).sq;
-		if (sq) { const x = sq === 'on' ? +on : Math.round(v * 1000) / 1000; seqOf(c)[sq] = x; sendTo(c, { ls: { sq: { [sq]: x } } }); layoutSoon(h); return; }
+		if (sq) { const x = LSPlay.AIMS[m.a].sw ? +on : Math.round(v * 1000) / 1000; seqOf(c)[sq] = x; sendTo(c, { ls: { sq: { [sq]: x } } }); layoutSoon(h); return; }
 		if (m.a === 'look') { if (on) playLook(c, m.v); return; }
 		if (m.a === 'power') { c.state.on = on; if (h === hosts[0]) ui.on = on; sendTo(c, { on }); return; }
 		if (m.a === 'bri') { c.state.bri = Math.max(1, byte); sendTo(c, { bri: c.state.bri }); layoutSoon(h); return; }

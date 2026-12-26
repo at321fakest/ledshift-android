@@ -3079,7 +3079,9 @@ function seqPos(c) {
 	const q = c.state.ls && c.state.ls.sq;
 	return q && q.on ? (q.p || 0) + (performance.now() - (c.seqAt || 0)) / 60000 * q.bpm : -1;
 }
+function seqRows() { seqNames(ctl[cur]).forEach(l => { if (!seq.rows.some(r => r.l === l)) seq.rows.push({ l, b: [] }); }); } // a row for every layer, so that Random layer can pick it
 function seqSend(patch, at) { // patch: only these settings; none: everything. at: the beat to be on now
+	if (!patch || patch.includes('r')) seqRows();
 	if (patch && patch.includes('r')) patch = patch.concat('u'); // the unit its times are in
 	const c = ctl[cur], full = LSSeq.write(seq), old = c.state.ls && c.state.ls.sq, p = at != null ? at : seq.on && old && old.on ? seqPos(c) : 0;
 	c.state.ls = Object.assign({}, c.state.ls, { sq: Object.assign({}, full, { p }) });
@@ -3155,6 +3157,8 @@ function drawSeq() {
 		<div class="chips" id="seqPats"></div>
 		<div class="line"><span class="mut" style="width:34px">Grid</span><div id="seqUnits"></div></div><div id="seqGrid"></div>
 		<div id="seqNav"><button data-a="prev" aria-label="Earlier">‹</button><div id="seqMap" role="img" aria-label="The whole loop"></div><button data-a="next" aria-label="Later">›</button></div>
+		<label class="line"><span class="grow">Random layer<span class="mut" style="display:block">A new layer for every step, each time around</span></span><span class="sw"><input type="checkbox" id="seqRn"><span></span></span></label>
+		<label class="line" id="seqNrRow"><span class="grow">No repeats<span class="mut" style="display:block">Every layer plays once before one comes again</span></span><span class="sw"><input type="checkbox" id="seqNr"><span></span></span></label>
 		<div class="line"><span class="mut grow">Beats in the loop</span><button data-a="less" aria-label="One beat less" style="width:48px;padding:0;font-size:20px">−</button><b id="seqN" style="min-width:22px;text-align:center"></b><button data-a="more" aria-label="One beat more" style="width:48px;padding:0;font-size:20px">+</button></div>
 		<div class="sqkinds"></div><div class="sqways"></div><div class="sqcols"></div><div id="seqVals" style="display:grid;gap:4px"></div>
 		<div class="pairbtns"><button data-a="clear">Clear</button></div>`;
@@ -3164,6 +3168,7 @@ function drawSeq() {
 	act('play', () => { seq.on = !seq.on; seqSend(['on']); drawSeqTop(); });
 	act('less', () => seqBeats(-1)); act('more', () => seqBeats(1));
 	act('prev', () => seqGo(seqPage - 1)); act('next', () => seqGo(seqPage + 1));
+	[['seqRn', 'rn'], ['seqNr', 'nr']].forEach(([id, k]) => { gId(id).onchange = e => { seq[k] = +e.target.checked; seqRows(); seqSend([k, 'r']); drawSeqTop(); }; });
 	const units = gId('seqUnits');
 	[[16, '1'], [8, '1/2'], [4, '1/4'], [2, '1/8'], [1, '1/16']].forEach(([u, n]) => {
 		const b = el('button', '', n); b.dataset.u = u; b.setAttribute('aria-label', n + ' beat');
@@ -3206,6 +3211,7 @@ function drawSeqTop() {
 	gId('seqPats').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.k === seqPat));
 	gId('seqN').textContent = seq.n;
 	gId('seqUnits').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.u === 'merge' ? seqMerge : +x.dataset.u === seqUnit));
+	gId('seqRn').checked = !!seq.rn; gId('seqNr').checked = !!seq.nr; gId('seqNrRow').hidden = !seq.rn; gId('seqNrRow').style.display = seq.rn ? '' : 'none';
 	gId('seqHint').textContent = seqMerge ? 'Tap a square to merge the steps in it.' : 'Tap a square. Drag along a row to hold.';
 	const nav = gId('seqIn'), last = Math.ceil(seqCells() / SEQ_PAGE) - 1;
 	nav.querySelector('[data-a=prev]').disabled = seqPage <= 0; nav.querySelector('[data-a=next]').disabled = seqPage >= last;

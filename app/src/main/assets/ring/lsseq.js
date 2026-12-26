@@ -10,6 +10,8 @@
 	  ho   how much of its last beat a block stays lit, 0..1
 	  am   how bright the layers in it are between beats, 0..1
 	  sr   flashes per beat of a Strobe block
+	  rn   1: every block plays on a layer picked at random, each time anew; r then only says when and how
+	  nr   1: with rn, no layer comes again until all of them have had a turn
 	  u    16: times in r are in 1/16 of a beat (ticks)
 	  r    [[layer name, block, color, block, color, ...], ...], block = start + 256 * length + 131072 * kind
 	       (without u, from 0.5.0 and 0.5.1: [name, start, length, kind, color, ...] in whole beats)
@@ -41,7 +43,7 @@
 	const WAYS = ['Forward', 'Backward', 'From middle', 'To middle'];
 	const hasColor = k => k !== OWN && k !== DARK, hasWay = k => k >= WIPE && k <= FIRE;
 	// [lowest, highest, default] of each setting
-	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], am: [0, 1, 1], sr: [1, 8, 4], tl: [0.05, 1, 0.35] };
+	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], am: [0, 1, 1], sr: [1, 8, 4], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1] };
 	const num = (v, [lo, hi, def]) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
 	const clone = b => b.map(q => Object.assign({}, q));
 
@@ -50,7 +52,7 @@
 		q = q && typeof q === 'object' ? q : {};
 		const s = { on: !!q.on, rows: [] };
 		Object.keys(RANGE).forEach(k => { s[k] = num(q[k], RANGE[k]); });
-		s.n = Math.round(s.n); s.sr = Math.round(s.sr);
+		s.n = Math.round(s.n); s.sr = Math.round(s.sr); s.rn = Math.round(s.rn); s.nr = Math.round(s.nr);
 		(Array.isArray(q.r) ? q.r : []).slice(0, MAX_ROWS).forEach(r => {
 			if (!Array.isArray(r)) return;
 			const b = [];
@@ -70,20 +72,21 @@
 		});
 	}
 	const round = v => Math.round(v * 1000) / 1000;
-	// the other way round, for the controller; rows without blocks are left out
+	// the other way round, for the controller; rows without blocks go too: they are layers to pick from
 	function write(s) {
 		const q = { on: s.on ? 1 : 0 };
 		Object.keys(RANGE).forEach(k => { q[k] = round(s[k]); });
 		q.u = TICKS;
 		let left = MAX_BLOCKS;
-		q.r = s.rows.filter(r => r.b.length).slice(0, MAX_ROWS).map(r => { const b = r.b.slice(0, left); left -= b.length; return [r.l].concat(...b.map(x => [x.s + 256 * x.len + 131072 * (x.k + 8 * (x.d || 0)), x.c])); });
+		q.r = s.rows.slice(0, MAX_ROWS).map(r => { const b = r.b.slice(0, left); left -= b.length; return [r.l].concat(...b.map(x => [x.s + 256 * x.len + 131072 * (x.k + 8 * (x.d || 0)), x.c])); });
 		return q;
 	}
-	const isEmpty = q => !q || !Array.isArray(q.r) || !q.r.length;
+	const isEmpty = q => !q || !Array.isArray(q.r) || !q.r.some(r => Array.isArray(r) && r.length > 1);
 	// do two SEQs play the same; one that is off is the same as none
 	function same(a, b) {
 		const A = isEmpty(a) || !a.on, B = isEmpty(b) || !b.on;
-		return A || B ? A && B : JSON.stringify(write(read(a))) === JSON.stringify(write(read(b)));
+		const plain = q => { const s = read(q); if (!s.rn) { s.rows = s.rows.filter(r => r.b.length); s.nr = 0; } return JSON.stringify(write(s)); };
+		return A || B ? A && B : plain(a) === plain(b);
 	}
 
 	// 0..1 out of two whole numbers, the same on the controller
@@ -93,6 +96,18 @@
 		return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 	}
 	const EMBER_HZ = 25, SPARK_HZ = 6, SPARK_PART = 0.25; // flicker of a Fireball; twinkles a second and how many LEDs of a Sparkle
+	// what block q does age beats after its start, or null
+	function stage(s, q, age, grad) {
+		const beat = 60 / s.bpm, sr = Math.min(s.sr, MAX_HZ * beat), len = q.len / TICKS;
+		const t = age * beat, x = Math.min(1, age / len), flies = q.k === COMET || q.k === FIRE;
+		if (flies && age >= len) return null; // out at the far end, tail and all
+		const hold = Math.max(s.at, MIN_HOLD, (q.k >= WIPE ? len : len - Math.min(len, 1) * (1 - s.ho)) * beat);
+		let e = flies ? 1 : t < hold ? (s.at > 0 ? Math.min(1, t / s.at) : 1) : s.de > 0 ? Math.max(0, 1 - (t - hold) / s.de) : 0;
+		if (q.k === STROBE && Math.floor(age * sr * 2) & 1) e = 0;
+		if (e <= 0) return null;
+		const id = q.k === DARK || q.k === OWN ? -1 : gradOf(q.c);
+		return { k: q.k, g: id < 0 ? null : grad ? grad(id) : () => [255, 255, 255], d: q.d || 0, own: q.k === OWN || q.c === LAYER, c: q.k === DARK || q.c === LAYER ? [0, 0, 0] : [q.c >> 16 & 255, q.c >> 8 & 255, q.c & 255], e, x, t, tl: s.tl };
+	}
 	/*
 		The blocks that do something to a layer at pos (beats since it started), older ones first, so that
 		a new one covers the tail of the last. e is how strong, x how far a moving one is, t its age in seconds.
@@ -101,20 +116,60 @@
 	function stages(s, blocks, pos, grad) {
 		const out = [];
 		if (!blocks.length) return out;
-		const beat = 60 / s.bpm, at = (pos % s.n) * TICKS, sr = Math.min(s.sr, MAX_HZ * beat);
+		const at = (pos % s.n) * TICKS;
 		let cur = blocks.length - 1;
 		while (cur > 0 && blocks[cur].s > at) cur--;
 		if (blocks[cur].s > at) cur = blocks.length - 1; // the last one, from the round before
 		for (let j = Math.max(1, blocks.length - MAX_STAGES + 1); j <= blocks.length; j++) {
-			const q = blocks[(cur + j) % blocks.length], len = q.len / TICKS, age = (at >= q.s ? at - q.s : at - q.s + s.n * TICKS) / TICKS;
+			const q = blocks[(cur + j) % blocks.length], age = (at >= q.s ? at - q.s : at - q.s + s.n * TICKS) / TICKS;
 			if (age > pos) continue; // has not played yet
-			const t = age * beat, x = Math.min(1, age / len), flies = q.k === COMET || q.k === FIRE;
-			if (flies && age >= len) continue; // out at the far end, tail and all
-			const hold = Math.max(s.at, MIN_HOLD, (q.k >= WIPE ? len : len - Math.min(len, 1) * (1 - s.ho)) * beat);
-			let e = flies ? 1 : t < hold ? (s.at > 0 ? Math.min(1, t / s.at) : 1) : s.de > 0 ? Math.max(0, 1 - (t - hold) / s.de) : 0;
-			if (q.k === STROBE && Math.floor(age * sr * 2) & 1) e = 0;
-			const id = q.k === DARK || q.k === OWN ? -1 : gradOf(q.c);
-			if (e > 0) out.push({ k: q.k, g: id < 0 ? null : grad ? grad(id) : () => [255, 255, 255], d: q.d || 0, own: q.k === OWN || q.c === LAYER, c: q.k === DARK || q.c === LAYER ? [0, 0, 0] : [q.c >> 16 & 255, q.c >> 8 & 255, q.c & 255], e, x, t, tl: s.tl });
+			const g = stage(s, q, age, grad);
+			if (g) out.push(g);
+		}
+		return out;
+	}
+	// 0..n-1 in an order that depends on seed and key only
+	function shuffle(seed, key, n) {
+		const p = [...Array(n).keys()];
+		for (let i = n - 1; i > 0; i--) { const j = Math.floor(hash(seed + i * 7919, key) * (i + 1)), x = p[i]; p[i] = p[j]; p[j] = x; }
+		return p;
+	}
+	/*
+		Random layer: the layer that hit number n plays on. first: the number of the first hit that starts
+		at the same moment; those get different layers. Without repeats the layers are dealt like cards, all
+		of them before the next round, and a round never starts with the layer that ended the last one.
+		Nothing is remembered: the same numbers give the same layer, so the tail of a hit stays where it was.
+	*/
+	function pick(s, seed, n, first, layers) {
+		if (!s.nr) return shuffle(seed, first, layers)[n - first];
+		if (layers === 2) return shuffle(seed, 0, 2)[n % 2];
+		const round = Math.floor(n / layers), p = shuffle(seed, round, layers);
+		if (round > 0 && layers > 2 && p[0] === shuffle(seed, round - 1, layers)[layers - 1]) p.unshift(p.splice(1, 1)[0]);
+		return p[n % layers];
+	}
+	const MAX_BACK = 64; // hits looked back for what still shows
+	/*
+		stages() of every row for Random layer. loop: how often the loop has been played before this time,
+		seed: any whole number, a new one for every start.
+	*/
+	function randomStages(s, pos, loop, seed, grad) {
+		const out = s.rows.map(() => []), all = [], at = (pos % s.n) * TICKS;
+		s.rows.forEach((r, i) => r.b.forEach(q => all.push([q, i])));
+		all.sort((a, b) => a[0].s - b[0].s || a[1] - b[1]);
+		const H = all.length;
+		let cur = H - 1;
+		while (cur >= 0 && all[cur][0].s > at) cur--;
+		for (let j = Math.min(H, MAX_BACK) - 1; j >= 0; j--) { // older ones first
+			let i = cur - j, l = loop;
+			if (i < 0) { i += H; l--; }
+			if (l < 0) continue; // has not played yet
+			const q = all[i][0], g = stage(s, q, (at - q.s) / TICKS + (loop - l) * s.n, grad);
+			if (!g) continue;
+			let first = i;
+			while (first > 0 && all[first - 1][0].s === q.s) first--;
+			const to = out[pick(s, seed, l * H + i, l * H + first, s.rows.length)];
+			to.push(g);
+			if (to.length > MAX_STAGES) to.shift();
 		}
 		return out;
 	}
@@ -247,6 +302,6 @@
 		if (r.ok) kept[base] = text;
 	}
 
-	return { MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, keep };
+	return { MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, keep };
 });
 // AI: end

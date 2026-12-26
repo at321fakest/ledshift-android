@@ -23,6 +23,8 @@
 		power: { n: 'On', lo: 0, hi: 1, unit: 1, digits: 0, all: true, sw: true },
 		// the sequence (lsseq.js): sq is its setting
 		sqon: { n: 'Sequence', lo: 0, hi: 1, unit: 1, digits: 0, all: true, sw: true, sq: 'on' },
+		sqrn: { n: 'Random layer', lo: 0, hi: 1, unit: 1, digits: 0, all: true, sw: true, sq: 'rn' },
+		sqnr: { n: 'No repeats', lo: 0, hi: 1, unit: 1, digits: 0, all: true, sw: true, sq: 'nr' },
 		sqbpm: { n: 'Sequence BPM', lo: 20, hi: 300, unit: 1, digits: 0, all: true, sq: 'bpm' },
 		sqat: { n: 'Sequence attack', lo: 0, hi: 3, unit: 1, digits: 2, all: true, sq: 'at' },
 		sqho: { n: 'Sequence hold', lo: 0.05, hi: 1, unit: 100, digits: 0, all: true, sq: 'ho' },
