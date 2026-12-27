@@ -333,6 +333,7 @@ button.icon svg { width: 22px; height: 22px; }
 .sqcells i { margin: 0 2px; border-radius: 10px; border: 1px solid var(--line); background: var(--s1); }
 .sqcells i.beat { background: var(--s2); }
 .sqcells i.now { border-color: var(--acc); }
+.sqcells b, .sqcols > *, #paintVals .ptgrad { background-origin: border-box !important; }
 .sqcells b { position: absolute; top: 0; bottom: 0; margin: 0 1px; box-sizing: border-box; border-radius: 10px; border: 1px solid rgba(255,255,255,.25); pointer-events: none; }
 .sqcells b em { position: absolute; left: 6px; bottom: 3px; font-size: 13px; font-style: normal; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 .sqcells b.now { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--acc); }
@@ -650,7 +651,7 @@ function drawPaintVals() {
 	const say = el('div', 'mut'), note = () => { say.textContent = pt().rp ? 'A tap sends out rings, a moving or holding finger keeps sending them. A short Fade keeps them thin.' : !(pt().fa > 0) ? 'Fade 0: paint stays until you erase it.' + (pt().pa >= 0 && pt().wh > 0 ? ' It stays white, too: the gradient comes as paint fades.' : '') : pt().pa >= 0 ? (pt().wh > 0 ? 'A touch is white, then runs through the gradient as it fades and spreads.' : `Fresh paint starts at the ${pt().rv ? 'left' : 'right'} end of the gradient and fades toward the ${pt().rv ? 'right' : 'left'} end.`) + (pt().cy > 0 ? ' The gradient keeps moving.' : '') : 'Spread lets paint drift outward as it fades.'; if (LSLive.blast()) say.textContent += ' Double tap for an explosion.'; };
 	box.innerHTML = '';
 	const id = pt().pa, rip = !!pt().rp, both = !rip && id >= 0 && pt().wh > 0;
-	if (id >= 0) paintGrad = id;
+	if (id >= 0) paintGrad = id; else if (paintGrad < 0) paintGrad = firstGrad();
 	if (both) paintWh = pt().wh;
 	const flat = () => { if (pt().rp) { put('rp', 0); put('fa', paintFa); } }; // out of Ripple
 	const pick = (i, wh) => { flat(); put('pa', i); if (i >= 0 && wh !== pt().wh) put('wh', wh); drawPaintVals(); };
@@ -663,7 +664,7 @@ function drawPaintVals() {
 	sel.onchange = () => { const m = MODES[sel.value]; sel.value = now; m[2](); }; // back until it is so: the gradient list can be closed without a choice
 	box.appendChild(modes);
 	const cols = el('div', 'ptcols'), gb = el('button', 'ptgrad', '<span>Gradient ▾</span>'), flip = el('button', pt().rv ? 'on' : '', 'Flip');
-	gb.style.background = palGradient(paintGrad) || 'linear-gradient(90deg, #f44, #fd4, #4f8, #48f, #c4f)';
+	gb.style.background = palGradient(paintGrad) || 'var(--s2)';
 	gb.onclick = () => rip ? openPalPick(looks(ctl[cur], '')[0], { pal: paintGrad, only: true, set: i => { palUsed(palNames[i]); put('pa', i); drawPaintVals(); } }) : openGrad(pt().wh);
 	flip.onclick = () => { put('rv', pt().rv ? 0 : 1); drawPaintVals(); };
 	cols.append(gb, flip);
@@ -2787,6 +2788,18 @@ function palCssFor(i, g) {
 	if (i === 0) return rgb(cols[0] || [255, 160, 0]); // Default: most effects draw with color 1
 	return null;
 }
+// the palette a layer is colored with: its first color step's own, else the layer's
+function layerPal(g) {
+	const L = layerOf(g), own = [];
+	eachColour(L.steps, x => own.push(x.pal));
+	return own.length && own[0] >= 0 ? own[0] : (L.m || g).pal;
+}
+// the gradient a gradient button starts with before one was picked: that of the first layer that has one
+function firstGrad() {
+	const ids = looks(ctl[cur], '').map(layerPal).concat(Object.keys(palPrev).map(Number));
+	const id = ids.find(i => palGradient(i));
+	return id == null ? -1 : id;
+}
 // the palette list: every palette drawn as its gradient, pick(i) on a tap
 let palCut = new Set(); // ids left out of the lists (LSUI.tidyPals)
 const PAL_RECENT_KEY = 'ls-palrecent', PAL_RECENT = 4;
@@ -3349,24 +3362,30 @@ function closeSeq() {
 	if (tab === 'tLayers') updLayers();
 	lookSoon();
 }
-function seqKindBg(q) {
-	const S = LSSeq, own = q.c === S.LAYER, id = S.gradOf(q.c);
+const seqSparks = cs => [['25% 30%', 2], ['65% 20%', 2], ['45% 65%', 3], ['82% 72%', 2]].map(([at, r], i) => `radial-gradient(circle at ${at}, ${cs[i]} 0 ${r}px, transparent ${r + 1}px)`).join(', ') + ', #17191f';
+// the picture of layer l's own colors
+function seqOwnBg(l) {
+	const g = looks(ctl[cur], '').find(x => segName(x) === l);
+	return (g && palCssFor(layerPal(g), g)) || SEQ_OWN_BG;
+}
+// the picture of a block q in the row of layer l
+function seqKindBg(q, l) {
+	const S = LSSeq, own = q.c === S.LAYER, seg = own && looks(ctl[cur], '').find(x => segName(x) === l), pal = seg ? layerPal(seg) : -1, id = palGradient(pal) ? pal : S.gradOf(q.c);
 	if (id >= 0 && S.hasColor(q.k)) { // the gradient under the shape of the kind
 		const g = (palGradient(id) || 'var(--s2)').replace('90deg', q.d === 1 && S.hasWay(q.k) ? '270deg' : '90deg');
 		if (q.k === S.SOLID) return g;
 		if (q.k !== S.SPARKLE) return seqKindBg({ k: q.k === S.FIRE ? S.COMET : q.k, d: q.d, c: 'transparent' }) + ', ' + g;
-		const st = palPrev[id], m = Array.isArray(st) && Array.isArray(st[0]) ? st[st.length >> 1] : [0, 255, 255, 255];
-		return seqKindBg({ k: q.k, c: `rgb(${m[1]},${m[2]},${m[3]})` });
+		return seqSparks([0.1, 0.4, 0.65, 0.9].map(x => css(gradAt(palPrev[id], x * 255)))); // every spark its own place in the gradient
 	}
 	const c = typeof q.c === 'string' ? q.c : own ? '#b06a60' : cssHex(q.c), turn = [90, 270, 90, 90][q.d || 0], mid = q.d === 2, to = q.d === 3;
 	switch (q.k) {
 		case S.DARK: return '#000';
-		case S.OWN: return SEQ_OWN_BG;
+		case S.OWN: return seqOwnBg(l);
 		case S.STROBE: return `repeating-linear-gradient(135deg, ${c} 0 5px, #17191f 5px 10px)`;
 		case S.WIPE: return mid || to ? `linear-gradient(90deg, ${to ? c : '#17191f'}, ${to ? '#17191f' : c} 50%, ${to ? c : '#17191f'})` : `linear-gradient(${turn}deg, ${c} 45%, #17191f)`;
 		case S.COMET: return mid || to ? `linear-gradient(90deg, ${mid ? c : '#17191f'}, ${mid ? '#17191f' : c} 50%, ${mid ? c : '#17191f'})` : `linear-gradient(${turn}deg, #17191f 20%, ${c} 92%, #17191f)`;
 		case S.FIRE: return `linear-gradient(${turn}deg, #17191f 5%, #6a1200 35%, ${c} 75%, #fff 94%, #17191f)`;
-		case S.SPARKLE: return `radial-gradient(circle at 25% 30%, ${c} 0 2px, transparent 3px), radial-gradient(circle at 65% 20%, ${c} 0 2px, transparent 3px), radial-gradient(circle at 45% 65%, ${c} 0 3px, transparent 4px), radial-gradient(circle at 82% 72%, ${c} 0 2px, transparent 3px), #17191f`;
+		case S.SPARKLE: return seqSparks([c, c, c, c]);
 		default: return c;
 	}
 }
@@ -3457,7 +3476,7 @@ function drawSeqGrid() {
 			const a = Math.max(q.s, from), e = Math.min(q.s + q.len, from + span);
 			if (e <= a) return;
 			const b = el('b'); b.dataset.s = q.s; b.dataset.e = q.s + q.len;
-			b.style.cssText = `left:${(a - from) / span * 100}%;width:calc(${(e - a) / span * 100}% - 2px);background:${seqKindBg(q)}`;
+			b.style.cssText = `left:${(a - from) / span * 100}%;width:calc(${(e - a) / span * 100}% - 2px);background:${seqKindBg(q, l)}`;
 			if (LSSeq.hasWay(q.k) && e - a >= seqUnit) b.appendChild(el('em', '', SEQ_ARROWS[q.d || 0]));
 			cells.appendChild(b);
 		});
@@ -3469,7 +3488,7 @@ function drawSeqMap(from, span) {
 	box.innerHTML = '';
 	box.style.height = h * names.length + 8 + 'px';
 	for (let i = 1; i < seq.n; i++) { const u = el('u'); u.style.left = i / seq.n * 100 + '%'; box.appendChild(u); }
-	names.forEach((l, r) => seqBlocks(l).forEach(q => { const b = el('b'); b.style.cssText = `left:${q.s / all * 100}%;width:max(2px, calc(${q.len / all * 100}% - 1px));top:${3 + r * h}px;height:${h - 1}px;background:${seqKindBg(q)}`; box.appendChild(b); }));
+	names.forEach((l, r) => seqBlocks(l).forEach(q => { const b = el('b'); b.style.cssText = `left:${q.s / all * 100}%;width:max(2px, calc(${q.len / all * 100}% - 1px));top:${3 + r * h}px;height:${h - 1}px;background:${seqKindBg(q, l)}`; box.appendChild(b); }));
 	const w = el('div', 'win'); w.style.cssText = `left:${from / all * 100}%;width:${span / all * 100}%`;
 	box.append(w, el('div', 'at'));
 }
@@ -3542,14 +3561,21 @@ function drawSeqBrush() {
 	const pick = c => { seqBrush = { k: seqBrush.k, d: seqBrush.d, c }; drawSeqBrush(); };
 	SEQ_COLORS.forEach(c => { const b = el('button', c === seqBrush.c ? 'on' : ''); b.style.background = cssHex(c); b.setAttribute('aria-label', 'Color ' + cssHex(c)); b.onclick = () => pick(c); cols.appendChild(b); });
 	if (seqBrush.k >= LSSeq.WIPE && seqBrush.k !== LSSeq.FIRE) { // the layer itself as the paint
-		const b = el('button', seqBrush.c === LSSeq.LAYER ? 'on' : ''); b.style.background = SEQ_OWN_BG;
+		const b = el('button', seqBrush.c === LSSeq.LAYER ? 'on' : ''); 
+		// a band for each layer, in its own gradient
+		const all = seqNames(ctl[cur]), h = 100 / all.length;
+		b.style.background = all.map((l, i) => { const g = seqOwnBg(l); return `${/gradient/.test(g) ? g : `linear-gradient(${g},${g})`} 0 ${all.length > 1 ? i / (all.length - 1) * 100 : 0}%/100% ${h + 1}% no-repeat`; }).join(',');
 		b.setAttribute('aria-label', 'The layer\'s own effect');
 		b.onclick = () => { if (seq.am > 0.9) { seq.am = SEQ_DIM; seqSend(['am']); drawSeqVals(); toast('The layers are dimmed between beats, so their own effect stands out'); } pick(LSSeq.LAYER); };
 		cols.appendChild(b);
 	}
 	const id = LSSeq.gradOf(seqBrush.c), gb = el('button', id >= 0 ? 'on' : '');
 	if (id >= 0) seqGrad = id;
-	gb.style.background = palGradient(seqGrad) || 'linear-gradient(90deg, #f44, #fd4, #4f8, #48f, #c4f)';
+	else if (seqGrad < 0) { // one that is in the sequence already, else a layer's
+		const used = [].concat(...seq.rows.map(r => r.b.map(q => LSSeq.gradOf(q.c)))).find(i => i >= 0 && palGradient(i));
+		seqGrad = used != null ? used : firstGrad();
+	}
+	gb.style.background = palGradient(seqGrad) || 'var(--s2)';
 	gb.setAttribute('aria-label', 'Gradient');
 	gb.innerHTML = '<span style="text-shadow:0 0 3px #000,0 0 3px #000;color:#fff">▾</span>';
 	gb.onclick = () => {
