@@ -604,8 +604,8 @@ function ledCount(c) { return c.info && c.info.leds ? c.info.leds.count : 0; }
 function updPin() {
 	const pin = gId('pin'), c = ctl[cur];
 	const show = !!c && !!c.ok && tab !== 'tLights' && tab !== 'tSet';
-	if (!show) updBack();
 	pin.classList.toggle('off', !show);
+	if (!show) updBack();
 	if (!show) { if (pinLive) { pinLive.stop(); pinLive = null; } return; }
 	const can = canPaint(c);
 	if (!can || (pinLive && pinLive.host !== cur)) painting = '';
@@ -676,10 +676,10 @@ function drawPaintVals() {
 	box.appendChild(say);
 	note();
 }
-// the previz behind the page, of the selected controller
+// the previz behind the page, of the selected controller; not while the large preview for painting shows the same
 function updBack() {
 	const c = ctl[cur];
-	if (!c || !c.ok || !c.state) { LSLive.background('', [], 0); return; }
+	if (!c || !c.ok || !c.state || (painting && !gId('pin').classList.contains('off'))) { LSLive.background('', [], 0); return; }
 	LSLive.background(cur, stripPieces(c).map(g => [g.start, g.stop]), ledCount(c));
 }
 
