@@ -11,8 +11,9 @@
 	       slower, dealt anew for every hit
 	  ho   how much of its last beat a block stays lit, 0..1
 	  am   how bright the layers in it are between beats, 0..1
-	  bl   what a block does with what the layer plays (BLENDS): 0 Replace covers it, 1 Overlay, 2 Add,
-	       3 Lighten and 4 Multiply mix its color with the layer at full brightness
+	  bl   what a block does with what the layer plays (BLENDS): 0 Replace covers it, 1 Overlay lies over it
+	       see-through, 2 Add, 3 Lighten (the brighter one) and 4 Multiply; those use the layer at full brightness
+	  bs   how strong the color is in 1 to 4, 0..1
 	  sr   flashes per beat of a Strobe block
 	  rn   1: every block plays on a layer picked at random, each time anew; r then only says when and how
 	  nr   1: with rn, no layer comes again until all of them have had a turn
@@ -50,7 +51,8 @@
 	const WAYS = ['Forward', 'Backward', 'From middle', 'To middle'];
 	const hasColor = k => k !== OWN && k !== DARK, hasWay = k => k >= WIPE && k <= FIRE;
 	// [lowest, highest, default] of each setting
-	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], am: [0, 1, 1], sr: [1, 8, 4], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1], bl: [0, 4, 0] };
+	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], am: [0, 1, 1], sr: [1, 8, 4], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1], bl: [0, 4, 0], bs: [0, 1, 0.5] };
+	const BLEND_START = [0.5, 0.5, 0.4, 0.5, 1]; // the strength each starts with: a full white added to anything is only white
 	const num = (v, [lo, hi, def]) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
 	const clone = b => b.map(q => Object.assign({}, q));
 
@@ -94,7 +96,7 @@
 	// do two SEQs play the same; one that is off is the same as none
 	function same(a, b) {
 		const A = isEmpty(a) || !a.on, B = isEmpty(b) || !b.on;
-		const plain = q => { const s = read(q); if (!s.rn) { s.rows = s.rows.filter(r => r.b.length); s.nr = 0; } return JSON.stringify(write(s)); };
+		const plain = q => { const s = read(q); if (!s.bl) s.bs = 0.5; if (!s.rn) { s.rows = s.rows.filter(r => r.b.length); s.nr = 0; } return JSON.stringify(write(s)); };
 		return A || B ? A && B : plain(a) === plain(b);
 	}
 
@@ -250,7 +252,7 @@
 	function onto(s, g, v) {
 		if (!s.bl || g.m <= 0) return v.map((x, k) => Math.min(255, x * g.a + g.b[k]));
 		return v.map((x, k) => {
-			const c = g.b[k] / g.m, f = s.bl === 1 ? (x < 127.5 ? 2 * x * c / 255 : 255 - 2 * (255 - x) * (255 - c) / 255) : s.bl === 2 ? Math.min(255, x + c) : s.bl === 3 ? Math.max(x, c) : x * c / 255;
+			const c = g.b[k] / g.m, f = s.bl === 1 ? x + (c - x) * s.bs : s.bl === 2 ? Math.min(255, x + c * s.bs) : s.bl === 3 ? Math.max(x, c * s.bs) : x + (x * c / 255 - x) * s.bs;
 			return Math.min(255, x * g.a + f * g.m);
 		});
 	}
@@ -404,6 +406,6 @@
 		if (r.ok) kept[base] = text;
 	}
 
-	return { BLENDS, onto, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, snap, when, TAP_MIN, keep };
+	return { BLENDS, BLEND_START, onto, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, snap, when, TAP_MIN, keep };
 });
 // AI: end

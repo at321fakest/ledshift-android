@@ -3890,7 +3890,7 @@ function drawSeq() {
 		<label class="line"><span class="grow">Random layer<span class="mut" style="display:block">A new layer for every step, each time around</span></span><span class="sw"><input type="checkbox" id="seqRn"><span></span></span></label>
 		<label class="line" id="seqNrRow"><span class="grow">No repeats<span class="mut" style="display:block">Every layer plays once before one comes again</span></span><span class="sw"><input type="checkbox" id="seqNr"><span></span></span></label>
 		<div class="line"><span class="mut grow">Beats in the loop</span><button data-a="less" aria-label="One beat less" style="width:48px;padding:0;font-size:20px">−</button><b id="seqN" style="min-width:22px;text-align:center"></b><button data-a="more" aria-label="One beat more" style="width:48px;padding:0;font-size:20px">+</button></div>
-		<div class="mut">Blend with layers<span id="seqBlNote" style="display:block"></span></div><div class="modes" id="seqBl"></div>
+		<div class="mut">Blend with layers<span id="seqBlNote" style="display:block"></span></div><div class="modes" id="seqBl"></div><div id="seqBs"></div>
 		<div class="sqkinds"></div><label class="line" id="seqFireRow"><span class="grow">Fire<span class="mut" style="display:block">White-hot head, flickering tail, sparks left behind</span></span><span class="sw"><input type="checkbox" id="seqFire"><span></span></span></label><div class="sqways"></div><div class="sqcols"></div><div id="seqShadeRow"><input type="range" id="seqShade" min="0" max="255" aria-label="Color from the gradient"></div><div id="seqVals" style="display:grid;gap:4px"></div>
 		<div class="pairbtns"><button data-a="clear">Clear</button></div>`;
 	const cvs = box.querySelectorAll('#seqView canvas'), tall = Math.max(120, Math.min(210, innerHeight * 0.24));
@@ -3930,7 +3930,7 @@ function drawSeq() {
 	});
 	LSSeq.BLENDS.forEach((n, i) => {
 		const b = el('button', '', n);
-		b.onclick = () => { seq.bl = i; seqSend(['bl']); drawSeqTop(); };
+		b.onclick = () => { if (i === seq.bl) return; seq.bl = i; seq.bs = LSSeq.BLEND_START[i]; seqSend(['bl', 'bs']); drawSeqTop(); };
 		gId('seqBl').appendChild(b);
 	});
 	bindSeqGrid();
@@ -3951,7 +3951,10 @@ function drawSeqTop() {
 	gId('seqPats').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.k === seqPat));
 	gId('seqN').textContent = seq.n;
 	gId('seqBl').querySelectorAll('button').forEach((x, i) => x.classList.toggle('on', i === seq.bl));
-	gId('seqBlNote').textContent = ['A beat covers what the layer plays.', 'The layer shows through, tinted. White makes it brighter, and dark parts stay dark.', 'The color comes on top of the layer. White hides it, so pick a darker or stronger color.', 'The brighter of the two shows. White hides the layer.', 'The layer in the color of the beat. White shows it as it is.'][seq.bl] + (seq.bl && seq.am > 0.9 ? ' Turn Layers % down to see it better.' : '');
+	gId('seqBlNote').textContent = ['A beat covers what the layer plays.', 'The beat lies over the layer, see-through.', 'The beat adds its light to the layer.', 'The brighter of the two shows.', 'The layer in the color of the beat. Dark parts stay dark.'][seq.bl];
+	const bs = gId('seqBs');
+	bs.innerHTML = '';
+	if (seq.bl) bs.appendChild(valueRow({ label: 'Strength %', lo: 0, hi: 100, unit: 100, digits: 0, bend: 1 }, () => seq.bs, v => { seq.bs = v; seqSend(['bs']); }));
 	gId('seqUnits').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.u === 'merge' ? seqMerge : +x.dataset.u === seqUnit));
 	gId('seqRn').checked = !!seq.rn; gId('seqNr').checked = !!seq.nr; gId('seqNrRow').hidden = !seq.rn; gId('seqNrRow').style.display = seq.rn ? '' : 'none';
 	gId('seqHint').textContent = seqMerge ? 'Tap a square to merge the steps in it.' : 'Tap a square. Drag along a row to hold.';

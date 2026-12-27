@@ -33,6 +33,7 @@
 		sqde: { n: 'Sequence decay', lo: 0, hi: 3, unit: 1, digits: 2, all: true, sq: 'de' },
 		sqva: { n: 'Sequence var. decay', lo: 0, hi: 1, unit: 100, digits: 0, all: true, sq: 'va' },
 		sqtl: { n: 'Sequence tail', lo: 0.05, hi: 1, unit: 100, digits: 0, all: true, sq: 'tl' },
+		sqbs: { n: 'Blend strength', lo: 0, hi: 1, unit: 100, digits: 0, all: true, sq: 'bs' },
 		sqam: { n: 'Layers between beats', lo: 0, hi: 1, unit: 100, digits: 0, all: true, sq: 'am' },
 		// painting on a live preview (LSLive.paint): pt is its setting
 		ptfa: { n: 'Paint fade', lo: 0, hi: 10, unit: 1, digits: 1, all: true, pt: 'fa' },
