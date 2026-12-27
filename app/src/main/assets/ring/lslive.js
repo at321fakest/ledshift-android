@@ -209,6 +209,15 @@
 				g.beginPath(); g.arc(x, y, Math.max(0.8, s * (lay.kind === 'strip' ? 0.3 : 0.42)), 0, 7); g.fill();
 			}
 		});
+		// the brush under each finger; dashed when it erases
+		(sub.tips ? sub.tips() : []).forEach(([x, y]) => {
+			g.beginPath(); g.arc(x, y, reach(sub), 0, 7);
+			g.fillStyle = 'rgba(255,255,255,.1)'; g.fill();
+			g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 3.5; g.stroke();
+			g.setLineDash(sub.erases() ? [4, 4] : []);
+			g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.stroke();
+			g.setLineDash([]);
+		});
 	}
 
 	function schedule() {
@@ -242,15 +251,25 @@
 	}
 
 	// ---------- painting ----------
+	// radius of the brush in px on the screen, kept by this phone for every preview; brush(px) sets it
+	const BRUSH = [4, 60, 12]; // least, most, at first
+	let size = 0;
+	function brush(px) {
+		if (px) { size = Math.max(BRUSH[0], Math.min(BRUSH[1], px)); try { localStorage.setItem('ls-brush', size); } catch (e) {} }
+		if (!size) { try { size = +localStorage.getItem('ls-brush'); } catch (e) {} size = size || BRUSH[2]; }
+		return size;
+	}
+	// what it covers on sub: at least the gap between two LEDs, so a stroke along them has no holes
+	function reach(sub) { return Math.max(brush(), (sub.gap || 0) * 0.6); }
 	/*
 		Painted LEDs show white over everything that plays, until they fade (fa seconds) or are erased. The controller keeps
 		them (LEDshiftUsermod::setPaint) as {"ls":{"pt":{"clr":1,"on":[first LED, count, ...],"off":[...]}}},
 		numbered as in the live stream. Strokes are collected and go out over the preview's own
 		connection; a message the controller was too busy to take ({"error":3}) is sent again.
 	*/
-	function wet(c, logical, on) {
+	function wet(c, logical, on, white) {
 		c.wet.set(logical, on);
-		if (on) c.hot.set(logical, Date.now() + 250); else c.hot.delete(logical);
+		if (on && white) c.hot.set(logical, Date.now() + 250); else c.hot.delete(logical);
 		c.painted = on || c.painted;
 		if (!c.timer) c.timer = setTimeout(() => { c.timer = 0; sendPaint(c); }, PAINT_MS);
 	}
@@ -288,47 +307,63 @@
 	}
 	/*
 		Lets a finger paint on the preview sub. opts.when() says whether it may now, opts.erase() whether
-		it takes paint away, opts.done() is called after a stroke. A finger held still keeps its LEDs
+		it takes paint away, opts.white() whether paint is white (else it shows once the stream has it),
+		opts.scroll that the page scrolls under it: only a tap or a sideways stroke paints. opts.done() is called after a stroke. A finger held still keeps its LEDs
 		white while the paint around them fades. Ends with sub.stop().
 	*/
 	function paint(sub, opts) {
 		const cv = sub.canvas, last = {}; // pointer id -> where it was
-		let held = 0;
+		let held = 0, shown = 0, wait = null; // wait: a touch that may still turn out to be a scroll
+		if (opts.scroll) cv.style.touchAction = 'pan-y';
+		sub.painting = () => Object.keys(last).length > 0;
+		sub.erases = opts.erase;
+		sub.tips = () => Object.values(last).concat(shown ? [[cv.clientWidth / 2, cv.clientHeight / 2]] : []);
+		// shows the brush in the middle for a moment, while its size is being set
+		sub.showBrush = () => { clearTimeout(shown); shown = setTimeout(() => { shown = 0; schedule(); }, 900); schedule(); };
 		const spot = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 		// all dots within reach of the line from a to b; a tap next to them takes the nearest one
 		const stroke = (a, b, tap) => {
 			const c = conns[sub.host], lay = sub.lay;
 			if (!c || !lay || !sub.at) return;
-			const strip = lay.kind === 'strip', reach = Math.max(6, sub.gap * 0.75), dx = b[0] - a[0], dy = strip ? 0 : b[1] - a[1], len2 = dx * dx + dy * dy;
+			const strip = lay.kind === 'strip', within = reach(sub), dx = b[0] - a[0], dy = strip ? 0 : b[1] - a[1], len2 = dx * dx + dy * dy;
 			let near = null, best = 24, any = false;
-			const put = p => (p.phs || [p.ph]).forEach(ph => { const i = c.inv ? c.inv.get(ph) : ph; if (i >= 0) wet(c, i, !opts.erase()); });
+			const put = p => (p.phs || [p.ph]).forEach(ph => { const i = c.inv ? c.inv.get(ph) : ph; if (i >= 0) wet(c, i, !opts.erase(), !opts.white || opts.white()); });
 			lay.pts.forEach(p => {
 				const [x, y] = sub.at(p), py = strip ? 0 : y - a[1], t = len2 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + py * dy) / len2)) : 0;
 				const d = Math.hypot(x - a[0] - t * dx, py - t * dy);
-				if (d <= reach) { put(p); any = true; } else if (d < best) { best = d; near = p; }
+				if (d <= within) { put(p); any = true; } else if (d < best) { best = d; near = p; }
 			});
 			if (tap && !any && near) put(near);
 			schedule();
 		};
 		const down = e => {
 			if (!opts.when() || !liveOn()) return;
+			if (opts.scroll && !wait) { wait = { id: e.pointerId, at: spot(e), e }; return; }
+			start(e, spot(e));
+		};
+		const start = (e, at) => {
+			wait = null;
 			e.preventDefault();
 			try { cv.setPointerCapture(e.pointerId); } catch (x) {}
-			last[e.pointerId] = spot(e);
+			last[e.pointerId] = at;
 			last[e.pointerId].tap = true;
 			stroke(last[e.pointerId], last[e.pointerId], true);
 			if (!held) held = setInterval(() => Object.values(last).forEach(p => stroke(p, p, p.tap)), HOLD_MS);
 		};
 		const move = e => {
+			if (wait && wait.id === e.pointerId && Math.abs(spot(e)[0] - wait.at[0]) > 6) start(e, wait.at);
 			if (!last[e.pointerId]) return;
 			const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
 			(list.length ? list : [e]).forEach(q => { const p = spot(q); stroke(last[e.pointerId], p); last[e.pointerId] = p; });
 		};
-		const up = e => { if (last[e.pointerId]) { delete last[e.pointerId]; if (!Object.keys(last).length) { clearInterval(held); held = 0; } if (opts.done) opts.done(); } };
+		const up = e => {
+			if (wait && wait.id === e.pointerId) { if (e.type === 'pointerup') start(e, wait.at); else wait = null; }
+			if (last[e.pointerId]) { delete last[e.pointerId]; if (!Object.keys(last).length) { clearInterval(held); held = 0; } schedule(); if (opts.done) opts.done(); }
+		};
 		const all = { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up };
 		Object.keys(all).forEach(k => cv.addEventListener(k, all[k]));
 		const stop = sub.stop;
-		sub.stop = () => { clearInterval(held); Object.keys(all).forEach(k => cv.removeEventListener(k, all[k])); stop(); };
+		sub.stop = () => { clearInterval(held); clearTimeout(shown); Object.keys(all).forEach(k => cv.removeEventListener(k, all[k])); stop(); };
 	}
 	function clearPaint(host) {
 		const c = conns[host];
@@ -371,6 +406,6 @@
 	});
 	window.addEventListener('resize', schedule);
 
-	root.LSLive = { attach, background, paint, clearPaint, painted, setMap, redraw: schedule };
+	root.LSLive = { attach, background, paint, brush, BRUSH, clearPaint, painted, setMap, redraw: schedule };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

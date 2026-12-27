@@ -1373,12 +1373,17 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 				const part = Math.min(1, dt / ptOf().fa), keep = Math.exp(-3 * part), less = part * 3 / (Math.exp(3) - 1);
 				paint.forEach((v, i) => { paint[i] = Math.max(0, v * keep - less); });
 			}
-			leds.forEach((c, i) => { if (paint[i]) leds[i] = c.map(v => v + (255 - v) * paint[i]); });
+			const lut = ptOf().pa >= 0 && lutOf(ptOf().pa), rest = 1 / (Math.exp(3) - 1);
+			leds.forEach((c, i) => {
+				if (!paint[i]) return;
+				const old = Math.max(0, Math.min(1, -Math.log((paint[i] + rest) / (1 + rest)) / 3)), to = lut ? lut[Math.floor((ptOf().rv ? old : 1 - old) * 255)] : [255, 255, 255], a = lut ? 1 - old * old : paint[i];
+				leds[i] = c.map((v, k) => v + (to[k] - v) * a);
+			});
 		}
 		if (!S.on) leds.forEach(c => c.fill(0));
 		return leds;
 	}
-	const ptOf = () => S.pt || { fa: 2, sp: 0.3, lp: 1 }; // how the paint fades
+	const ptOf = () => S.pt || { fa: 2, sp: 0.3, lp: 1, pa: -1, rv: 0 }; // how the paint fades
 	const paint = []; // how white each LED is painted, 0 to 1
 	function frameBytes() {
 		const px = render(), b = new Uint8Array(2 + px.length * 3), k = S.bri / 255;
@@ -1468,7 +1473,8 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 			if (o.ls.pt) {
 				S.pt = Object.assign({}, ptOf());
 				[['fa', 10], ['sp', 1]].forEach(([k, hi]) => { if (isFinite(o.ls.pt[k])) S.pt[k] = Math.max(0, Math.min(hi, +o.ls.pt[k])); });
-				if (o.ls.pt.lp != null) S.pt.lp = o.ls.pt.lp ? 1 : 0;
+				['lp', 'rv'].forEach(k => { if (o.ls.pt[k] != null) S.pt[k] = o.ls.pt[k] ? 1 : 0; });
+				if (o.ls.pt.pa != null) S.pt.pa = Math.max(-1, Math.min(255, o.ls.pt.pa | 0));
 				if (o.ls.pt.clr) paint.length = 0;
 				['off', 'on'].forEach(k => { const r = o.ls.pt[k] || []; for (let j = 0; j + 1 < r.length; j += 2) for (let i = r[j]; i < Math.min(ledCount(), r[j] + r[j + 1]); i++) paint[i] = k === 'on' ? 1 : 0; });
 				for (let i = 0; i < paint.length; i++) paint[i] = paint[i] || 0; // no holes

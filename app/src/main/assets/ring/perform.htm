@@ -1001,7 +1001,7 @@ function paintOn(p, el) {
 	cl.onclick = () => { LSLive.clearPaint(p.host); p.bar(); };
 	bar.appendChild(er); bar.appendChild(cl);
 	el.appendChild(bar);
-	LSLive.paint(p, { when: () => !editing && can(), erase: () => erase, done: p.bar });
+	LSLive.paint(p, { when: () => !editing && can(), erase: () => erase, white: () => !(conns[p.host].state.ls.pt.pa >= 0), done: p.bar });
 	p.bar();
 }
 const accent = () => getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#FFB547';
