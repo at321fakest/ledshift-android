@@ -2506,6 +2506,12 @@ function stepRow(L, list, step, key) {
 		body.appendChild(row);
 	}
 	d.c.forEach(([k, label, lo, hi, , bend = 1]) => {
+		if (k === 'dAmt' && LSStack.uses(step, 'disp')) { // the switch its three sliders follow
+			const sw = el('label', 'line', '<span class="grow">Noise displace</span><span class="sw"><input type="checkbox"><span></span></span>'), box = sw.querySelector('input');
+			box.checked = step.s.disp === 1;
+			box.onchange = () => { step.s.disp = +box.checked; changed(); };
+			body.appendChild(sw);
+		}
 		const bpm = step.t === 'strobe' && k === 'freq' && step.s.bpm, unit = bpm ? 60 : 1; // shown = value * unit
 		if (bpm) { label = 'BPM'; lo = BPM_RANGE[0]; hi = BPM_RANGE[1]; bend = 1; }
 		if ((k === 'amount' && !blends) || !LSStack.uses(step, k)) return;
@@ -2526,7 +2532,7 @@ function stepRow(L, list, step, key) {
 		step.steps.forEach(x => box.appendChild(stepRow(L, step.steps, x, step)));
 		body.appendChild(box);
 	}
-	const sels = Object.keys(d.sel).filter(k => k !== 'from' && LSStack.uses(step, k)).map(k => [k, d.sel[k][0], d.sel[k][1]]);
+	const sels = Object.keys(d.sel).filter(k => k !== 'from' && k !== 'disp' && LSStack.uses(step, k)).map(k => [k, d.sel[k][0], d.sel[k][1]]);
 	if (blends) sels.push(['blend', 'Blend with above', names]);
 	sels.forEach(q => dropdown(...q));
 	if (step.curve) {

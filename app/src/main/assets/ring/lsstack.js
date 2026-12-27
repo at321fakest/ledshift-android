@@ -36,6 +36,8 @@
 	const BANDS = ['Bass', 'Low Mid', 'Mid', 'High Mid', 'High', 'Full'];
 	const JUST_UNDER_ONE = 0.9999; // the gradient wraps at 1: the far end stays its last color
 	const NOISE_SPREAD = 1.6;      // noise sits near the middle: spread it over black to white
+	// Noise displace of a ramp: drifting noise pushes each LED's place on it, by up to Displace of the layer's length
+	const DISPLACE = [['dAmt', 'Displace', 0, 1, 0.15, 2], ['dScale', 'Noise scale', 0.5, 20, 3, 2], ['dSpeed', 'Noise speed', 0, 3, 0.3, 2]], DISP = ['Noise displace', ['Off', 'On']];
 
 	// kind: 'src' makes a value, 'mod' changes it, 'col' colors it, 'fb' is the trail
 	// c: sliders [key, label, min, max, default, bend]; bend > 1 gives low values more of the slider; sel: dropdowns {key: [label, options]}
@@ -43,7 +45,7 @@
 		out: { kind: 'out', label: 'Layer', help: '', c: [['opacity', 'Opacity', 0, 1, 1]], sel: {} }, // st.out: only there when the layer's opacity is driven
 		effect: { kind: 'fx', label: 'Effect', help: 'A WLED effect, to build on', c: [], sel: {} },
 		ramp: { kind: 'src', label: 'Ramp', help: 'Black to white along the LEDs',
-			c: [['repeat', 'Repeat', 1, 16, 1], ['speed', 'Speed', -2, 2, 0]], sel: { wrap: ['Ends', ['Repeat', 'Mirror']] } },
+			c: [['repeat', 'Repeat', 1, 16, 1], ['speed', 'Speed', -2, 2, 0], ...DISPLACE], sel: { wrap: ['Ends', ['Repeat', 'Mirror']], disp: DISP } },
 		noise: { kind: 'src', label: 'Noise', help: 'Drifting soft blobs',
 			c: [['scale', 'Scale', 0.5, 20, 3], ['speed', 'Speed', 0, 3, 0.3]], sel: { rough: ['Detail', ['Smooth', 'Soft', 'Rough', 'Gritty']] } },
 		solid: { kind: 'src', label: 'Solid', help: 'One brightness everywhere', c: [['value', 'Value', 0, 1, 1]], sel: {} },
@@ -55,8 +57,8 @@
 		level: { kind: 'mod', label: 'Level', help: 'Contrast and offset',
 			c: [['contrast', 'Contrast', 0, 6, 1], ['offset', 'Offset', -1, 1, 0]], sel: { invert: ['Invert', ['Off', 'On']] } },
 		colour: { kind: 'col', label: 'Color', help: 'A gradient: a second one mixes with the first',
-			c: [['repeat', 'Repeat', 0.1, 16, 1], ['offset', 'Offset', -1, 1, 0], ['speed', 'Speed', -2, 2, 0], ['scale', 'Scale', 0.5, 20, 3], ['amount', 'Amount', 0, 1, 0.5]],
-			sel: { from: ['Mode', ['Ramp', 'From brightness', 'Noise', 'Solid']], wrap: ['Ends', ['Repeat', 'Mirror']], rough: ['Detail', ['Smooth', 'Soft', 'Rough', 'Gritty']] } },
+			c: [['repeat', 'Repeat', 0.1, 16, 1], ['offset', 'Offset', -1, 1, 0], ['speed', 'Speed', -2, 2, 0], ['scale', 'Scale', 0.5, 20, 3], ...DISPLACE, ['amount', 'Amount', 0, 1, 0.5]],
+			sel: { from: ['Mode', ['Ramp', 'From brightness', 'Noise', 'Solid']], wrap: ['Ends', ['Repeat', 'Mirror']], rough: ['Detail', ['Smooth', 'Soft', 'Rough', 'Gritty']], disp: DISP } },
 		trail: { kind: 'fb', label: 'Trail', help: 'Light lingers and fades',
 			c: [['decay', 'Length', 0, 0.99, 0.8], ['shift', 'Drift', -0.05, 0.05, 0]], sel: { mode: ['Blend', ['Lighten', 'Add', 'Screen', 'Mix', 'Difference', 'Overlay']] } }
 	};
@@ -151,8 +153,10 @@
 	// where a Color step's place on its gradient comes from (s.from)
 	const FROM_BRIGHTNESS = 1, FROM_NOISE = 2, FROM_SOLID = 3;
 	const COLOUR_SEED = 7; // so color noise is not the same pattern as a Noise step's brightness
-	// does the step use control key: a Color step's depend on its mode
+	// does the step use control key: a Color step's depend on its mode, those of Noise displace on its switch
 	function uses(step, key) {
+		if (key === 'disp') return step.t === 'ramp' || (step.t === 'colour' && step.s.from === 0);
+		if (DISPLACE.some(q => q[0] === key)) return uses(step, 'disp') && step.s.disp === 1;
 		if (step.t !== 'colour') return true;
 		if (key === 'scale' || key === 'rough') return step.s.from === FROM_NOISE;
 		return key !== 'repeat' || step.s.from !== FROM_SOLID;
@@ -243,7 +247,7 @@
 		if (step.t === 'group') return step.steps.map(label).join(' · ');
 		const d = TYPES[step.t], r = v => Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 100) / 100;
 		if (step.t === 'strobe') return step.s.bpm ? Math.round(step.p.freq * 60) + ' BPM' : r(step.p.freq) + ' per second';
-		return (step.t === 'colour' && step.s.from ? d.sel.from[1][step.s.from] + ' · ' : '') + d.c.filter(q => q[0] !== 'amount' && uses(step, q[0])).map(([k, label]) => label + ' ' + r(step.p[k])).join(' · ');
+		return (step.t === 'colour' && step.s.from ? d.sel.from[1][step.s.from] + ' · ' : '') + d.c.filter(q => !['amount', 'dScale', 'dSpeed'].includes(q[0]) && uses(step, q[0])).map(([k, label]) => label + ' ' + r(step.p[k])).join(' · ');
 	}
 
 	/*
@@ -331,6 +335,18 @@
 		};
 
 		/*
+			The place of an LED on the ramp of the step being built: X, pushed by noise when Noise displace
+			is on. The noise is read around a circle (wave = 0..1, so its way round is π), which makes both
+			ends of the layer move alike: no seam where a ring closes. Rows of a matrix get noise of their own.
+		*/
+		const place = () => {
+			if (!uses(at, 'dAmt')) return X;
+			const y = node('add', { a: node('wave', { x: node('add', { a: X, b: 0.25 }) }), b: Y });
+			const n = node('noise', { x: node('wave', { x: X }), y, z: clock('dSpeed'), scale: node('mul', { a: ctl('dScale'), b: 1 / Math.PI }) });
+			return node('add', { a: X, b: node('mul', { a: node('sub', { a: n, b: 0.5 }), b: node('mul', { a: ctl('dAmt'), b: 2 * NOISE_SPREAD }) }) });
+		};
+
+		/*
 			One brightness for every LED. Each beat is a flash: attack, hold and decay are shares of
 			the beat, squeezed to fit when they are longer than it. Random gives every flash its own
 			brightness and its own start within the time left over; Noise fades from the flashes to
@@ -371,8 +387,8 @@
 			let i;
 			if (s.from === FROM_SOLID) i = node('add', { a: ctl('offset'), b: clock('speed') });
 			else {
-				const place = s.from === FROM_NOISE ? noise(COLOUR_SEED) : along ? X : val;
-				i = node('add', { a: node('mul', { a: node('mul', { a: place, b: JUST_UNDER_ONE }), b: ctl('repeat') }), b: ctl('offset') });
+				const spot = s.from === FROM_NOISE ? noise(COLOUR_SEED) : !along ? val : s.from === FROM_BRIGHTNESS ? X : place();
+				i = node('add', { a: node('mul', { a: node('mul', { a: spot, b: JUST_UNDER_ONE }), b: ctl('repeat') }), b: ctl('offset') });
 				if (s.from !== FROM_NOISE) i = node('sub', { a: i, b: clock('speed') });
 			}
 			if (s.wrap === 1) i = node('mul', { a: node('tri', { x: node('mul', { a: i, b: 0.5 }) }), b: JUST_UNDER_ONE });
@@ -404,7 +420,7 @@
 			} else if (kind === 'src') {
 				let v;
 				if (step.t === 'ramp') {
-					const a = node('sub', { a: node('mul', { a: X, b: ctl('repeat') }), b: clock('speed') });
+					const a = node('sub', { a: node('mul', { a: place(), b: ctl('repeat') }), b: clock('speed') });
 					v = s.wrap === 1 ? node('tri', { x: node('mul', { a, b: 0.5 }) }) : node('saw', { x: node('mul', { a, b: JUST_UNDER_ONE }) });
 					v = shape(v, step.curve, s.join);
 				} else if (step.t === 'noise') v = noise(0);
