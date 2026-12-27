@@ -321,7 +321,9 @@ button.icon svg { width: 22px; height: 22px; }
 #seqIn { max-width: 560px; margin: 0 auto; padding: 12px 16px 24px; display: flex; flex-direction: column; gap: 12px; }
 #seqIn .top { display: flex; align-items: center; gap: 10px; }
 #seqIn .top > div { flex-grow: 1; min-width: 0; }
-#seqIn canvas.live { width: 100%; background: #07080A; border-radius: 12px; }
+#seqIn canvas.live { width: 100%; background: none; }
+/* the preview stays in sight while the settings under it scroll */
+#seqView { position: sticky; top: 0; z-index: 3; margin: 0 -16px; padding: 4px 16px 8px; background: var(--bg); border-bottom: 1px solid var(--cb); }
 #seqPats { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 16px; }
 #seqPats button { flex: none; min-height: 40px; border-radius: 20px; padding: 0 14px; font-size: 13px; }
 #seqGrid { display: grid; gap: 6px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
@@ -3374,7 +3376,7 @@ function drawSeq() {
 	box.innerHTML = `<div class="top"><button class="icon" data-a="back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg></button>
 		<div><h1>Sequence</h1><div class="mut" id="seqHint"></div></div><button data-a="play"></button></div>
 		<div id="seqSaved"></div>
-		<canvas class="live"></canvas>
+		<div id="seqView"><canvas class="live"></canvas></div>
 		<div id="seqTempo"><button data-a="slow" aria-label="1 BPM slower">−</button><button id="seqTap" aria-label="Tap tempo"><b></b><span>Tap to the beat</span></button><button data-a="fast" aria-label="1 BPM faster">+</button></div>
 		<div class="chips" id="seqPats"></div>
 		<div class="line"><span class="mut" style="width:34px">Grid</span><div id="seqUnits"></div></div><div id="seqGrid"></div>
@@ -3382,9 +3384,9 @@ function drawSeq() {
 		<label class="line"><span class="grow">Random layer<span class="mut" style="display:block">A new layer for every step, each time around</span></span><span class="sw"><input type="checkbox" id="seqRn"><span></span></span></label>
 		<label class="line" id="seqNrRow"><span class="grow">No repeats<span class="mut" style="display:block">Every layer plays once before one comes again</span></span><span class="sw"><input type="checkbox" id="seqNr"><span></span></span></label>
 		<div class="line"><span class="mut grow">Beats in the loop</span><button data-a="less" aria-label="One beat less" style="width:48px;padding:0;font-size:20px">−</button><b id="seqN" style="min-width:22px;text-align:center"></b><button data-a="more" aria-label="One beat more" style="width:48px;padding:0;font-size:20px">+</button></div>
-		<div class="sqkinds"></div><div class="sqways"></div><div class="sqcols"></div><div id="seqVals" style="display:grid;gap:4px"></div>
+		<div class="sqkinds"></div><label class="line" id="seqFireRow"><span class="grow">Fire<span class="mut" style="display:block">White-hot head, flickering tail, sparks left behind</span></span><span class="sw"><input type="checkbox" id="seqFire"><span></span></span></label><div class="sqways"></div><div class="sqcols"></div><div id="seqVals" style="display:grid;gap:4px"></div>
 		<div class="pairbtns"><button data-a="clear">Clear</button></div>`;
-	seqLive = LSLive.attach(box.querySelector('canvas'), cur, { len: ledCount(c), maxH: 210, stripH: 34, rings: rings, view: LSUI.get().bgView });
+	seqLive = LSLive.attach(box.querySelector('canvas'), cur, { len: ledCount(c), maxH: Math.max(120, Math.min(210, innerHeight * 0.24)), stripH: 34, rings: rings, view: LSUI.get().bgView });
 	const act = (a, fn) => { box.querySelector(`[data-a=${a}]`).onclick = fn; };
 	act('back', () => { if (history.state && history.state.fx) history.back(); else closeSeq(); });
 	act('play', () => { seq.on = !seq.on; seqSend(['on']); drawSeqTop(); });
@@ -3510,11 +3512,20 @@ function bindSeqGrid() {
 function drawSeqBrush() {
 	const kinds = gId('seqIn').querySelector('.sqkinds'), cols = gId('seqIn').querySelector('.sqcols');
 	kinds.innerHTML = cols.innerHTML = '';
+	const flies = seqBrush.k === LSSeq.COMET || seqBrush.k === LSSeq.FIRE;
+	gId('seqFireRow').style.display = flies ? '' : 'none';
+	gId('seqFire').checked = seqBrush.k === LSSeq.FIRE;
+	gId('seqFire').onchange = e => { // a comet that burns is a kind of its own underneath; white would hide its hot head
+		const on = e.target.checked, c = on && (seqBrush.c === 0xFFFFFF || seqBrush.c === LSSeq.LAYER) ? SEQ_FIRE : seqBrush.c;
+		seqBrush = { k: on ? LSSeq.FIRE : LSSeq.COMET, d: seqBrush.d, c };
+		drawSeqBrush(); drawSeqVals();
+	};
 	LSSeq.KINDS.forEach((n, k) => {
-		const b = el('button', k === seqBrush.k ? 'on' : '', n);
+		if (k === LSSeq.FIRE) return;
+		const b = el('button', k === seqBrush.k || (k === LSSeq.COMET && flies) ? 'on' : '', n);
 		b.onclick = () => {
+			if (k === LSSeq.COMET && flies) return;
 			let col = seqBrush.c;
-			if (k === LSSeq.FIRE && (col === 0xFFFFFF || col === LSSeq.LAYER)) col = SEQ_FIRE;
 			if (col === LSSeq.LAYER && k < LSSeq.WIPE) col = 0xFFFFFF;
 			seqBrush = { k, d: seqBrush.d, c: col };
 			if (k === LSSeq.OWN && seq.am > 0.9) { seq.am = SEQ_DIM; seqSend(['am']); drawSeqVals(); toast('The layers are dimmed between beats, so their own effect stands out'); }
