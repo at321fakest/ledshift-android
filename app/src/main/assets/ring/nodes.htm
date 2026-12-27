@@ -106,6 +106,14 @@ main { flex-grow: 1; display: flex; min-height: 0; }
 .pallist button.on { border-color: var(--acc); }
 .pallist small { color: var(--mut); font-size: 10px; }
 #addBtn, #sideBar { display: none; }
+/* the pages, as in Layers; not while a layer waits for the node being made */
+body { --nav: calc(57px + env(safe-area-inset-bottom)); }
+body.lent { --nav: 0px; }
+body.lent #tabs { display: none; }
+#tabs { position: relative; z-index: 16; flex-shrink: 0; display: flex; height: var(--nav); border-top: 1px solid var(--cb); background: var(--bg); padding-bottom: env(safe-area-inset-bottom); }
+#tabs button { flex: 1; border: 0; border-radius: 0; color: var(--mut); font-size: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+#tabs button svg { width: 22px; height: 22px; }
+#tabs button.on { color: var(--acc); }
 #side { width: 300px; flex-shrink: 0; border-left: 1px solid var(--cb); background: var(--bg); padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
 #prev { width: 100%; aspect-ratio: 4 / 3; background: #000; border: 1px solid var(--line); display: block; }
 .card { padding: 12px; border-radius: 16px; background: none; border: 1px solid var(--cb); display: flex; flex-direction: column; gap: 8px; }
@@ -125,14 +133,14 @@ main { flex-grow: 1; display: flex; min-height: 0; }
 	#lib { display: none; }
 	#menu { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; max-height: 60vh; border-width: 1px 0 0; border-radius: 16px 16px 0 0; }
 	#menuShade { background: rgba(0,0,0,.35); }
-	#side { position: fixed; left: 0; right: 0; width: auto; height: 55vh; bottom: calc(46px - 55vh); z-index: 15; border-left: 0; border-top: 1px solid var(--cb); padding-top: 0; transition: bottom .2s; }
-	#side.open { bottom: 0; }
+	#side { position: fixed; left: 0; right: 0; width: auto; height: 55vh; bottom: calc(46px - 55vh + var(--nav)); z-index: 15; border-left: 0; border-top: 1px solid var(--cb); padding-top: 0; transition: bottom .2s; }
+	#side.open { bottom: var(--nav); }
 	#sideBar { order: -2; }
 	#props { order: -1; } /* the chosen node first, then the preview sliders */
 	#sideBar { display: flex; position: sticky; top: 0; z-index: 1; min-height: 46px; margin: 0 -12px; padding: 0 16px; border: 0; border-radius: 0; background: var(--bg); align-items: center; justify-content: space-between; font-weight: 600; }
 	#side .pvbox { position: fixed; top: 56px; right: 8px; width: 150px; z-index: 12; padding: 6px; border-radius: 14px; background: var(--bg); border: 1px solid var(--cb); }
 	#side .pvbox h2, #prevNote { display: none; }
-	#addBtn { display: block; position: fixed; left: 12px; bottom: 58px; z-index: 14; min-height: 40px; }
+	#addBtn { display: block; position: fixed; left: 12px; bottom: calc(58px + var(--nav)); z-index: 14; min-height: 40px; }
 }
 </style>
 </head>
@@ -180,6 +188,12 @@ main { flex-grow: 1; display: flex; min-height: 0; }
 		</div>
 	</aside>
 </main>
+<nav id="tabs">
+	<button data-go="/ls"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5"/></svg>Layers</button>
+	<button class="on" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="7" height="6" rx="2"/><rect x="14" y="14" width="7" height="6" rx="2"/><path d="M10 7h3a3 3 0 0 1 3 3v4"/></svg>Nodes</button>
+	<button data-go="/ls#schedule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Schedule</button>
+	<button data-go="/perform"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="14" cy="10" r="2.5"/><path d="M14 3v18M3 10h18" opacity=".4"/></svg>Play</button>
+</nav>
 <button id="addBtn" class="pri">+ Node</button>
 <div id="menuShade" hidden></div>
 <div id="menu" role="dialog" aria-label="Add a node" hidden></div>
@@ -335,6 +349,7 @@ async function init() {
 	bindUi();
 	loadPals();
 	if (handoff || stepWork) {
+		document.body.classList.add('lent');
 		gId('btnUse').hidden = gId('btnCancel').hidden = false;
 		gId('btnSave').hidden = gId('btnRun').hidden = gId('btnNew').hidden = gId('btnFile').hidden = true;
 		gId('slot').parentElement.hidden = true; // the gallery chose a free slot
@@ -995,6 +1010,7 @@ function bindUi() {
 		addNode(b.dataset.add, m.at, m.wire);
 	};
 	gId('menuShade').onclick = () => { if (!calm()) closeMenu(); };
+	gId('tabs').onclick = e => { const b = e.target.closest('[data-go]'); if (b) location.href = b.dataset.go; };
 	gId('sideBar').onclick = () => gId('side').classList.toggle('open');
 	gId('btnFlow').onclick = () => {
 		vert = !vert;

@@ -36,7 +36,6 @@ class MainActivity : Activity() {
 	@Volatile private var onLauncher = true
 	private var clearHistoryOnLoad = false
 	private var fileCallback: ValueCallback<Array<Uri>>? = null
-	private val ringFile by lazy { java.io.File(filesDir, "testring.json") }
 	private val mic = MicStreamer()
 	private val prefs by lazy { getSharedPreferences("ledshift", MODE_PRIVATE) }
 
@@ -187,12 +186,20 @@ class MainActivity : Activity() {
 			runOnUiThread { web.loadUrl("http://$host$path") }
 		}
 
-		/** What the Test Ring remembers (its state and files), as one text; empty = start over. */
-		@JavascriptInterface fun ringLoad(): String = synchronized(ringFile) { try { ringFile.readText() } catch (_: java.io.IOException) { "" } }
-		@JavascriptInterface fun ringSave(text: String) {
-			if (text.length > RING_MAX) return
-			synchronized(ringFile) { try { if (text.isEmpty()) ringFile.delete() else ringFile.writeText(text) } catch (_: java.io.IOException) {} }
+		/** What a test controller ([name]: one of TEST_HOSTS) remembers (its state and files), as one text; empty = start over. */
+		@JavascriptInterface fun testLoad(name: String): String {
+			if (name !in TEST_HOSTS) return ""
+			return synchronized(TEST_HOSTS) { try { java.io.File(filesDir, "$name.json").readText() } catch (_: java.io.IOException) { "" } }
 		}
+		@JavascriptInterface fun testSave(name: String, text: String) {
+			if (name !in TEST_HOSTS || text.length > TEST_MAX) return
+			val f = java.io.File(filesDir, "$name.json")
+			synchronized(TEST_HOSTS) { try { if (text.isEmpty()) f.delete() else f.writeText(text) } catch (_: java.io.IOException) {} }
+		}
+
+		/** The controllers the launcher knows, [{host, name}], for the pages to offer when linking. */
+		@JavascriptInterface fun setKnown(json: String) { if (onLauncher && json.length < 20_000) prefs.edit().putString("known", json).apply() }
+		@JavascriptInterface fun known(): String = prefs.getString("known", null) ?: "[]"
 
 		@JavascriptInterface fun version(): String = versionName()
 
@@ -232,12 +239,12 @@ class MainActivity : Activity() {
 		}
 
 		/**
-		 * The Test Ring: LEDshift pages from the app's own files (assets/ring, built by
-		 * tools/testring in the firmware repo) under an address that does not exist. A script in
+		 * The test controllers: LEDshift pages from the app's own files (assets/ring, built by
+		 * tools/testring in the firmware repo) under addresses that do not exist. A script in
 		 * them plays the controller, so only the files themselves are asked for here.
 		 */
 		override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
-			if (req.url.host != TEST_RING) return null
+			if (req.url.host !in TEST_HOSTS) return null
 			val path = (req.url.path ?: "/").trim('/')
 			val name = when {
 				path.isEmpty() || !RING_FILE.matches(path) -> "index.htm" // the classic WLED pages are not in it
@@ -288,14 +295,14 @@ class MainActivity : Activity() {
 	}
 
 	companion object {
-		const val TEST_RING = "testring"
+		val TEST_HOSTS = setOf("testring", "testwall")
 		private const val ASSET_ROOT = "file:///android_asset/"
 		private const val LAUNCHER = ASSET_ROOT + "launcher.html"
 		private const val PICK_FILE = 7
 		private const val MIC_PERMISSION = 8
 		private const val BG = 0xFF0C0C0C.toInt()
 		private val HOST_RE = Regex("^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$")
-		private const val RING_MAX = 4_000_000
+		private const val TEST_MAX = 4_000_000
 		private val RING_FILE = Regex("^[a-z]+(\\.[a-z]+)?$")
 		private val PATHS = setOf("/", "/ls", "/ls#settings", "/perform", "/nodes", "/map")
 

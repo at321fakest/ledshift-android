@@ -36,6 +36,12 @@ nav button svg { width: 22px; height: 22px; }
 nav button.on { color: var(--acc); }
 .tab { display: none; flex-direction: column; gap: 12px; }
 .tab.on { display: flex; }
+.hosthd { display: flex; align-items: center; gap: 8px; margin: 6px 2px -4px; font-weight: 600; }
+.hosthd .mut { font-weight: 400; }
+.other { cursor: pointer; }
+.other.busy { opacity: .5; }
+.linkrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.linkrow button { min-height: 32px; padding: 0; }
 .card { background: var(--s1); border: 1px solid var(--s2); border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
 .card.sel { border-color: var(--acc); }
 .line { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -616,7 +622,8 @@ function updLights() {
 			card.innerHTML = `<div class="line"><div class="dot"></div><div class="grow"><div class="name"></div><div class="mut"></div></div>
 				<label class="sw"><input type="checkbox"><span></span></label></div>
 				<canvas class="live"></canvas>
-				<input type="range" min="1" max="255">`;
+				<input type="range" min="1" max="255">` + (h === homeHost ? '' : `<div class="linkrow mut"><span>${esc(h)}</span><button class="ghost">Unlink</button></div>`);
+			if (h !== homeHost) card.querySelector('.linkrow button').onclick = () => unlinkHost(h);
 			card.querySelector('input[type=checkbox]').onchange = e => { send(h, { on: e.target.checked }); };
 			card.querySelector('input[type=range]').oninput = e => { send(h, { on: true, bri: +e.target.value }); };
 			card.querySelector('.grow').onclick = () => { selectHost(h); showTab('tLayers'); };
@@ -635,6 +642,54 @@ function updLights() {
 		if (document.activeElement !== rg && s.bri != null) rg.value = s.bri;
 	});
 	gId('allOn').checked = hosts.some(h => ctl[h].state && ctl[h].state.on);
+	if (!gId('linkCard')) box.appendChild(linkCard());
+}
+const nameOf = h => (ctl[h] && ctl[h].info && ctl[h].info.name) || h;
+/*
+	Linking: other controllers to play together with this one (LSUI.loadHosts). The app hands over the
+	ones it found on the network (LSApp.known), a test controller knows the other test one (LSSim).
+*/
+function linkCard() {
+	const card = el('div', 'card', '<h2>Link another controller</h2><div class="mut">Linked controllers share one Layers list and one Play page.</div><div class="hlist"></div><form class="line"><input class="grow" placeholder="Address, like 192.168.1.50" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" aria-label="Address"><button>Link</button></form>');
+	card.id = 'linkCard';
+	let near = [];
+	try { near = JSON.parse(window.LSApp && LSApp.known ? LSApp.known() : '[]') || []; } catch (e) {}
+	near = (window.LSSim ? LSSim.hosts.map(h => ({ host: h, name: LSSim.all[h].info().name })) : []).concat(near).filter(d => d && LSUI.isHost(d.host) && !hosts.includes(d.host));
+	near.forEach(d => {
+		const r = el('div', 'line hrow', `<div class="grow"><div class="name">${esc(d.name || 'WLED')}</div><div class="mut">${esc(d.host)}</div></div><button>Link</button>`), b = r.querySelector('button');
+		b.onclick = () => linkHost(d.host, b);
+		card.querySelector('.hlist').appendChild(r);
+	});
+	card.querySelector('form').onsubmit = e => {
+		e.preventDefault();
+		const h = card.querySelector('input').value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+		if (!LSUI.isHost(h)) { toast('Type an address like 192.168.1.50', true); return; }
+		linkHost(h, card.querySelector('form button'));
+	};
+	return card;
+}
+async function linkHost(h, btn) {
+	if (hosts.includes(h)) { toast('It is linked already'); return; }
+	btn.disabled = true; btn.textContent = 'Linking…';
+	ctl[h] = { host: h };
+	await refresh(h);
+	if (!ctl[h].ok) { delete ctl[h]; btn.disabled = false; btn.textContent = 'Link'; toast('No controller answered at ' + h, true); return; }
+	hosts = hosts.concat(h);
+	await hostsChanged([], nameOf(h) + ' is linked: its layers are under Layers');
+}
+async function unlinkHost(h) {
+	if (!confirm(`Unlink ${nameOf(h)}? It keeps playing. Controls on Play that move it stay, but do nothing until it is linked again.`)) return;
+	if (cur === h) await selectHost(homeHost || hosts.find(x => x !== h));
+	hosts = hosts.filter(x => x !== h);
+	await hostsChanged([h], 'Unlinked');
+	delete ctl[h];
+}
+async function hostsChanged(gone, say) {
+	const failed = await LSUI.saveHosts(hosts, gone), box = gId('tLights');
+	box.querySelectorAll('.card').forEach(c => { if (c._live) c._live.stop(); });
+	box.innerHTML = '';
+	showTab(tab);
+	toast(failed.length ? 'Not saved on ' + failed.map(nameOf).join(', ') : say, failed.length > 0);
 }
 
 function ledCount(c) { return c.info && c.info.leds ? c.info.leds.count : 0; }
@@ -1223,13 +1278,56 @@ function updLayers() {
 	if (!c || !c.state) { box.innerHTML = '<div class="empty">Controller offline.</div>'; return; }
 	const grp = curGroup();
 	const list = looks(c, grp), open = openLayerId(list);
+	const at = hosts.indexOf(cur), many = hosts.length > 1;
+	hosts.slice(0, at).forEach(h => otherHost(box, h));
+	if (many) box.appendChild(hostHead(cur));
 	if (hasSeq(c)) box.appendChild(seqCard(c));
 	list.forEach(g => {
 		const L = layerOf(g);
 		box.appendChild(L.old ? pairCard(g, L.m) : layerCard(L, g.id === open));
 	});
+	hosts.slice(at + 1).forEach(h => otherHost(box, h));
 	updRows();
 }
+// AI: below section was generated by an AI
+/*
+	With several controllers linked, Layers lists the layers of all of them. Everything on the page
+	(looks, sequence, lists of effects and gradients) is the current controller's; the layers of the
+	others are folded cards, and a tap on one makes its controller the current one and unfolds it.
+*/
+function hostHead(h) { const c = ctl[h], d = el('div', 'hosthd', `<div class="dot${c.ok ? ' ok' : ''}"></div><span class="name">${esc(nameOf(h))}</span><span class="mut">${c.ok ? ledCount(c) + ' LEDs' : 'offline'}</span>`); d.dataset.h = h; return d; }
+const otherSig = h => { const c = ctl[h]; return !c.ok || !c.state ? '' : JSON.stringify(looks(c, '').map(g => [g.id, segName(g), g.on, g.start, g.stop])); };
+function otherHost(box, h) {
+	const c = ctl[h];
+	box.appendChild(hostHead(h));
+	c.shown = otherSig(h);
+	if (!c.ok || !c.state) return;
+	looks(c, '').forEach(g => {
+		const card = el('div', 'card layer other', `<div class="line"><button class="lhead"><span class="name">${esc(segName(g))}</span><span class="mut">LEDs ${g.start}–${g.stop - 1}</span></button>
+			<label class="sw" title="On or off"><input type="checkbox"${g.on ? ' checked' : ''}><span></span></label><button class="lchev" aria-label="Unfold">▾</button></div><canvas class="live"></canvas>`);
+		card.querySelector('.sw input').onchange = e => { const on = e.target.checked, m = LSUI.maskOf(g, c.state.seg); g.on = on; if (m) m.on = on; send(h, { seg: LSUI.spread([{ id: g.id, on }], c.state.seg) }); c.shown = otherSig(h); };
+		card.onclick = e => { if (!e.target.closest('.sw')) openOther(h, g.id, card); };
+		box.appendChild(card);
+		if (!(g.stopY > 1)) layerLive.push(LSLive.attach(card.querySelector('canvas'), h, { mode: 'strip', len: ledCount(c), from: g.start, to: g.stop, stripH: 18 }));
+		else card.querySelector('canvas').remove();
+	});
+}
+let opening = false;
+async function openOther(h, id, card) {
+	if (opening) return;
+	opening = true;
+	card.classList.add('busy');
+	try {
+		await stepsQueue;
+		openLayers[h] = id;
+		await selectHost(h);
+		curSeg = id;
+		showTab('tLayers');
+		const to = gId('tLayers').querySelector('.card.layer.sel');
+		if (to) to.scrollIntoView({ block: 'start' });
+	} finally { opening = false; }
+}
+// AI: end
 
 // AI: below section was generated by an AI
 // ---------- mask + color ----------
@@ -1815,6 +1913,15 @@ function stackRec(slot) {
 		});
 	}
 	return stacks[key];
+}
+// waits until the steps of layer id of the current controller are read; false when they cannot be, or it is gone
+async function stepsRead(id) {
+	for (let i = 0; i < 40; i++) {
+		const g = ctl[cur].state && ctl[cur].state.seg.find(x => x.id === id);
+		if (!g || !layerOf(g).wait) return !!g;
+		await new Promise(r => setTimeout(r, 250));
+	}
+	return false;
 }
 // what layer g is made of: {g, m, slot, rec, steps}; m = its steps segment (or old mask: old), wait = steps still loading
 function layerOf(g) {
@@ -2432,7 +2539,8 @@ function addDriver(body, L, step, key, q) {
 	the button of a Trigger, else its Rate, else its To.
 */
 async function toPlay(L, step, key, kind, btn) {
-	const l = segName(L.g), button = kind === 'toggle' || kind === 'key', home = homeHost || cur;
+	const l = segName(L.g), button = kind === 'toggle' || kind === 'key';
+	let home = hosts[0]; // the first of the linked ones keeps the Play page (perform.htm, readBoard)
 	btn.disabled = true;
 	try {
 		await stepsQueue;
@@ -2444,7 +2552,8 @@ async function toPlay(L, step, key, kind, btn) {
 			m = LSPlay.mapStep(cur, l, p, button);
 		}
 		let b = null;
-		try { b = LSPlay.upgrade(await fetchJson(home, '/lsboard.json', { cache: 'no-store' })); } catch (e) { if (!/^HTTP 4/.test(e.message)) throw e; } // never replace a board that could not be read
+		if (ctl[home] && !ctl[home].ok) home = homeHost || cur;
+		for (const h of [...new Set([home, homeHost || cur])]) if (!b) try { b = LSPlay.upgrade(await fetchJson(h, '/lsboard.json', { cache: 'no-store' })); } catch (e) { if (!/^HTTP 4/.test(e.message)) throw e; } // never replace a board that could not be read
 		if (!b) {
 			const looksNow = lookIds().map(i => [i, presets[i].n || 'Preset ' + i]);
 			b = LSPlay.first(looks(ctl[cur], '').map(g => { const q = layerOf(g); return { h: cur, l: segName(g), params: q.rec ? LSPlay.params(q.rec) : [] }; }), looksNow, cur);
@@ -2606,28 +2715,55 @@ function openStepPal(L, step) {
 		stepsQueue.then(() => { const g = ctl[cur].state.seg.find(x => x.id === L.g.id); if (g) setSteps(g.id, layerOf(g).steps); });
 	} });
 }
-// copies a layer's steps, effect, gradient and opacity to other layers of the controller
+// copies a layer's steps, effect, gradient and opacity to other layers, on any linked controller
 function openCopy(L) {
-	const sh = gId('saveSheet'), card = sh.querySelector('.card'), others = looks(ctl[cur], '').filter(x => x.id !== L.g.id);
-	card.innerHTML = `<h2>Copy ${esc(segName(L.g))} to</h2>` + others.map(x => `<label class="line"><span class="grow">${esc(segName(x))}</span><span class="sw"><input type="checkbox" data-id="${x.id}"${others.length === 1 ? ' checked' : ''}><span></span></span></label>`).join('')
+	const sh = gId('saveSheet'), card = sh.querySelector('.card'), others = copyTargets(L);
+	card.innerHTML = `<h2>Copy ${esc(segName(L.g))} to</h2>` + others.map(([h, x], i) => (hosts.length > 1 && (!i || others[i - 1][0] !== h) ? `<div class="mut">${esc(nameOf(h))}</div>` : '') + `<label class="line"><span class="grow">${esc(segName(x))}</span><span class="sw"><input type="checkbox" data-h="${esc(h)}" data-id="${x.id}"${others.length === 1 ? ' checked' : ''}><span></span></span></label>`).join('')
 		+ '<div class="mut">Replaces what they play. Their names and LEDs stay.</div><div class="line"><button data-a="cancel" style="flex:1">Cancel</button><button class="pri" data-a="ok" style="flex:1">Copy</button></div>';
 	card.querySelector('[data-a=cancel]').onclick = () => sh.hidden = true;
 	card.querySelector('[data-a=ok]').onclick = async e => {
-		const ids = [...card.querySelectorAll('[data-id]')].filter(x => x.checked).map(x => +x.dataset.id);
-		if (!ids.length) { toast('Pick a layer', true); return; }
+		const to = [...card.querySelectorAll('[data-id]')].filter(x => x.checked).map(x => [x.dataset.h, +x.dataset.id]);
+		if (!to.length) { toast('Pick a layer', true); return; }
 		e.target.disabled = true;
 		const src = ctl[cur].state.seg.find(x => x.id === L.g.id), top = L.m || src, bri = top.bri, fx = L.steps.some(x => x.t === 'effect'), look = {};
 		['fx', 'sx', 'ix', 'c1', 'c2', 'c3', 'o1', 'o2', 'o3', 'tm'].forEach(k => { if (src[k] !== undefined) look[k] = src[k]; });
-		for (const id of ids) {
-			const was = LSStack.clean({ steps: L.steps, out: L.rec && L.rec.st.out });
-			await setSteps(id, was.steps, was.out || null);
-			const g = ctl[cur].state.seg.find(x => x.id === id), m = g && LSUI.maskOf(g, ctl[cur].state.seg);
-			if (g) await segChange([Object.assign({ id, pal: src.pal, col: src.col }, fx ? look : {}, m ? {} : { bri })].concat(m ? { id: m.id, pal: top.pal, bri } : []));
-		}
+		// what is numbered differently on another controller goes there by name
+		const home = cur, fxWas = fxNames[src.fx], palWas = palNames.slice(), stops = Object.assign({}, palPrev), missed = [];
+		const used = new Set([src.pal, top.pal]);
+		eachPal(L.steps, i => (used.add(i), i));
+		try {
+			for (const h of [...new Set(to.map(q => q[0]))]) {
+				let pal = i => i;
+				if (h !== home) {
+					try {
+						const has = await fetchJson(h, '/lspalnames.json', { cache: 'no-store' }).catch(e => { if (/^HTTP 4/.test(e.message)) return {}; throw e; });
+						for (const i of used) if (i > 100 && palWas[i] && Array.isArray(stops[i]) && Array.isArray(stops[i][0]) && !(has.names || []).includes(palWas[i])) await saveGrad(h, palWas[i], stops[i]);
+						await selectHost(h);
+						if (!ctl[h].ok || (L.rec && graphFx() < 0)) throw 0;
+					} catch (e2) { missed.push(nameOf(h)); continue; }
+					pal = i => { const j = i < 0 || !palWas[i] ? -1 : palNames.indexOf(palWas[i]); return j >= 0 ? j : i > 100 ? -1 : i; };
+					look.fx = Math.max(0, fxIndex(fxWas));
+				} else { await selectHost(home); look.fx = src.fx; }
+				for (const id of to.filter(q => q[0] === h).map(q => q[1])) {
+					const was = LSStack.clean({ steps: L.steps, out: L.rec && L.rec.st.out });
+					if (h !== home) eachPal(was.steps, pal);
+					if (!(await stepsRead(id))) { missed.push(nameOf(h)); continue; }
+					await setSteps(id, was.steps, was.out || null);
+					const g = ctl[cur].state.seg.find(x => x.id === id), m = g && LSUI.maskOf(g, ctl[cur].state.seg), p = i => { const j = pal(i); return j >= 0 ? { pal: j } : {}; };
+					if (g) await segChange([Object.assign({ id, col: src.col }, p(src.pal), fx ? look : {}, m ? {} : { bri })].concat(m ? Object.assign({ id: m.id, bri }, p(top.pal)) : []));
+				}
+			}
+		} finally { if (cur !== home) { await selectHost(home); showTab('tLayers'); } }
 		sh.hidden = true;
-		toast('Copied');
+		toast(missed.length ? 'Could not copy to ' + [...new Set(missed)].join(', ') : 'Copied', missed.length > 0);
 	};
 	sh.hidden = false;
+}
+const copyTargets = L => [].concat(...[cur].concat(hosts.filter(h => h !== cur && ctl[h].ok && ctl[h].state)).map(h => looks(ctl[h], '').filter(x => h !== cur || x.id !== L.g.id).map(x => [h, x])));
+// replaces every gradient of its own (a palette id) in steps, groups and node graphs by fn(id)
+function eachPal(steps, fn) {
+	eachColour(steps, x => { if (x.pal >= 0) x.pal = fn(x.pal); });
+	eachNode(steps, x => x.graph.nodes.forEach(n => { if (n.params.pal >= 0) n.params.pal = fn(n.params.pal); }));
 }
 // a layer: folded it is its name, steps and live LEDs; unfolded its steps and what goes for all of them
 function layerCard(L, open) {
@@ -2677,7 +2813,7 @@ function layerCard(L, open) {
 	}
 	foot.querySelector('[data-a=fxs]').onclick = () => openLayerFx(L);
 	const cp = foot.querySelector('[data-a=copy]');
-	cp.disabled = looks(ctl[cur], '').length < 2;
+	cp.disabled = !copyTargets(L).length;
 	cp.onclick = () => openCopy(L);
 	foot.querySelector('[data-a=ren]').onclick = () => openRename(g, L.m);
 	foot.querySelector('[data-a=split]').onclick = () => openSplit(g, L.m);
@@ -3882,7 +4018,7 @@ async function useNodeStep() {
 	if (p.host !== cur) await selectHost(p.host);
 	const seg = () => { const c = ctl[cur]; return c && c.state && c.state.seg.find(x => x.id === p.seg && segName(x) === p.name); };
 	showTab('tLayers');
-	for (let i = 0; i < 40 && seg() && layerOf(seg()).wait; i++) await new Promise(r => setTimeout(r, 250)); // its steps are being read
+	await stepsRead(p.seg);
 	const g = seg(), L = g && layerOf(g);
 	if (!g || L.wait || graphFx() < 0) {
 		await saveBlocks((await loadBlocks()).filter(x => x.n !== fresh.n).concat(fresh)).catch(() => {});
@@ -4177,7 +4313,7 @@ function recordFx(card) {
 
 // ---------- navigation ----------
 async function selectHost(h) {
-	if (h === cur) return;
+	if (h === cur || !ctl[h]) return;
 	await flushStacks(cur);
 	cur = h; curSeg = 0;
 	await refresh(h);
@@ -4203,22 +4339,26 @@ function showTab(id) {
 async function init() {
 	let map = null;
 	if (homeHost) { try { map = await fetchJson(homeHost, '/lsmap.json'); } catch (e) {} }
-	let list = map && map.controllers ? map.controllers.map(c => c.host).filter(Boolean) : [];
-	try { const saved = JSON.parse(localStorage.getItem('lsperform-hosts')); if (Array.isArray(saved) && saved.length) list = saved; } catch (e) {}
-	if (homeHost && !list.includes(homeHost)) list.unshift(homeHost);
+	const list = await LSUI.loadHosts(homeHost, map && map.controllers ? map.controllers.map(c => c.host) : []);
 	lsMap = map;
 	LSLive.setMap(map);
 	if (homeHost) LSUI.load('').then(changed => { if (changed && tab === 'tSet') updSettings(); });
 	hosts = list;
 	hosts.forEach(h => ctl[h] = { host: h });
 	await Promise.all(hosts.map(refresh));
-	if (hosts.length) { cur = hosts[0]; await loadLists(cur); }
+	if (hosts.length) { cur = homeHost || hosts[0]; await loadLists(cur); }
 	bindUi();
-	showTab(location.hash === '#settings' ? 'tSet' : 'tLayers');
+	showTab({ '#settings': 'tSet', '#schedule': 'tSched', '#controllers': 'tLights' }[location.hash] || 'tLayers');
 	useNewGraph();
 	useNodeStep();
 	setInterval(async () => {
-		if (document.hidden || tab !== 'tLights') return;
+		if (document.hidden) return;
+		if (tab === 'tLayers' && hosts.length > 1 && !opening) { // what the others play now
+			const rest = hosts.filter(h => h !== cur && !ctl[h].busy);
+			await Promise.all(rest.map(refresh));
+			if (tab === 'tLayers' && !opening && rest.some(h => h !== cur && ctl[h] && ctl[h].shown !== otherSig(h))) updLayers();
+		}
+		if (tab !== 'tLights') return;
 		await Promise.all(hosts.map(h => ctl[h].busy ? null : refresh(h)));
 		updLights();
 	}, 5000);

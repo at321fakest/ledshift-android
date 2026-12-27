@@ -527,7 +527,42 @@ ${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; p
 		return ids.slice().sort((a, b) => r[a] - r[b] || a - b);
 	}
 
+	// ---------- linked controllers ----------
+	/*
+		The controllers played together, first the one that keeps the Play page. Every one of them holds
+		the same list as /lshosts.json {at, hosts}, and so does the browser; the newest wins, so it does
+		not matter which of them the pages are opened from.
+	*/
+	const HOSTS_KEY = 'lsperform-hosts', HOSTS_FILE = 'lshosts.json', HOSTS_MAX = 16;
+	const isHost = h => typeof h === 'string' && /^[\w.-]+(:\d{1,5})?$/.test(h);
+	const cleanHosts = a => [...new Set((Array.isArray(a) ? a : []).filter(isHost))].slice(0, HOSTS_MAX);
+	function keepHosts(at, hosts) { try { localStorage.setItem(HOSTS_KEY, JSON.stringify(hosts)); localStorage.setItem(HOSTS_KEY + '-at', at); } catch (e) {} }
+	// home: the controller the page came from ('' = none), always in the list; others: used when nothing was linked yet
+	async function loadHosts(home, others) {
+		let at = 0, list = [];
+		try { list = cleanHosts(JSON.parse(localStorage.getItem(HOSTS_KEY))); at = +localStorage.getItem(HOSTS_KEY + '-at') || 0; } catch (e) {}
+		if (home) try {
+			const r = await fetch('/' + HOSTS_FILE, { cache: 'no-store' }), d = r.ok ? await r.json() : null, theirs = d ? cleanHosts(d.hosts) : [];
+			if (theirs.length && (+d.at || 0) >= at) { list = theirs; keepHosts(+d.at || 0, list); }
+		} catch (e) {}
+		if (!list.length) list = cleanHosts(others);
+		if (home && !list.includes(home)) list.unshift(home);
+		return list;
+	}
+	// keeps a new list on all of them; gone: controllers that left it. Returns those that could not be reached
+	async function saveHosts(list, gone) {
+		const at = Date.now(), failed = [];
+		keepHosts(at, list);
+		await Promise.all(list.map(h => [h, list]).concat((gone || []).map(h => [h, [h]])).map(async ([h, hosts]) => {
+			const fd = new FormData(), ac = new AbortController(), t = setTimeout(() => ac.abort(), 5000);
+			fd.append('data', new Blob([JSON.stringify({ at, hosts })], { type: 'application/json' }), HOSTS_FILE);
+			try { const r = await fetch((h === location.host ? '' : 'http://' + h) + '/upload', { method: 'POST', body: fd, signal: ac.signal }); if (!r.ok) throw 0; } catch (e) { failed.push(h); }
+			clearTimeout(t);
+		}));
+		return failed;
+	}
+
 	apply();
-	root.LSUI = { STEPS, isSteps, stepsOf, spread, tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, LOGO_MOVES, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, pickedGroups, selectMsg, groupButton };
+	root.LSUI = { isHost, loadHosts, saveHosts, STEPS, isSteps, stepsOf, spread, tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, LOGO_MOVES, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, pickedGroups, selectMsg, groupButton };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

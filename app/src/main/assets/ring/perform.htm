@@ -203,9 +203,9 @@ body.editing #dock { display: flex; }
 	<div class="card">
 		<div>
 			<h2>Controllers</h2>
-			<p>One address per line. Everything you play goes to all of them.</p>
-			<textarea id="hostList" spellcheck="false" autocapitalize="off"></textarea>
+			<p>Controls can move the layers of every linked controller.</p>
 			<div id="hostState"></div>
+			<button style="margin-top:8px" onclick="location.href='/ls#controllers'">Link controllers…</button>
 		</div>
 		<div>
 			<h2>Clock sync</h2>
@@ -632,7 +632,7 @@ function readMap(m) {
 		case 'power': return c.state && c.state.on ? 1 : 0;
 		case 'opacity': return top.bri / 255;
 		case 'on': return g.on ? 1 : 0;
-		case 'pal': return palIds.length > 1 ? Math.max(0, palIds.indexOf(top.pal)) / (palIds.length - 1) : 0;
+		case 'pal': return palIds.length > 1 ? Math.max(0, palIds.indexOf(palFrom(c, top.pal))) / (palIds.length - 1) : 0;
 		case 'tm': return tempoOf(g) / 255;
 		default: return (g[m.a] || 0) / 255;
 	}
@@ -665,7 +665,7 @@ function writeMap(m, v) {
 		if (m.a === 'on') { if (g.on === on) return; g.on = top.on = on; seg = { on }; ids = [g.id, top.id]; }
 		else if (m.a === 'opacity') { top.bri = Math.max(1, byte); seg = { bri: top.bri }; ids = [top.id]; }
 		else if (m.a === 'pal') {
-			const id = palIds[Math.round(clamp(v, 0, 1) * (palIds.length - 1))];
+			const id = palOn(c, palIds[Math.round(clamp(v, 0, 1) * (palIds.length - 1))]);
 			if (id == null || id === top.pal) return;
 			top.pal = g.pal = id; seg = { pal: id }; ids = [g.id, top.id];
 		} else if (m.a === 'tm') { g.tm = top.tm = Math.max(1, byte); seg = { tm: g.tm }; ids = [g.id, top.id]; }
@@ -879,7 +879,7 @@ function playFx(m, on) {
 
 // ---------- board ----------
 // A grid of controls (lsplay.js). Map (top right) lets each be moved, resized and connected; the
-// layout is kept on the home controller (/lsboard.json) so every phone sees the same one, with
+// layout is kept on the first linked controller (/lsboard.json) so every phone sees the same one, with
 // localStorage as the fallback.
 const COLS = LSPlay.COLS, GAP = 8, MAX_ROW_H = 104;
 const lit = {}; // button id -> is it on (Toggle)
@@ -1241,13 +1241,20 @@ const TYPES = { button: 'Button', slider: 'Slider', knob: 'Knob', pad: 'XY pad',
 
 // waits for the layers of the first controller when it has to make the first board
 let boardFile = null;
+let boardHost = ''; // where the board is written
 async function loadBoard() {
 	const c = conns[hosts[0]];
 	if (board || !c) return;
 	if (!boardFile) boardFile = (async () => {
 		let b = null;
 		await loadPresets();
-		if (homeHost) { try { b = await fetchJson(homeHost, '/lsboard.json', { cache: 'no-store' }); } catch (e) {} }
+		// kept on the first of the linked controllers, so that it is the same page from all of them; an
+		// older one on the controller this page came from is taken over
+		boardHost = '';
+		for (const h of [...new Set([hosts[0], homeHost])].filter(Boolean)) {
+			if (b) break;
+			try { b = await fetchJson(h, '/lsboard.json', { cache: 'no-store' }); if (!boardHost) boardHost = h; } catch (e) { if (/^HTTP 4/.test(e.message) && !boardHost) boardHost = h; }
+		}
 		if (!b) { try { b = JSON.parse(localStorage.getItem('lsboard')); } catch (e) {} }
 		return LSPlay.upgrade(b);
 	})();
@@ -1275,11 +1282,11 @@ const BOARD_MS = 4000; // the controller gets a board being edited this long aft
 function saveBoard(remote) {
 	localStorage.setItem('lsboard', JSON.stringify(file));
 	clearTimeout(boardTimer); boardTimer = 0;
-	if (!homeHost) return;
+	if (!homeHost || !boardHost) return;
 	if (!remote) { boardTimer = setTimeout(() => saveBoard(true), BOARD_MS); return; }
 	const fd = new FormData();
 	fd.append('data', new Blob([JSON.stringify(file)], { type: 'application/json' }), 'lsboard.json'); // WLED adds the leading slash
-	fetch(url(homeHost, '/upload'), { method: 'POST', body: fd, keepalive: true })
+	fetch(url(boardHost, '/upload'), { method: 'POST', body: fd, keepalive: true })
 		.then(r => { if (!r.ok) throw new Error(r.status === 401 ? 'settings are locked' : 'HTTP ' + r.status); })
 		.catch(e => toast('Board kept on this device only: ' + e.message, true));
 }
@@ -2259,6 +2266,17 @@ function openPick(w, key, at, done, stay) {
 
 // built-in palettes come from /json/palettes; custom ones (IDs 200, 199, ...) are counted in
 // info.cpalcount and named in /lspalnames.json when the palettes came from LEDshift
+// your own gradients have other numbers on other controllers: gradient id of the first one as c numbers it (null: not there), and back
+function palOn(c, id) { if (!c.pals || c.host === hosts[0]) return id; const j = c.pals.indexOf(palNames[id]); return j >= 0 && palNames[id] ? j : id > 100 ? null : id; }
+function palFrom(c, id) { if (!c.pals || c.host === hosts[0]) return id; const j = c.pals[id] ? palNames.indexOf(c.pals[id]) : -1; return j >= 0 ? j : id; }
+async function namePals(h) {
+	const c = conns[h];
+	try {
+		const names = await fetchJson(h, '/json/palettes'), info = await fetchJson(h, '/json/info'), custom = info.cpalcount ? (await fetchJson(h, '/lspalnames.json')).names || [] : [];
+		for (let j = 0; j < (info.cpalcount || 0); j++) names[200 - j] = custom[j] || '';
+		if (c) c.pals = names;
+	} catch (e) {}
+}
 async function loadPalettes(h) {
 	try {
 		const names = await fetchJson(h, '/json/palettes'), info = await fetchJson(h, '/json/info');
@@ -2337,34 +2355,21 @@ function setHosts(list) {
 }
 
 async function init() {
-	let list = null;
-	try { list = JSON.parse(localStorage.getItem('lsperform-hosts')); } catch (e) {}
-	if (!Array.isArray(list) || !list.length) {
-		let map = null;
-		if (homeHost) { try { map = await fetchJson(homeHost, '/lsmap.json'); } catch (e) {} }
-		list = map && map.controllers ? map.controllers.map(c => c.host).filter(Boolean) : [];
-		if (homeHost && !list.includes(homeHost)) list.unshift(homeHost);
-	}
-	setHosts(list);
+	let map = null;
+	if (homeHost) { try { map = await fetchJson(homeHost, '/lsmap.json'); } catch (e) {} }
+	setHosts(await LSUI.loadHosts(homeHost, map && map.controllers ? map.controllers.map(c => c.host) : []));
 	bindUi();
 	bindBoard();
 	if (hosts[0]) loadPalettes(hosts[0]);
+	hosts.slice(1).forEach(namePals);
 	loadMap();
 	loadBoard();
-	if (!hosts.length) toast('No controllers: add them in ⋯', true);
+	if (!hosts.length) toast('No controllers: link them in ⋯', true);
 }
 
 function bindUi() {
-	gId('btnSet').onclick = () => { gId('hostList').value = hosts.join('\n'); refreshHostState(); gId('sheet').classList.add('open'); };
-	gId('btnDone').onclick = () => {
-		const list = gId('hostList').value.split(/\s+/).map(s => s.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '')).filter(Boolean);
-		if (list.join() !== hosts.join()) {
-			localStorage.setItem('lsperform-hosts', JSON.stringify(list));
-			setHosts(list);
-			loadPresets();
-		}
-		gId('sheet').classList.remove('open');
-	};
+	gId('btnSet').onclick = () => { refreshHostState(); gId('sheet').classList.add('open'); };
+	gId('btnDone').onclick = () => gId('sheet').classList.remove('open');
 	gId('sheet').onclick = e => { if (e.target.id === 'sheet') gId('btnDone').onclick(); };
 	gId('btnSync').onclick = () => applySync(true);
 	gId('btnUnsync').onclick = () => applySync(false);

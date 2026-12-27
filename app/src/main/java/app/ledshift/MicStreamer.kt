@@ -100,7 +100,7 @@ class MicStreamer {
 				}
 				levels = out
 				for (h in hosts) {
-					if (h == MainActivity.TEST_RING) continue // it reads the levels in the page
+					if (h in MainActivity.TEST_HOSTS) continue // they read the levels in the page
 					val a = addrs.getOrPut(h) { try { InetAddress.getByName(h.substringBefore(':')) } catch (_: Exception) { null } } ?: continue
 					try { socket.send(DatagramPacket(packet, packet.size, a, PORT)) } catch (_: Exception) {}
 				}
