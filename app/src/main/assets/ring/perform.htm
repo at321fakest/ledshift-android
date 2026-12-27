@@ -64,7 +64,13 @@ body.editing #btnEdit { background: var(--acc); border-color: var(--acc); color:
 .w .wv { position: absolute; right: 10px; bottom: 5px; font-size: 11px; color: var(--mut); font-variant-numeric: tabular-nums; pointer-events: none; }
 .w.btn { display: flex; align-items: center; justify-content: center; text-align: center; padding: 8px; font-weight: 600; cursor: pointer; transition: transform .06s; }
 .w.btn .wl { position: static; max-width: 100%; font-size: 13px; color: inherit; white-space: normal; }
-.w.btn.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+/* the line under the name: lit while the button is on, as far as a key is down (--l, 0 to 1); one with a color always shows it and widens */
+.w.btn { padding: 8px 8px 24px; --l: 0; }
+.w .bline { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); width: min(50%, 96px); height: 3px; border-radius: 2px; background: var(--line); pointer-events: none; }
+.w .bline i { position: absolute; inset: 0; border-radius: 2px; background: var(--acc); opacity: var(--l); }
+.w.btn.on .bline i, .w.btn.down .bline i { opacity: 1; }
+.w.btn.tint .bline { width: calc(min(50%, 96px) + var(--l) * (100% - 24px - min(50%, 96px))); background: none; }
+.w.btn.tint .bline i { opacity: 1; }
 .w.btn.down { transform: scale(.95); background: var(--s2); }
 /* a slider: a hairline and a small mark across it, --kn thick; --n is its value, 0 to 1 */
 .w.slider { --kn: 4px; --n: 0; }
@@ -93,7 +99,6 @@ body.editing .w.sel .wv { visibility: hidden; }
 .w .wm { display: block; max-width: 100%; margin-top: 2px; font-size: 11px; font-weight: 400; opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w.btn .wl, .w.btn .wm { position: relative; left: 0; top: 0; }
 .w.pad .wv { left: 10px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.w .glowk { position: absolute; inset: 0; background: var(--acc); opacity: 0; pointer-events: none; }
 .w.empty { border: 1px dashed var(--line); }
 .w.empty > :not(.hintx):not(.rz) { visibility: hidden; }
 .w.off { opacity: .5; }
@@ -1096,7 +1101,7 @@ function renderBoard() {
 		const lab = document.createElement('span');
 		lab.className = 'wl';
 		lab.textContent = w.label || '';
-		if (w.type === 'button') { el.innerHTML = '<div class="glowk"></div>'; el.appendChild(lab); el.appendChild(mk('span', 'wm')); }
+		if (w.type === 'button') { el.innerHTML = '<div class="bline"><i></i></div>'; el.appendChild(lab); el.appendChild(mk('span', 'wm')); }
 		else if (w.type === 'slider') { el.innerHTML = '<div class="trk"><div class="fill"></div><div class="knb"></div></div><span class="wv"></span>'; el.appendChild(lab); }
 		else if (w.type === 'knob' || w.type === 'pad') { el.innerHTML = '<canvas></canvas><span class="wv"></span>'; el.appendChild(lab); }
 		else if (w.type === 'preview') {
@@ -1243,11 +1248,13 @@ function drawW(w) {
 	if (w.type === 'button') {
 		const on = w.action ? (w.action === 'power' ? ui.on : w.action === 'preset' ? lastState && lastState.ps === +w.value : false) : w.mode !== 'key' && lit[w.id];
 		el.classList.toggle('on', !!on);
-		const act = ACTIONS[w.action], glow = el.querySelector('.glowk'), tint = act && act.color ? w.color || '#ffffff' : '';
-		glow.style.opacity = !on && (!w.action || act && act.held) ? (level[w.id] || 0) * 0.8 : 0;
-		glow.style.background = tint || (act && act.held ? '#000' : '');
-		el.style.boxShadow = tint ? 'inset 0 -5px 0 ' + tint : '';
-		el.querySelector('.wm').textContent = w.action === 'seqtap' ? (LSSeq.isEmpty(seqOf(conns[w.host || hosts[0]] || {})) ? 'No sequence' : wTap[w.id] && wTap[w.id].n && wTap[w.id].n < LSSeq.TAP_MIN ? `Tap ${LSSeq.TAP_MIN - wTap[w.id].n} more` : +seqOf(conns[w.host || hosts[0]]).bpm.toFixed(1) + ' BPM') : act && w.part && partName(w.part) !== w.label ? partName(w.part) : !m ? '' : w.maps.length > 1 ? w.maps.length + ' parameters' : m.a === 'look' ? 'Look' : m.a === 'seq' ? 'Sequence' : mapLabel(m) === w.label ? '' : w.label === m.n || w.label === m.l ? (w.label === m.n ? m.l : m.n) : mapLabel(m);
+		const act = ACTIONS[w.action], tint = act && act.color ? w.color || '#ffffff' : '';
+		el.style.setProperty('--l', !w.action || act && act.held ? level[w.id] || 0 : 0);
+		el.classList.toggle('tint', !!tint);
+		el.querySelector('.bline i').style.background = tint;
+		const say = el.querySelector('.wm');
+		say.textContent = w.action === 'seqtap' ? (LSSeq.isEmpty(seqOf(conns[w.host || hosts[0]] || {})) ? 'No sequence' : wTap[w.id] && wTap[w.id].n && wTap[w.id].n < LSSeq.TAP_MIN ? `Tap ${LSSeq.TAP_MIN - wTap[w.id].n} more` : +seqOf(conns[w.host || hosts[0]]).bpm.toFixed(1) + ' BPM') : act && w.part && partName(w.part) !== w.label ? partName(w.part) : !m ? '' : w.maps.length > 1 ? w.maps.length + ' parameters' : m.a === 'look' ? 'Look' : m.a === 'seq' ? 'Sequence' : mapLabel(m) === w.label ? '' : w.label === m.n || w.label === m.l ? (w.label === m.n ? m.l : m.n) : mapLabel(m);
+		if (say.textContent === 'On' && w.mode !== 'key' && !on) say.textContent = 'Off'; // what it is, not only what it switches
 		return;
 	}
 	if (w.type === 'slider') {

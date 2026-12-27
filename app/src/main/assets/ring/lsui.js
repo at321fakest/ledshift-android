@@ -149,10 +149,10 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 .ls-grad .sheet .card { --cbg: var(--bar); }
 .ls-grad #fxGrid button.on, .ls-grad .item.sel { --cbg: var(--s2); }
 .ls-grad .card.sel, .ls-grad #fxGrid button.on, .ls-grad #fxCue.cue { border-width: 2px; }
-.ls-grad button.on:not(.grd):not(.acc), .ls-grad button.pri, .ls-grad .w.btn.on, .ls-grad .chips button.on, .ls-grad #grpRow button.on, .ls-grad #psRow button.on { background: var(--acc-grad) fixed !important; border-color: transparent !important; color: var(--on-acc) !important; }
+.ls-grad button.on:not(.grd):not(.acc), .ls-grad button.pri, .ls-grad .chips button.on, .ls-grad #grpRow button.on, .ls-grad #psRow button.on { background: var(--acc-grad) fixed !important; border-color: transparent !important; color: var(--on-acc) !important; }
 /* the chosen card in the effect gallery keeps its dark face (the border rule above wins), so its text stays light */
 .ls-grad #fxGrid button.on { color: var(--tx) !important; }
-.ls-grad .w .fill, .ls-grad .prog div { background: var(--acc-grad) fixed; }
+.ls-grad .w .fill, .ls-grad .w .bline i, .ls-grad .prog div { background: var(--acc-grad) fixed; }
 .ls-grad input[type=range]::-webkit-slider-runnable-track { background: var(--acc-grad) fixed; opacity: .85; }
 .ls-grad input[type=range]::-moz-range-progress { background: var(--acc-grad) fixed; }
 .ls-grad .sw input:checked + span { background: var(--acc-grad) fixed; border-color: transparent; }
