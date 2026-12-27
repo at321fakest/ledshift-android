@@ -286,6 +286,10 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 .rebox button.on { z-index: 1; }
 .rebox button.on::after { inset: 8px; }
 .addstep { border-style: dashed; min-height: 44px; }
+.linkadd { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 10px 14px; border: 1px dashed var(--cb); border-radius: 16px; background: none; text-align: left; font-weight: 600; }
+.linkadd svg { flex: none; width: 24px; height: 24px; color: var(--acc); }
+.linkadd > span { min-width: 0; }
+.linkadd .mut { display: block; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pairbtns { display: flex; gap: 6px; flex-wrap: wrap; }
 .pairbtns button { flex: 1; min-height: 36px; font-size: 12px; }
 #saveSheet .card { width: 100%; max-width: 520px; border-radius: 18px 18px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); gap: 12px; background: var(--bar); }
@@ -642,46 +646,94 @@ function updLights() {
 		if (document.activeElement !== rg && s.bri != null) rg.value = s.bri;
 	});
 	gId('allOn').checked = hosts.some(h => ctl[h].state && ctl[h].state.on);
-	if (!gId('linkCard')) box.appendChild(linkCard());
+	if (!box.querySelector('.linkadd')) box.appendChild(linkButton());
 }
 /*
-	Linking: other controllers to play together with this one (LSUI.loadHosts). The app hands over the
-	ones it found on the network (LSApp.known), a test controller knows the other test one (LSSim).
+	Linking: other controllers to play together with this one (LSUI.loadHosts), as a list with a switch for
+	each. The app hands over the ones it found on the network (LSApp.known), a test controller knows the
+	other test one (LSSim). It opens from the name under the title and from the button under the layers.
 */
-function linkCard() {
-	const card = el('div', 'card', '<h2>Link another controller</h2><div class="mut">Linked controllers share one Layers list and one Play page.</div><div class="hlist"></div><form class="line"><input class="grow" placeholder="Address, like 192.168.1.50" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" aria-label="Address"><button>Link</button></form>');
-	card.id = 'linkCard';
+const LINK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg>';
+function linkButton() {
+	const b = el('button', 'linkadd', LINK_SVG + `<span>${hosts.length > 1 ? 'Linked controllers' : 'Link another controller'}<span class="mut">${hosts.length > 1 ? esc(hosts.map(hostName).join(', ')) : 'Its layers show up here, and Play moves both'}</span></span>`);
+	b.onclick = openLink;
+	return b;
+}
+// the ones that could be linked, [{host, name}]
+function nearHosts() {
 	let near = [];
 	try { near = JSON.parse(window.LSApp && LSApp.known ? LSApp.known() : '[]') || []; } catch (e) {}
-	near = (window.LSSim ? LSSim.hosts.map(h => ({ host: h, name: LSSim.all[h].info().name })) : []).concat(near).filter(d => d && LSUI.isHost(d.host) && !hosts.includes(d.host));
-	near.forEach(d => {
-		const r = el('div', 'line hrow', `<div class="grow"><div class="name">${esc(d.name || 'WLED')}</div><div class="mut">${esc(d.host)}</div></div><button>Link</button>`), b = r.querySelector('button');
-		b.onclick = () => linkHost(d.host, b);
-		card.querySelector('.hlist').appendChild(r);
-	});
-	card.querySelector('form').onsubmit = e => {
-		e.preventDefault();
-		const h = card.querySelector('input').value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
-		if (!LSUI.isHost(h)) { toast('Type an address like 192.168.1.50', true); return; }
-		linkHost(h, card.querySelector('form button'));
-	};
-	return card;
+	const seen = new Set(hosts);
+	return (window.LSSim ? LSSim.hosts.map(h => ({ host: h, name: LSSim.all[h].info().name })) : []).concat(near).filter(d => d && LSUI.isHost(d.host) && !seen.has(d.host) && seen.add(d.host));
 }
-async function linkHost(h, btn) {
-	if (hosts.includes(h)) { toast('It is linked already'); return; }
-	btn.disabled = true; btn.textContent = 'Linking…';
+function openLink() {
+	const sh = gId('saveSheet'), card = sh.querySelector('.card');
+	card.innerHTML = `<h2>Play together</h2><div class="mut">Switch on the controllers to use as one. Their layers share this list, looks, the sequence and Play.</div>
+		<div class="hlist"></div><form class="line" hidden><input class="grow" placeholder="Address, like 192.168.1.50" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" aria-label="Address"><button>Link</button></form>
+		<button data-a="addr">Add by address</button><button data-a="page">Power and brightness of each ›</button><button class="pri" data-a="done">Done</button>`;
+	const list = card.querySelector('.hlist'), form = card.querySelector('form');
+	// one controller: on = linked, info = what it answered (none: not asked yet, null: no answer)
+	const row = (h, name, on, info) => {
+		const r = el('label', 'line hrow' + (on || info ? '' : ' off')), box = el('input'), sw = el('span', 'sw'), first = h === (homeHost || hosts[0]);
+		const say = t => { r.querySelector('.mut').textContent = t; };
+		r.innerHTML = `<div class="grow hname"><span class="name">${esc(name)}</span><span class="mut"></span></div>`;
+		say(first ? 'This one' : on ? (ctl[h].ok ? 'Linked' : 'Linked, offline') : info ? (info.leds ? info.leds.count + ' LEDs' : h) : info === null ? 'Not reachable now' : 'Looking for it…');
+		box.type = 'checkbox'; box.checked = on; box.disabled = first || (!on && !info);
+		box.setAttribute('aria-label', name);
+		sw.append(box, el('span')); r.appendChild(sw);
+		if (first) sw.style.visibility = 'hidden';
+		box.onchange = async () => {
+			box.disabled = true;
+			say(box.checked ? 'Linking…' : 'Unlinking…');
+			if (box.checked) await linkHost(h); else await unlinkHost(h);
+			if (!sh.hidden && list.isConnected) draw();
+		};
+		return r;
+	};
+	const draw = () => {
+		list.innerHTML = '';
+		hosts.forEach(h => list.appendChild(row(h, hostName(h), true)));
+		nearHosts().forEach(async d => {
+			let r = row(d.host, d.name || d.host, false);
+			list.appendChild(r);
+			const i = await fetchJson(d.host, '/json/info').catch(() => null), now = row(d.host, (i && i.name) || d.name || d.host, false, i);
+			if (!r.isConnected) return;
+			if (i) r.replaceWith(now); else { r.remove(); list.appendChild(now); } // those that are away go last
+		});
+	};
+	draw();
+	form.onsubmit = async e => {
+		e.preventDefault();
+		const h = form.querySelector('input').value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, ''), b = form.querySelector('button');
+		if (!LSUI.isHost(h)) { toast('Type an address like 192.168.1.50', true); return; }
+		b.disabled = true;
+		if (await linkHost(h)) { form.hidden = true; form.style.display = 'none'; }
+		b.disabled = false;
+		if (!sh.hidden && list.isConnected) draw();
+	};
+	form.style.display = 'none';
+	card.querySelector('[data-a=addr]').onclick = e => { e.target.hidden = true; e.target.style.display = 'none'; form.hidden = false; form.style.display = ''; form.querySelector('input').focus(); };
+	card.querySelector('[data-a=page]').onclick = () => { sh.hidden = true; showTab('tLights'); };
+	card.querySelector('[data-a=done]').onclick = () => { sh.hidden = true; };
+	sh.hidden = false;
+	card.scrollTop = 0;
+}
+// links h; true when it worked
+async function linkHost(h) {
+	if (hosts.includes(h)) { toast('It is linked already'); return false; }
 	ctl[h] = { host: h };
 	await refresh(h);
-	if (!ctl[h].ok) { delete ctl[h]; btn.disabled = false; btn.textContent = 'Link'; toast('No controller answered at ' + h, true); return; }
+	if (!ctl[h].ok) { delete ctl[h]; toast('No controller answered at ' + h, true); return false; }
 	hosts = hosts.concat(h);
 	loadHostPs(h).catch(() => {});
-	await hostsChanged([], hostName(h) + ' is linked: its layers are under Layers');
+	await hostsChanged([], '');
+	return true;
 }
 async function unlinkHost(h) {
 	if (!confirm(`Unlink ${hostName(h)}? It keeps playing. Controls on Play that move it stay, but do nothing until it is linked again.`)) return;
 	if (cur === h) await selectHost(homeHost || hosts.find(x => x !== h));
 	hosts = hosts.filter(x => x !== h);
-	await hostsChanged([h], 'Unlinked');
+	await hostsChanged([h], '');
 	delete ctl[h];
 }
 async function hostsChanged(gone, say) {
@@ -689,7 +741,7 @@ async function hostsChanged(gone, say) {
 	box.querySelectorAll('.card').forEach(c => { if (c._live) c._live.stop(); });
 	box.innerHTML = '';
 	showTab(tab);
-	toast(failed.length ? 'Not saved on ' + failed.map(hostName).join(', ') : say, failed.length > 0);
+	if (failed.length || say) toast(failed.length ? 'Not saved on ' + failed.map(hostName).join(', ') : say, failed.length > 0);
 }
 
 function ledCount(c) { return c.info && c.info.leds ? c.info.leds.count : 0; }
@@ -1343,6 +1395,7 @@ function updLayers() {
 		box.appendChild(L.old ? pairCard(g, L.m) : layerCard(L, g.id === open));
 	});
 	hosts.slice(at + 1).forEach(h => otherHost(box, h));
+	box.appendChild(linkButton());
 	updRows();
 }
 // AI: below section was generated by an AI
@@ -4476,7 +4529,7 @@ function showTab(id) {
 	document.querySelectorAll('nav [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === id));
 	const c = ctl[cur], name = c && c.info ? c.info.name : cur;
 	gId('title').textContent = { tLights: 'Controllers', tLayers: 'Layers', tSched: 'Schedule', tSet: 'Settings' }[id];
-	gId('sub').textContent = id === 'tLights' ? `${hosts.filter(h => ctl[h].ok).length} of ${hosts.length} online` : (name || '') + ' ▾'; // the name opens the controller list
+	gId('sub').textContent = id === 'tLights' ? `${hosts.filter(h => ctl[h].ok).length} of ${hosts.length} online` : (hosts.length > 2 ? hosts.length + ' controllers' : hosts.map(hostName).join(' + ')) + ' ▾'; // opens the list of controllers
 	gId('allOn').checked = hosts.some(h => ctl[h].state && ctl[h].state.on);
 	if (id === 'tLights') updLights();
 	updPin();
@@ -4498,6 +4551,7 @@ async function init() {
 	if (hosts.length) { cur = homeHost || hosts[0]; await loadLists(cur); }
 	bindUi();
 	showTab({ '#settings': 'tSet', '#schedule': 'tSched', '#controllers': 'tLights' }[location.hash] || 'tLayers');
+	if (location.hash === '#link') { history.replaceState(null, '', location.pathname); openLink(); }
 	useNewGraph();
 	useNodeStep();
 	loadOthers();
@@ -4527,7 +4581,7 @@ function bindUi() {
 		updPin();
 	};
 	gId('btnSet').onclick = () => showTab(tab === 'tSet' ? 'tLayers' : 'tSet');
-	gId('sub').onclick = () => showTab(tab === 'tLights' ? 'tLayers' : 'tLights');
+	gId('sub').onclick = () => { if (tab === 'tLights') showTab('tLayers'); else openLink(); };
 	bindFx();
 	gId('allOn').onchange = e => hosts.forEach(h => send(h, { on: e.target.checked }));
 	const sv = gId('sv');
