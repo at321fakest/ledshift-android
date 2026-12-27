@@ -39,10 +39,6 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 28px;
 input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: var(--s2); }
 input[type=range]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--acc); }
 input[type=range]::-moz-range-thumb { width: 28px; height: 28px; border-radius: 50%; background: var(--tx); border: 0; }
-#grpRow { flex-shrink: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 0 12px 10px; }
-#grpRow[hidden] { display: none; }
-#grpRow::-webkit-scrollbar { display: none; }
-#grpRow button { flex-shrink: 0; min-height: 36px; padding: 0 14px; border-radius: 18px; font-size: 13px; }
 /* settings sheet */
 .sheet { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; z-index: 10; }
 .sheet.open { display: flex; align-items: flex-end; justify-content: center; }
@@ -169,11 +165,11 @@ body.editing #dock { display: flex; }
 <header>
 	<div class="scene">Play<div id="hint"></div></div>
 	<div class="dots" id="dots"></div>
+	<button class="icon" id="btnGrp" hidden></button>
 	<button id="btnUndo" disabled>Undo</button>
 	<button id="btnEdit">Edit</button>
 	<button class="icon" id="btnSet" aria-label="Settings">⋯</button>
 </header>
-<div id="grpRow" aria-label="Controls drive" hidden></div>
 <main>
 	<div id="board"><div id="boardIn"></div></div>
 </main>
@@ -327,11 +323,12 @@ function updGroups() {
 	const names = [];
 	hosts.forEach(h => { const c = conns[h]; if (c && c.segs) LSUI.groupsOf(c.segs).forEach(n => { if (!names.includes(n)) names.push(n); }); });
 	const c0 = conns[hosts[0]];
-	grp = c0 && c0.segs ? LSUI.activeGroup(c0.segs) : '';
+	const picked = c0 && c0.segs ? LSUI.pickedGroups(c0.segs) : [];
+	grp = picked.join(' + ');
 	// only buttons that step through effects or set a value on "Everything" follow the chosen group
 	const need = !!board && board.widgets.some(w => w.action && !w.part && !/^(power|preset|nextps|flash|strobe|blackout|seqtap)$/.test(w.action));
 	if (!need) grp = '';
-	LSUI.renderChips(gId('grpRow'), need ? names : [], grp, pickGroup);
+	LSUI.groupButton(gId('btnGrp'), need ? names : [], picked, pickGroup);
 }
 // the previz behind the page (Settings), of the first controller
 function updBack() {
@@ -340,12 +337,12 @@ function updBack() {
 }
 const piecesOf = (segs, n) => segs.filter(g => g.stop > g.start && !LSUI.isMask(g, segs) && !(g.start === 0 && g.stop >= n)).sort((a, b) => a.start - b.start).map(g => [g.start, g.stop]);
 const ringsOf = c => { const p = c && c.segs && c.info && c.info.leds ? piecesOf(c.segs, c.info.leds.count) : []; return p.length > 1 && p.length < 5 ? p : null; };
-function pickGroup(name) {
+function pickGroup(names) {
 	hosts.forEach(h => {
 		const c = conns[h];
 		if (!c || !c.segs) return;
-		c.segs.forEach(g => { g.sel = !name || LSUI.segName(g) === name; });
-		send(LSUI.selectMsg(c.segs, name), h);
+		c.segs.forEach(g => { g.sel = !names.length || names.includes(LSUI.segName(g)); });
+		send(LSUI.selectMsg(c.segs, names), h);
 	});
 	updGroups();
 	if (lastState) applyState(lastState);

@@ -167,7 +167,7 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 .ls-grad .sheet .card { --cbg: var(--bar); }
 .ls-grad #fxGrid button.on, .ls-grad .item.sel { --cbg: var(--s2); }
 .ls-grad .card.sel, .ls-grad #fxGrid button.on, .ls-grad #fxCue.cue { border-width: 2px; }
-.ls-grad button.on:not(.grd):not(.acc):not(.hb), .ls-grad button.pri, .ls-grad .chips button.on, .ls-grad #grpRow button.on, .ls-grad #psRow button.on { background: var(--acc-grad) fixed !important; border-color: transparent !important; color: var(--on-acc) !important; }
+.ls-grad button.on:not(.grd):not(.acc):not(.hb), .ls-grad button.pri, .ls-grad .chips button.on, .ls-grad #psRow button.on { background: var(--acc-grad) fixed !important; border-color: transparent !important; color: var(--on-acc) !important; }
 /* the chosen card in the effect gallery keeps its dark face (the border rule above wins), so its text stays light */
 .ls-grad #fxGrid button.on { color: var(--tx) !important; }
 .ls-grad .w .fill, .ls-grad .w .bline i, .ls-grad .prog div { background: var(--acc-grad) fixed; }
@@ -186,7 +186,7 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 		adds nothing, so that chosen buttons keep their color.
 	*/
 	(function flatStyle() {
-		const css = document.createElement('style'), F = 'html:where(.ls-flat)', IN = ':where(main, #pin, #grpRow, #pages)';
+		const css = document.createElement('style'), F = 'html:where(.ls-flat)', IN = ':where(main, #pin, #pages)';
 		const box = p => ['main .card', '#pin .bar', '#pad', '.w'].map(x => p.split('@').join(x)).join(', ');
 		css.textContent = `
 canvas.ls-back { position: fixed; z-index: -1; left: 0; right: 0; top: 50%; width: 100%; transform: translateY(-50%); pointer-events: none; mix-blend-mode: screen; }
@@ -203,7 +203,7 @@ ${F} ${IN} button { background: none; }
 ${F} :where(main) select, ${F} :where(main) input:not([type=range]):not([type=checkbox]):not([type=color]) { background: none; }
 ${F} option { background: var(--s1); }
 ${F} ${IN} canvas.live { background: none; }
-${F} #lookBar button:not(.pri), ${F} #grpRow button:not(.on), ${F} #pages button:not(.on) { border-color: var(--cb); }
+${F} #lookBar button:not(.pri), ${F} #pages button:not(.on) { border-color: var(--cb); }
 ${F} nav { background: none; border-top-color: var(--cb); }
 ${box('.ls-flat.ls-gb @')} { background: none !important; }
 .ls-flat.ls-gb main .card, .ls-flat.ls-gb #pin .bar { position: relative; border-color: transparent; }
@@ -301,34 +301,88 @@ ${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; p
 	function isMask(m, segs) { return !!m && (m.bm > 0 || isSteps(m)) && m.stop > m.start && (segs || []).some(g => g.id < m.id && sameLeds(g, m)); }
 	// the mask of layer g, or null
 	function maskOf(g, segs) { return g && !isMask(g, segs) ? (segs || []).find(m => m.id > g.id && sameLeds(g, m) && isMask(m, segs)) || null : null; }
-	// the chosen group: '' when every segment (or none) is selected, else the name of the selected ones
-	function activeGroup(segs) {
+	// the names picked; [] when it is all of them, or none
+	function pickedGroups(segs) {
 		segs = (segs || []).filter(g => g.stop > g.start);
-		const on = segs.filter(g => g.sel);
-		if (!on.length || on.length === segs.length) return '';
-		const names = new Set(on.map(segName));
-		return names.size === 1 ? segName(on[0]) : '';
+		const on = new Set(segs.filter(g => g.sel).map(segName));
+		return on.size === new Set(segs.map(segName)).size ? [] : [...on];
 	}
-	// /json/state body that selects the segments named name ('' = all)
-	function selectMsg(segs, name) {
-		return { seg: (segs || []).filter(g => g.stop > g.start).map(g => ({ id: g.id, sel: !name || segName(g) === name })) };
+	function activeGroup(segs) { return pickedGroups(segs).join(' + '); }
+
+	// /json/state body that selects the segments with one of these names ([] = all)
+	function selectMsg(segs, names) {
+		return { seg: (segs || []).filter(g => g.stop > g.start).map(g => ({ id: g.id, sel: !names.length || names.includes(segName(g)) })) };
 	}
-	// draws group chips into el: "All" plus names, calls pick(name) on a tap
-	function renderChips(el, names, active, pick) {
-		const key = names.join('\n') + '\n' + active;
-		el.hidden = !names.length;
-		if (el.dataset.key === key) return;
-		el.dataset.key = key;
-		el.innerHTML = '';
-		[''].concat(names).forEach(n => {
-			const b = document.createElement('button');
-			b.textContent = n || 'All';
-			b.className = n === active ? 'on' : '';
-			b.setAttribute('aria-pressed', n === active);
-			b.onclick = () => pick(n);
-			el.appendChild(b);
-		});
+
+	/*
+		The button (btn) that picks layers: how many are picked shows on it, and a tap opens a list with a
+		box for each. With all of them picked the others are empty, so one tap leaves just that layer. pick(names)
+		gets the new choice, [] for all. Called again whenever the layers or the choice change.
+	*/
+	let menu = null; // {btn, el} of the open list
+	const LAYERS_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5z"/><path d="M3 14l9 5 9-5"/></svg>';
+	function closeMenu() {
+		if (!menu) return;
+		menu.el.remove(); menu.btn.setAttribute('aria-expanded', 'false'); menu = null;
 	}
+	function groupButton(btn, names, picked, pick) {
+		btn.hidden = !names.length;
+		if (!names.length) { if (menu && menu.btn === btn) closeMenu(); return; }
+		if (!document.getElementById('ls-pick-css')) {
+			const css = document.createElement('style');
+			css.id = 'ls-pick-css';
+			css.textContent = `
+.lspick { position: relative; overflow: visible !important; }
+.lspick svg { width: 22px; height: 22px; vertical-align: middle; }
+.lspick b { position: absolute; right: 1px; top: 1px; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--acc); color: var(--on-acc); font: 700 10px/16px system-ui, sans-serif; text-align: center; }
+#lsMenu { position: fixed; z-index: 30; min-width: 200px; max-width: 80vw; max-height: 60vh; overflow-y: auto; padding: 6px; border: 1px solid var(--cb, var(--line)); border-radius: 14px; background: var(--bar); box-shadow: 0 14px 34px #000c; }
+#lsMenu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 10px; border: 0; border-radius: 10px; background: none; color: var(--tx); font-size: 14px; font-weight: 400; text-align: left; }
+#lsMenu button:first-child { border-bottom: 1px solid var(--line); border-radius: 10px 10px 0 0; }
+#lsMenu i { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--mut); border-radius: 6px; color: transparent; font: 700 13px/1 system-ui, sans-serif; }
+#lsMenu [aria-checked=true] i { border-color: var(--acc); background: var(--acc); color: var(--on-acc); }`;
+			document.head.appendChild(css);
+			document.addEventListener('pointerdown', e => { if (menu && !menu.el.contains(e.target) && !menu.btn.contains(e.target)) closeMenu(); }, true);
+			document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
+			window.addEventListener('resize', closeMenu);
+		}
+		const say = picked.length ? picked.join(', ') : 'all', key = names.join('\n') + '\n' + say;
+		if (btn.dataset.key !== key) {
+			btn.dataset.key = key;
+			btn.classList.add('lspick');
+			btn.innerHTML = LAYERS_SVG + (picked.length ? '<b>' + picked.length + '</b>' : '');
+			btn.setAttribute('aria-label', 'Layers: ' + say);
+			btn.setAttribute('aria-haspopup', 'true');
+		}
+		const fill = () => {
+			const at = menu.el.scrollTop;
+			menu.el.innerHTML = '';
+			[''].concat(names).forEach(n => {
+				const b = document.createElement('button'), on = n ? picked.includes(n) : !picked.length;
+				b.setAttribute('role', 'menuitemcheckbox'); b.setAttribute('aria-checked', on);
+				b.innerHTML = '<i>✓</i>';
+				b.appendChild(document.createTextNode(n || 'All layers'));
+				b.onclick = () => {
+					const now = !n ? [] : on ? picked.filter(x => x !== n) : names.filter(x => x === n || picked.includes(x));
+					pick(now.length === names.length ? [] : now);
+				};
+				menu.el.appendChild(b);
+			});
+			menu.el.scrollTop = at;
+		};
+		if (menu && menu.btn === btn) fill();
+		btn.onclick = () => {
+			if (menu) { closeMenu(); return; }
+			menu = { btn, el: document.createElement('div') };
+			menu.el.id = 'lsMenu'; menu.el.setAttribute('role', 'menu');
+			document.body.appendChild(menu.el);
+			fill();
+			const r = btn.getBoundingClientRect();
+			menu.el.style.top = r.bottom + 6 + 'px';
+			menu.el.style.left = Math.max(8, Math.min(innerWidth - menu.el.offsetWidth - 8, r.right - menu.el.offsetWidth)) + 'px';
+			btn.setAttribute('aria-expanded', 'true');
+		};
+	}
+
 
 	// ---------- slider gate ----------
 	/*
@@ -476,6 +530,6 @@ ${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; p
 	}
 
 	apply();
-	root.LSUI = { STEPS, isSteps, stepsOf, spread, tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, LOGO_MOVES, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, selectMsg, renderChips };
+	root.LSUI = { STEPS, isSteps, stepsOf, spread, tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, LOGO_MOVES, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, pickedGroups, selectMsg, groupButton };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

@@ -130,6 +130,7 @@ canvas.live { display: block; width: 100%; height: 30px; background: #07080A; bo
 #pinRuler .rp::before { left: 0; }
 #pinRuler .rp::after { right: 0; }
 #pinRuler .rp span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
+#pinRuler .rp.dim { opacity: .45; }
 #pinRuler .rp.on { border-top-color: var(--acc); color: var(--acc); }
 #pinRuler .rp.on::before, #pinRuler .rp.on::after { background: var(--acc); }
 #pin .bar .row { display: flex; align-items: center; gap: 8px; }
@@ -143,7 +144,7 @@ canvas.live { display: block; width: 100%; height: 30px; background: #07080A; bo
 .ptcols button.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--acc); }
 .ptgrad span { color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 #pin.painting { max-height: calc(100vh - 140px); overflow-y: auto; }
-#pin.painting #grpRow, #pin.painting #lookBar { display: none; }
+#pin.painting #lookBar { display: none; }
 #btnPaint[hidden], #paintRow[hidden] { display: none; }
 #btnPaint.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
 #pinCv.paint { touch-action: none; cursor: crosshair; }
@@ -165,13 +166,9 @@ canvas.live { display: block; width: 100%; height: 30px; background: #07080A; bo
 .lkpic { display: flex; gap: 3px; margin-top: 8px; }
 .lkpic i { height: 12px; border-radius: 5px; min-width: 6px; }
 @media (min-width: 720px) { #pin { max-width: 680px; width: 100%; margin: 0 auto; } }
-#grpRow { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
-#grpRow[hidden] { display: none; }
-#grpRow::-webkit-scrollbar { display: none; }
-#grpRow button { flex-shrink: 0; min-height: 36px; padding: 0 14px; font-size: 13px; border-radius: 18px; }
-#grpRow button.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
 button.icon { width: 44px; min-height: 44px; padding: 0; display: flex; align-items: center; justify-content: center; }
 button.icon svg { width: 22px; height: 22px; }
+#btnGrp[hidden] { display: none; }
 .palbtn { width: 100%; display: flex; flex-direction: column; align-items: stretch; gap: 6px; text-align: left; padding: 8px 12px; height: auto; }
 .palbtn .chg { color: var(--acc); font-size: 12px; flex-shrink: 0; }
 .palbtn > i { display: block; height: 10px; border-radius: 5px; }
@@ -386,6 +383,7 @@ button.icon svg { width: 22px; height: 22px; }
 		<button class="sub" id="sub" aria-label="Controllers"></button>
 	</div>
 	<div class="sp"></div>
+	<button class="icon ghost" id="btnGrp" hidden></button>
 	<button class="icon ghost" id="btnSet" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 	<label class="sw" title="All lights"><input type="checkbox" id="allOn"><span></span></label>
 </header>
@@ -396,7 +394,6 @@ button.icon svg { width: 22px; height: 22px; }
 		<div id="paintRow" hidden><button data-p="draw">Paint</button><button data-p="erase">Erase</button><button data-p="clear">Clear all</button></div>
 		<div id="paintVals" hidden></div>
 	</div>
-	<div id="grpRow" aria-label="Controls drive" hidden></div>
 	<div id="lookBar"></div>
 </div>
 <main>
@@ -629,7 +626,7 @@ function updPin() {
 	const pin = gId('pin'), c = ctl[cur];
 	const show = !!c && !!c.ok && tab !== 'tLights' && tab !== 'tSet';
 	pin.classList.toggle('off', !show);
-	if (!show) updBack();
+	if (!show) { updBack(); LSUI.groupButton(gId('btnGrp'), []); }
 	if (!show) { if (pinLive) { pinLive.stop(); pinLive = null; } return; }
 	const can = canPaint(c);
 	if (!can || (pinLive && pinLive.host !== cur)) painting = '';
@@ -713,7 +710,7 @@ function curGroup() { const c = ctl[cur]; return c && c.state ? LSUI.activeGroup
 function updGroups() {
 	const c = ctl[cur], segs = c && c.state ? c.state.seg : [];
 	updBack();
-	LSUI.renderChips(gId('grpRow'), LSUI.groupsOf(segs), LSUI.activeGroup(segs), pickGroup);
+	LSUI.groupButton(gId('btnGrp'), LSUI.groupsOf(segs), LSUI.pickedGroups(segs), pickGroup);
 	updRuler();
 }
 // Names of the pieces under the pinned strip, lined up with their LEDs. Overlapping pieces take
@@ -727,17 +724,17 @@ function updRuler() {
 	const W = gId('pinCv').clientWidth, n = ledCount(c), PAD = 8; // PAD: the strip's side padding (lslive.js)
 	const last = lay.pts[lay.pts.length - 1].x * lay.per;
 	const xOf = i => i <= 0 ? 0 : i >= n ? W : PAD + (last ? (i - 0.5) / last : 0) * (W - 2 * PAD); // between LED i-1 and i
-	const lanes = [], grp = curGroup();
+	const lanes = [], picked = LSUI.pickedGroups(c.state.seg);
 	box.innerHTML = '';
 	pieces.forEach(g => {
 		let lane = lanes.findIndex(end => end <= g.start);
 		if (lane < 0) { lane = lanes.length; lanes.push(0); }
 		lanes[lane] = g.stop;
 		const name = segName(g), a = xOf(g.start), b = xOf(g.stop);
-		const t = el('button', 'rp' + (grp === name ? ' on' : ''), `<span>${esc(name)}</span>`);
+		const t = el('button', 'rp' + (picked.includes(name) ? ' on' : picked.length ? ' dim' : ''), `<span>${esc(name)}</span>`);
 		Object.assign(t.style, { left: a + 'px', width: Math.max(2, b - a) + 'px', top: lane * 20 + 'px' });
 		t.title = `${name}: LEDs ${g.start}–${g.stop - 1}`;
-		t.onclick = () => pickGroup(grp === name ? '' : name);
+		t.onclick = () => pickGroup(picked.length === 1 && picked[0] === name ? [] : [name]); // only this one; again: all
 		box.appendChild(t);
 	});
 	box.style.height = lanes.length * 20 + 'px';
@@ -745,14 +742,14 @@ function updRuler() {
 }
 addEventListener('resize', () => { if (pinLive) updRuler(); });
 
-function pickGroup(name) {
+function pickGroup(names) {
 	const c = ctl[cur];
 	if (!c || !c.state) return;
-	c.state.seg.forEach(g => { g.sel = !name || LSUI.segName(g) === name; });
-	send(cur, LSUI.selectMsg(c.state.seg, name));
+	c.state.seg.forEach(g => { g.sel = !names.length || names.includes(LSUI.segName(g)); });
+	send(cur, LSUI.selectMsg(c.state.seg, names));
 	const first = c.state.seg.find(g => g.sel);
 	if (first) curSeg = first.id;
-	if (first && name) openLayers[cur] = first.id; // choosing a layer unfolds it
+	if (first && names.length === 1) openLayers[cur] = first.id; // choosing a layer unfolds it
 	updGroups();
 	if (tab === 'tLayers') updLayers();
 }
