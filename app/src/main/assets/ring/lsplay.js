@@ -66,7 +66,7 @@
 		if (rec.st.out) order.push(rec.st.out);
 		return rec.controls.map((c, at) => {
 			const step = c.step, same = order.filter(x => x.t === step.t), i = same.indexOf(step), f = c.f || '';
-			const spec = S.TYPES[step.t].c.find(q => q[0] === c.key), d = f && S.driverOf(step, c.key), own = f && S.DRIVERS[d.t].c.find(q => q[0] === f);
+			const spec = S.ctls(step).find(q => q[0] === c.key), d = f && S.driverOf(step, c.key), own = f && S.DRIVERS[d.t].c.find(q => q[0] === f);
 			const q = own || spec, bpm = (step.t === 'strobe' && c.key === 'freq' && !own && step.s.bpm) || (own && f === 'rate' && d.s.bpm);
 			const name = (own ? own[1] : PARTS[f] || '').replace(/ Hz$/, bpm ? ' BPM' : '$&'), base = bpm && !own ? 'BPM' : spec[1];
 			return {

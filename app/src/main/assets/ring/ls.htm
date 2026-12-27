@@ -2013,12 +2013,14 @@ async function keepGroup(step) {
 	try {
 		const list = (await loadBlocks()).filter(x => x.n !== step.n).concat(copyStep(step)), failed = await saveBlocks(list);
 		toast(failed.length ? 'Not saved on ' + failed.join(', ') : step.n + ' saved: find it under Add step', failed.length > 0);
-	} catch (e) { toast('Could not save the group', true); }
+	} catch (e) { toast('Could not save it', true); }
 }
 // can this controller's firmware blend gradients
 const canMix = () => !!((ctl[cur].info || {}).ls || {}).mix;
 // calls fn for every Color step in steps, inside groups too
 function eachColour(steps, fn) { steps.forEach(x => { if (x.t === 'group') eachColour(x.steps, fn); else if (LSStack.isCol(x)) fn(x); }); }
+// calls fn for every Node step in steps, inside groups too
+function eachNode(steps, fn) { steps.forEach(x => { if (x.t === 'group') eachNode(x.steps, fn); else if (x.t === 'node') fn(x); }); }
 // a saved group for a layer here: its own gradients by name, as their ids differ per controller
 function groupHere(x) {
 	const c = copyStep(x);
@@ -2027,23 +2029,40 @@ function groupHere(x) {
 }
 function openAddStep(L) {
 	const sh = gId('saveSheet'), card = sh.querySelector('.card'), old = !((ctl[cur].info || {}).ls || {}).below;
-	card.innerHTML = '<h2>Add step</h2><div id="asSaved" style="display:grid;gap:8px"></div><div id="asList" style="display:grid;gap:8px"></div><button data-a="close">Close</button>';
+	card.innerHTML = '<h2>Add step</h2><div id="asNode" style="display:grid;gap:8px"></div><div id="asSaved" style="display:grid;gap:8px"></div><div id="asList" style="display:grid;gap:8px"></div><button data-a="close">Close</button>';
 	const add = step => {
 		sh.hidden = true;
 		openSteps.set(stepKey(L.g), step);
+		if (step.t === 'node') overColours(L, step);
 		const second = step.t === 'colour' && L.steps.some(LSStack.coloured), p = setSteps(L.g.id, L.steps.concat(step));
 		if (second) openStepPal(L, step); // pick which gradient to mix in
 		if (step.t === 'effect') p.then(() => { const g = ctl[cur].state.seg.find(x => x.id === L.g.id); if (g) openFx(g, { mode: 'one' }); }); // pick which effect
 	};
 	Object.keys(LSStack.TYPES).forEach(t => {
 		const d = LSStack.TYPES[t];
-		if (t === 'group' || !LSStack.canAdd(L, t) || (old && t === 'effect') || (t === 'colour' && !canMix() && L.steps.some(LSStack.coloured))) return;
+		if (t === 'group' || t === 'node' || !LSStack.canAdd(L, t) || (old && t === 'effect') || (t === 'colour' && !canMix() && L.steps.some(LSStack.coloured))) return;
 		const b = el('button', 'fxbtn', `<span>${esc(d.label)}<span class="mut" style="display:block;font-size:12px">${esc(d.help)}</span></span><span>Add ›</span>`);
 		b.onclick = () => add(LSStack.newStep(t));
 		card.querySelector('#asList').appendChild(b);
 	});
+	const nodes = card.querySelector('#asNode'), own = (name, help, fn) => {
+		const b = el('button', 'fxbtn', `<span>${esc(name)}<span class="mut" style="display:block;font-size:12px">${esc(help)}</span></span><span>›</span>`);
+		b.onclick = fn;
+		nodes.appendChild(b);
+	};
+	own('Build with nodes', 'Make your own step in the node editor', () => { sh.hidden = true; stepInNodes(L, null); });
+	const made = Object.keys(graphSlots).filter(i => i <= GRAPH_SLOTS && !STEPS_NAME.test(graphSlots[i] || ''));
+	if (made.length) own('From a node effect', 'Copies one you made in the node editor', () => {
+		nodes.innerHTML = '<div class="mut">Your node effects</div>';
+		made.forEach(i => own(graphSlots[i] || 'Graph ' + i, 'Add a copy as a step', async () => {
+			let src = null;
+			try { src = await fetchJson(cur, `/lsg${i}.src.json`, { cache: 'no-store' }); } catch (e) { toast('Could not read it', true); return; }
+			const why = Array.isArray(src.nodes) && LSStack.nodeTrouble(src), step = why ? null : LSStack.newNode(src, graphSlots[i], +onRing(L.g));
+			if (step) add(step); else toast(why || 'Nothing is connected to its Pixel out', true);
+		}));
+	});
 	const saved = card.querySelector('#asSaved'), draw = list => {
-		saved.innerHTML = list.length ? '<div class="mut">Your groups</div>' : '';
+		saved.innerHTML = list.length ? '<div class="mut">Yours</div>' : '';
 		list.forEach(x => {
 			const row = el('div', 'line'), b = el('button', 'fxbtn', `<span>${esc(x.n)}<span class="mut" style="display:block;font-size:12px">${esc(LSStack.summary(x))}</span></span><span>Add ›</span>`), del = el('button', 'ghost', 'Delete');
 			b.style.flex = 1;
@@ -2198,6 +2217,11 @@ function stepSwatch(step, g) {
 	if (step.t === 'strobe') return 'linear-gradient(90deg,#000 12%,#fff 12% 26%,#000 26% 44%,#fff 44% 58%,#000 58% 76%,#fff 76% 90%,#000 90%)';
 	if (step.t === 'level') return step.s.invert ? 'linear-gradient(90deg,#fff 20%,#000 80%)' : 'linear-gradient(90deg,#000 20%,#fff 80%)';
 	if (step.t === 'trail') return 'linear-gradient(90deg,#000,#fff 90%,#000 90%)';
+	if (step.t === 'node' && !LSStack.coloured(step)) return 'linear-gradient(90deg,#000,#fff,#000)';
+	if (step.t === 'node') {
+		const q = step.graph.nodes.find(n => n.type === 'palette' || n.type === 'gradient');
+		return q ? palCssFor(q.params.pal >= 0 ? q.params.pal : g.pal, g) || 'var(--s1)' : 'linear-gradient(90deg,#f33,#fd3,#3e5,#3cf,#74f,#f3a)';
+	}
 	if (step.t === 'group') return stepSwatch(step.steps.find(LSStack.coloured) || step.steps[0], g);
 	const pal = step.pal >= 0 ? step.pal : g.pal, p = palPrev[pal];
 	if (LSStack.TYPES.colour.sel.from[1][step.s.from] === 'Noise' && Array.isArray(p) && Array.isArray(p[0])) // places on the gradient in no order
@@ -2505,7 +2529,7 @@ function stepRow(L, list, step, key) {
 		row.append(unit, tap);
 		body.appendChild(row);
 	}
-	d.c.forEach(([k, label, lo, hi, , bend = 1]) => {
+	LSStack.ctls(step).forEach(([k, label, lo, hi, , bend = 1]) => {
 		if (k === 'dAmt' && LSStack.uses(step, 'disp')) { // the switch its three sliders follow
 			const sw = el('label', 'line', '<span class="grow">Noise displace</span><span class="sw"><input type="checkbox"><span></span></span>'), box = sw.querySelector('input');
 			box.checked = step.s.disp === 1;
@@ -2547,6 +2571,10 @@ function stepRow(L, list, step, key) {
 		const swap = j => { list[i] = list[j]; list[j] = step; changed(); };
 		btn('↑ Earlier', () => swap(i - 1), !moves(list[i - 1]));
 		btn('↓ Later', () => swap(i + 1), !moves(list[i + 1]));
+	}
+	if (step.t === 'node') {
+		btn('Edit nodes', () => stepInNodes(L, step));
+		btn('Save', () => keepGroup(step));
 	}
 	if (step.t === 'group') {
 		btn('Save', () => keepGroup(step));
@@ -2635,6 +2663,7 @@ function layerCard(L, open) {
 		<div class="pairbtns"><button data-a="fxs">Saved effects</button></div><div class="pairbtns"><button data-a="ren">Rename</button><button data-a="copy">Copy to…</button><button data-a="split">Split…</button></div>`);
 	let usesPal = L.steps.some(x => x.t === 'effect') || !L.steps.some(LSStack.coloured); // is anything drawn with the layer's gradient
 	eachColour(L.steps, x => { if (x.pal < 0) usesPal = true; });
+	eachNode(L.steps, x => { if (x.graph.nodes.some(n => (n.type === 'palette' || n.type === 'gradient') && !(n.params.pal >= 0))) usesPal = true; });
 	if (usesPal) foot.insertBefore(palButton(top.pal, g, () => openPalPick(g)), foot.firstChild);
 	const op = foot.querySelector('input');
 	op.value = top.bri;
@@ -3813,6 +3842,71 @@ function newInNodes(seg = fxSeg, mode = fxMode, make = fxMake ? fxMake.id : null
 	const ret = homeHost ? location.pathname : 'home.htm';
 	location.href = (homeHost ? '/nodes' : 'nodes.htm') + `?new=${slot}&host=${encodeURIComponent(cur)}&ret=${encodeURIComponent(ret)}`;
 }
+/*
+	A Node step in the node editor: a new one for layer L, or step to change. The editor gives it
+	back in NODE_STEP_KEY (nodes.htm, saveStep) and useNodeStep() puts it in the layer.
+	path: where step is, as places in the list of steps and in the groups on the way to it.
+*/
+const NODE_STEP_KEY = 'ls-nodestep';
+// is layer g drawn as a ring in the previz: its node steps start as a circle
+const onRing = g => (seqRings(ctl[cur]) || []).some(q => q[0] === g.start && q[1] === g.stop);
+// a step that brings colors, over others that have some: multiplied they would go dark
+function overColours(L, step) { if (LSStack.coloured(step) && !step.s.blend && L.steps.some(x => x.t === 'effect' || LSStack.coloured(x))) step.s.blend = LSStack.BLENDS.indexOf('Lighten'); }
+function stepPath(steps, step) {
+	for (let i = 0; i < steps.length; i++) {
+		if (steps[i] === step) return [i];
+		const p = steps[i].t === 'group' && stepPath(steps[i].steps, step);
+		if (p) return [i].concat(p);
+	}
+	return null;
+}
+async function stepInNodes(L, step) {
+	await stepsQueue;
+	if (!(await flushStacks(cur))) return;
+	const work = { host: cur, seg: L.g.id, name: segName(L.g), len: L.g.stop - L.g.start, n: step ? step.n : '', map: step ? step.s.map : +onRing(L.g), gray: L.steps.some(LSStack.isCol), pal: (L.m || L.g).pal, graph: null, t: Date.now() };
+	if (step) {
+		work.path = stepPath(L.steps, step);
+		work.graph = JSON.parse(JSON.stringify(step.graph));
+		work.graph.nodes.forEach(n => { if (n.id in step.p) n.params.value = step.p[n.id]; }); // the sliders as they are now
+	}
+	localStorage.setItem(NODE_STEP_KEY, JSON.stringify(work));
+	location.href = (homeHost ? '/nodes' : 'nodes.htm') + `?step=1&host=${encodeURIComponent(cur)}&ret=${encodeURIComponent(homeHost ? location.pathname : 'home.htm')}`;
+}
+async function useNodeStep() {
+	let p = null;
+	try { p = JSON.parse(localStorage.getItem(NODE_STEP_KEY)); } catch (e) {}
+	localStorage.removeItem(NODE_STEP_KEY);
+	if (!p || !p.saved || Date.now() - p.t > NEW_GRAPH_MAX_AGE || !hosts.includes(p.host)) return;
+	const fresh = LSStack.newNode(p.graph, p.n, p.map);
+	if (!fresh) return;
+	if (p.host !== cur) await selectHost(p.host);
+	const seg = () => { const c = ctl[cur]; return c && c.state && c.state.seg.find(x => x.id === p.seg && segName(x) === p.name); };
+	showTab('tLayers');
+	for (let i = 0; i < 40 && seg() && layerOf(seg()).wait; i++) await new Promise(r => setTimeout(r, 250)); // its steps are being read
+	const g = seg(), L = g && layerOf(g);
+	if (!g || L.wait || graphFx() < 0) {
+		await saveBlocks((await loadBlocks()).filter(x => x.n !== fresh.n).concat(fresh)).catch(() => {});
+		toast('The layer for it is gone: it is kept under Add step', true);
+		return;
+	}
+	let list = L.steps, at = -1;
+	(p.path || []).forEach((k, i, all) => { if (i < all.length - 1) list = (list && list[k] && list[k].steps) || null; else at = k; });
+	const old = list && list[at];
+	if (old && old.t === 'node') {
+		fresh.s.blend = old.s.blend;
+		fresh.d = old.d;
+		list[at] = LSStack.clean({ steps: [fresh] }).steps[0]; // drops what drove a Control that is gone
+	} else {
+		overColours(L, fresh);
+		list = L.steps;
+		at = list.push(fresh) - 1;
+	}
+	openLayers[cur] = g.id;
+	openSteps.set(stepKey(g), list === L.steps ? list[at] : L.steps[p.path[0]]);
+	if (list !== L.steps) openSteps.set(L.steps[p.path[0]], list[at]);
+	await setSteps(g.id, L.steps);
+	toast(fresh.n + (old ? ' changed' : ' added'));
+}
 async function useNewGraph() {
 	let p = null;
 	try { p = JSON.parse(localStorage.getItem(NEW_GRAPH_KEY)); } catch (e) {}
@@ -4122,6 +4216,7 @@ async function init() {
 	bindUi();
 	showTab(location.hash === '#settings' ? 'tSet' : 'tLayers');
 	useNewGraph();
+	useNodeStep();
 	setInterval(async () => {
 		if (document.hidden || tab !== 'tLights') return;
 		await Promise.all(hosts.map(h => ctl[h].busy ? null : refresh(h)));

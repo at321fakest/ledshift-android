@@ -10,6 +10,8 @@
 	               a second source joins the value so far by its blend (Multiply, Add, Lighten, Replace)
 	  Group        value and Color steps combined into one named step: worked out on their own,
 	               then blended in; with a Color inside it brings its own colors
+	  Node         a node graph of one's own, blended in like a Group: numbers into its Pixel out are a
+	               brightness, a color brings its own colors; its Control nodes are the step's sliders
 	  Color       turns the value into color through the layer's gradient or one of its own (pal),
 	               laid along the LEDs, picked by brightness or noise, or one color at a time;
 	               a second one blends its gradient into the colors so far, by Amount
@@ -54,6 +56,8 @@
 		sound: { kind: 'src', label: 'Sound', help: 'Follows the mic',
 			c: [['gain', 'Gain', 0.1, 8, 1.5], ['decay', 'Fall', 0, 0.99, 0.85]], sel: { band: ['Band', BANDS] } },
 		group: { kind: 'grp', label: 'Group', help: 'Steps combined into one', c: [], sel: {} },
+		// step.graph = {nodes, links} of the node editor; its sliders are ctls(step), p by node id
+		node: { kind: 'grp', label: 'Node', help: 'Your own, made in the node editor', c: [], sel: { map: ['Map as', ['Line', 'Circle']] } },
 		level: { kind: 'mod', label: 'Level', help: 'Contrast and offset',
 			c: [['contrast', 'Contrast', 0, 6, 1], ['offset', 'Offset', -1, 1, 0]], sel: { invert: ['Invert', ['Off', 'On']] } },
 		colour: { kind: 'col', label: 'Color', help: 'A gradient: a second one mixes with the first',
@@ -82,7 +86,15 @@
 	const FIRE_GAP = 0.05;         // seconds a Beat trigger lets go at the start of each beat, so that it fires again
 	const SOUND_FALL = 0.8;        // how quickly the level a Sound trigger listens to falls back
 	const PEAKED = 4;              // power that makes a sine a Bell
-	const specOf = (step, key) => TYPES[step.t].c.find(q => q[0] === key);
+	const specOf = (step, key) => ctls(step).find(q => q[0] === key);
+	// the sliders of a step, as c in TYPES: those of a Node step are the Control nodes of its graph
+	function ctls(step) {
+		if (step.t !== 'node') return TYPES[step.t].c;
+		return step.graph.nodes.filter(n => n.type === 'param').map((n, i) => {
+			const num = (k, dflt) => typeof n.params[k] === 'number' ? n.params[k] : dflt, a = num('lo', 0), b = num('hi', 1), lo = Math.min(a, b), hi = a === b ? lo + 1 : Math.max(a, b);
+			return [n.id, n.n || 'Control ' + (i + 1), lo, hi, Math.min(hi, Math.max(lo, num('value', 0)))];
+		});
+	}
 	// is control or dropdown q (from c, or [k, ...sel[k]]) used by driver d
 	const driverUses = (d, q) => { const w = q[q.length - 1]; return typeof w !== 'function' || w(d.s); };
 	/*
@@ -119,7 +131,7 @@
 		else if (step.d) { delete step.d[key]; if (!Object.keys(step.d).length) delete step.d; }
 	}
 	function cleanDrivers(n, x) {
-		TYPES[n.t].c.forEach(([k]) => { const d = x.d && cleanDriver(x.d[k], n, k); if (d) setDriver(n, k, d); });
+		ctls(n).forEach(([k]) => { const d = x.d && cleanDriver(x.d[k], n, k); if (d) setDriver(n, k, d); });
 	}
 	// starting points of a Strobe: what its sliders are set to
 	const STROBES = {
@@ -177,6 +189,7 @@
 		if ('rough' in s) s.rough = 1;
 		if (d.kind === 'src' || d.kind === 'grp') s.blend = 0;
 		if (t === 'strobe') s.bpm = 0; // 1: Frequency is shown in beats per minute (the value stays per second)
+		if (t === 'node') return { t, p, s, n: 'Node', graph: { nodes: [], links: [] } };
 		if (t === 'group') return { t, p, s, n: 'Group', steps: [] };
 		// pal: WLED palette id, -1 = the layer's gradient; pn: its name, as ids of own gradients differ per controller
 		if (t === 'colour') { s.blend = REPLACE; return { t, p, s, pal: -1, pn: '' }; }
@@ -184,14 +197,62 @@
 		s.join = 0; // how the curve runs between its points (JOINS)
 		return { t, p, s, curve: CURVES.Up.map(q => q.slice()) };
 	}
+	/*
+		A Node step. graph: from the node editor, or a stored one; anything it does not understand is
+		left out. null when nothing is connected to its Pixel out. map: 0 = the LEDs of the layer are a
+		line, 1 = a circle (MAP_CIRCLE).
+	*/
+	const MAP_CIRCLE = 1, NODES_MAX = 80;
+	function newNode(graph, name, map) {
+		const g = cleanGraph(graph);
+		if (!g) return null;
+		const n = newStep('node');
+		n.graph = g; n.n = String(name || 'Node').slice(0, 32);
+		n.s.map = map === MAP_CIRCLE ? MAP_CIRCLE : 0;
+		if (g.nodes.some(q => q.type === 'below')) n.s.blend = REPLACE; // it changes what the steps above made
+		ctls(n).forEach(q => { n.p[q[0]] = q[4]; });
+		return n;
+	}
+	function cleanGraph(g) {
+		if (!g || !Array.isArray(g.nodes) || !Array.isArray(g.links)) return null;
+		const name = v => typeof v === 'string' && /^\w{1,24}$/.test(v), num = v => typeof v === 'number' && isFinite(v), seen = new Set(), into = new Set();
+		const nodes = g.nodes.filter(n => n && name(n.id) && name(n.type) && !seen.has(n.id) && seen.add(n.id)).slice(0, NODES_MAX).map(n => {
+			const q = { id: n.id, type: n.type, params: {} };
+			Object.keys(n.params || {}).forEach(k => { if (name(k) && num(n.params[k])) q.params[k] = n.params[k]; });
+			['x', 'y', 'vx', 'vy'].forEach(k => { if (num(n[k])) q[k] = n[k]; });
+			if (n.pv === false) q.pv = false;
+			if (n.type === 'param' && n.n) q.n = String(n.n).slice(0, 24);
+			return q;
+		});
+		const has = q => Array.isArray(q) && nodes.some(n => n.id === q[0]) && name(q[1]);
+		const links = g.links.filter(l => l && has(l.from) && has(l.to) && !into.has(l.to.join(':')) && into.add(l.to.join(':'))).map(l => ({ from: [l.from[0], l.from[1]], to: [l.to[0], l.to[1]] }));
+		const out = nodes.find(n => n.type === 'out');
+		return out && links.some(l => l.to[0] === out.id) ? { nodes, links } : null;
+	}
+	const COLOR_NODES = ['hsv', 'rgb', 'palette', 'belowcolor', 'feedback'];
+	const linkTo = (g, id, port) => (g.links.find(l => l.to[0] === id && l.to[1] === port) || {}).from;
+	// does node id of graph g give a color (as LSGraph.compile sees it): a color node, or a Multiply that dims one
+	function givesColour(g, id, depth = 0) {
+		const n = g.nodes.find(q => q.id === id);
+		if (!n || depth > 32) return false;
+		return COLOR_NODES.includes(n.type) || (n.type === 'mul' && ['a', 'b'].some(p => { const l = linkTo(g, id, p); return !!l && givesColour(g, l[0], depth + 1); }));
+	}
+	const outOf = g => { const o = g.nodes.find(n => n.type === 'out'); return o && linkTo(g, o.id, 'color'); };
+	// why graph g cannot be a step, or ''
+	function nodeTrouble(g) {
+		if (g.nodes.some(n => n.type === 'feedback')) return 'Feedback does not work inside a step: add a Trail step to the layer instead';
+		if (g.nodes.some(n => n.type === 'belowcolor')) return 'Color below does not work inside a step: use Layer below, its brightness';
+		return '';
+	}
 	function newStack() { return { v: VERSION, steps: [newStep('noise'), newStep('level'), newStep('colour')] }; }
 	// keeps what build() understands of a stored stack; null when it is not one
 	const GROUP_DEPTH = 3; // groups inside groups
 	function clean(st, depth = 0) {
 		if (!st || !Array.isArray(st.steps)) return null;
 		const steps = st.steps.filter(x => x && TYPES[x.t] && x.t !== 'out').map(x => {
-			const n = newStep(x.t);
-			TYPES[x.t].c.forEach(([k, , lo, hi]) => { const v = x.p && x.p[k]; if (typeof v === 'number' && isFinite(v)) n.p[k] = Math.min(hi, Math.max(lo, v)); });
+			const n = x.t === 'node' ? newNode(x.graph, x.n) : newStep(x.t);
+			if (!n) return null;
+			ctls(n).forEach(([k, , lo, hi]) => { const v = x.p && x.p[k]; if (typeof v === 'number' && isFinite(v)) n.p[k] = Math.min(hi, Math.max(lo, v)); });
 			Object.keys(n.s).forEach(k => { const v = x.s && x.s[k]; if (Number.isInteger(v) && v >= 0) n.s[k] = v; });
 			cleanDrivers(n, x);
 			if (n.curve) n.curve = cleanCurve(x.curve);
@@ -202,7 +263,7 @@
 				n.steps = inner ? inner.steps.filter(canGroup) : [];
 			}
 			return n;
-		}).filter(x => x.t !== 'group' || x.steps.length);
+		}).filter(x => x && (x.t !== 'group' || x.steps.length));
 		const res = { v: VERSION, steps: order(steps) }, out = newStep('out');
 		if (st.out && !depth) { cleanDrivers(out, st.out); if (out.d) res.out = out; }
 		return res;
@@ -212,15 +273,15 @@
 	const isCol = x => TYPES[x.t].kind === 'col';
 	const canGroup = x => isVal(x) || isCol(x);
 	// does the step bring colors of its own
-	const coloured = x => isCol(x) || (x.t === 'group' && x.steps.some(coloured));
+	const coloured = x => isCol(x) || (x.t === 'group' && x.steps.some(coloured)) || (x.t === 'node' && givesColour(x.graph, (outOf(x.graph) || [])[0]));
 	function order(steps) {
 		const kind = x => TYPES[x.t].kind;
 		const vals = steps.filter(isVal);
 		return steps.filter(x => kind(x) === 'fx').slice(0, 1).concat(vals, steps.filter(isCol), steps.filter(x => kind(x) === 'fb').slice(0, 1));
 	}
 	// can a step of type t be added
-	function canAdd(st, t) { const k = TYPES[t].kind; return k !== 'out' && (k !== 'fb' && k !== 'fx') || !st.steps.some(x => TYPES[x.t].kind === k); }
-	const label = step => step.t === 'group' ? step.n : TYPES[step.t].label;
+	function canAdd(st, t) { const k = TYPES[t].kind; return k !== 'out' && ((k !== 'fb' && k !== 'fx') || !st.steps.some(x => TYPES[x.t].kind === k)); }
+	const label = step => step.t === 'group' || step.t === 'node' ? step.n : TYPES[step.t].label;
 	/*
 		combine(steps, picked, name) puts neighboring value and Color steps into one Group in their
 		place and returns it; null when they are not neighbors. The Group takes over the first one's
@@ -247,6 +308,7 @@
 		if (step.t === 'group') return step.steps.map(label).join(' · ');
 		const d = TYPES[step.t], r = v => Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 100) / 100;
 		if (step.t === 'strobe') return step.s.bpm ? Math.round(step.p.freq * 60) + ' BPM' : r(step.p.freq) + ' per second';
+		if (step.t === 'node') return [d.sel.map[1][step.s.map]].concat(ctls(step).map(q => q[1] + ' ' + r(step.p[q[0]]))).join(' · ');
 		return (step.t === 'colour' && step.s.from ? d.sel.from[1][step.s.from] + ' · ' : '') + d.c.filter(q => !['amount', 'dScale', 'dSpeed'].includes(q[0]) && uses(step, q[0])).map(([k, label]) => label + ' ' + r(step.p[k])).join(' · ');
 	}
 
@@ -403,6 +465,71 @@
 			const over = s.blend === MULTIPLY || s.blend === OVERLAY ? grad : drawn(), t = ctl('amount');
 			col = col.map((a, k) => node('mix', { a, b: join(a, over[k], s.blend), t }));
 		};
+		/*
+			A Node step: its graph copied into this one. Position, and every x, y or i that reads the
+			LED's position by itself, is the LED's place on the line or the circle; Control nodes are the
+			step's sliders; Layer below is what the steps above made. Colors come out as red, green and
+			blue so that they can be blended, except when they are all the layer shows.
+		*/
+		const READS_POS = { ramp: ['x', 'y'], noisegen: ['x', 'y'], gradient: ['i'] };
+		const embed = step => {
+			const g = step.graph, made = {}, busy = new Set(), under = val, round = step.s.map === MAP_CIRCLE;
+			// LED 0 at the top, then clockwise, like the rings of the previz
+			const px = round ? node('wave', { x: X }) : X, py = round ? node('wave', { x: node('sub', { a: X, b: 0.25 }) }) : Y;
+			ctls(step).forEach(q => { made[q[0]] = ctl(q[0]); });
+			const byId = id => g.nodes.find(n => n.id === id);
+			// output [id, port] of the graph as a source here: [node, port], or a number
+			const take = ref => {
+				const n = byId(ref[0]);
+				if (!n || busy.has(n.id)) return 0;
+				if (n.type === 'position') return ref[1] === 'y' ? py : px;
+				if (n.type === 'param') return made[n.id];
+				if (n.type === 'below') return under || 1;
+				if (!made[n.id]) {
+					const ins = {};
+					busy.add(n.id);
+					if (round) (READS_POS[n.type] || []).forEach(k => { ins[k] = k === 'y' ? py : px; });
+					g.links.forEach(l => { if (l.to[0] === n.id) ins[l.to[1]] = take(l.from); });
+					busy.delete(n.id);
+					made[n.id] = node(n.type, ins, n.params)[0];
+				}
+				return [made[n.id], ref[1]];
+			};
+			const inp = (n, k, dflt) => { const l = linkTo(g, n.id, k); return l ? take(l) : typeof n.params[k] === 'number' ? n.params[k] : dflt; };
+			const mul = (a, b) => a === 1 ? b : b === 1 ? a : typeof a === 'number' && typeof b === 'number' ? a * b : node('mul', { a, b });
+			const c01 = v => typeof v === 'number' ? Math.min(1, Math.max(0, v)) : node('clamp', { x: v, lo: 0, hi: 1 });
+			const solid = v => typeof v === 'number' ? node('value', {}, { value: v }) : v;
+			let ref = outOf(g), dim = 1;
+			if (!givesColour(g, ref[0])) { joinAll(solid(c01(take(ref))), null, step.s.blend); return; }
+			let n = byId(ref[0]);
+			for (let hop = 0; n && n.type === 'mul' && hop < 32; hop++) { // Multiplys that dim the color
+				const a = linkTo(g, n.id, 'a'), isA = !!a && givesColour(g, a[0]);
+				dim = mul(dim, inp(n, isA ? 'b' : 'a', 1));
+				n = byId((isA ? a : linkTo(g, n.id, 'b'))[0]);
+			}
+			const alone = !val && !col && step === last;
+			let rgb;
+			if (n.type === 'rgb') rgb = ['r', 'g', 'b'].map(k => c01(mul(inp(n, k, 1), dim)));
+			else if (n.type === 'hsv') {
+				const h = inp(n, 'h', 0), sat = inp(n, 's', 1), v = mul(inp(n, 'v', 1), dim);
+				if (alone) { colour = node('hsv', { h, s: sat, v }, {}, 'color'); return; }
+				const bright = c01(v);
+				rgb = [0, 2 / 3, 1 / 3].map(off => {
+					const six = node('mul', { a: node('fract', { x: node('add', { a: h, b: off }) }), b: 6 });
+					const hue = c01(node('sub', { a: node('abs', { x: node('sub', { a: six, b: 3 }) }), b: 1 }));
+					return mul(node('mix', { a: 1, b: hue, t: sat }), bright);
+				});
+			} else if (n.type === 'palette') {
+				const v = mul(inp(n, 'v', 1), dim), speed = inp(n, 'speed', 0), offset = inp(n, 'offset', 0), pal = { pal: n.params.pal >= 0 ? n.params.pal : -1 };
+				let i = mul(linkTo(g, n.id, 'i') ? inp(n, 'i', 0) : px, inp(n, 'repeat', 1));
+				if (offset !== 0) i = node('add', { a: i, b: offset });
+				if (speed !== 0) i = node('add', { a: i, b: node('time', { rate: speed }, {}, 't') });
+				if (alone) { colour = node('palette', { i, v }, pal, 'color'); return; }
+				const id = node('gradient', { i }, pal)[0], bright = c01(v);
+				rgb = ['r', 'g', 'b'].map(ch => mul([id, ch], bright));
+			} else return; // nodeTrouble() keeps the others out
+			joinAll(node('max', { a: node('max', { a: rgb[0], b: rgb[1] }), b: rgb[2] }), rgb.map(solid), step.s.blend);
+		};
 		// runs steps over val; a group runs its own steps from nothing, then joins like one step
 		const runSteps = steps => steps.forEach(step => {
 			at = step;
@@ -410,6 +537,8 @@
 			if (kind === 'fx') {
 				val = node('below', {}, {}, 'bright');
 				fx = true;
+			} else if (step.t === 'node') {
+				embed(step);
 			} else if (kind === 'grp') {
 				const v0 = val, c0 = col;
 				val = col = null;
@@ -456,6 +585,6 @@
 		return { graph: { v: 1, name: name || 'Stack', nodes, links }, controls, beats };
 	}
 
-	return { VERSION, TYPES, DRIVERS, ON_BEAT, ON_SOUND, ON_BUTTON, driverUses, newDriver, driverOf, setDriver, BLENDS, COLOUR_BLENDS, STROBES, IN_BPM, CURVES, CURVE_MAX, JOINS, cleanCurve, curveAt, newStep, newStack, isVal, isCol, canGroup, coloured, label, combine, ungroup, clean, order, canAdd, uses, setMode, summary, build };
+	return { VERSION, TYPES, DRIVERS, ON_BEAT, ON_SOUND, ON_BUTTON, driverUses, newDriver, driverOf, setDriver, BLENDS, COLOUR_BLENDS, STROBES, IN_BPM, CURVES, CURVE_MAX, JOINS, cleanCurve, curveAt, newStep, newNode, nodeTrouble, MAP_CIRCLE, ctls, newStack, isVal, isCol, canGroup, coloured, label, combine, ungroup, clean, order, canAdd, uses, setMode, summary, build };
 });
 // AI: end

@@ -330,7 +330,7 @@
 	def('trigger', 'Inputs', 'Trigger', [['input', 0], ['threshold', 0.5], ['amplitude', 1]], ['out'], null,
 		'An envelope, 0 to 1: when input rises above threshold it goes up (attack), stays (hold), falls to sustain (decay) while input stays above, and fades out (release) when it drops. Input must be the same for every LED (sound, pad, macros, time, LFO).');
 	def('param', 'Inputs', 'Control', [], ['out'], null,
-		'A value you can change while the effect plays (stack sliders and Play pins use these), without saving the graph again.');
+		'A slider: a value you can change while the effect plays. In a step of a layer it is one of the step\'s sliders, with the name and the ends set here.');
 	def('clock', 'Inputs', 'Clock', [['rate', 1]], ['out'], null,
 		'Time that grows by rate per second. Unlike Time × rate, changing the rate speeds it up or slows it from where it is, with no jump.');
 	def('below', 'Inputs', 'Layer below', [], ['bright'], () => [OP.SRC],
@@ -380,7 +380,7 @@
 		'Layered noise, 0 to 1: FBM, smooth, ridge or billow. Octaves add finer detail (each costs time on the controller). x and y default to the LED position.');
 	def('gradient', 'Generate', 'Gradient channels', [['i', 0]], ['r', 'g', 'b'], null,
 		'Red, green and blue of a gradient at i, each 0 to 1. As numbers they can be mixed or blended with another gradient; put them together again with RGB. Unconnected, i is the LED position across.');
-	def('out', 'Output', 'Pixel out', [['color', 0]], [], null, 'The color of each LED.');
+	def('out', 'Output', 'Pixel out', [['color', 0]], [], null, 'The color of each LED. A number shows as gray: 0 black, 1 white.');
 
 	// editor hints: dropdown params (stored as the option index) and slider ranges
 	T.feedback.select = { mode: FB_MODES };
@@ -407,19 +407,16 @@
 	};
 	Object.keys(ranges).forEach(k => { T[k].ranges = ranges[k]; });
 
+	// a ramp that moves along the LEDs, colored by the gradient
 	function newGraph(name) {
 		return {
 			v: VERSION, name: name || 'Untitled', nodes: [
-				{ id: 'n1', type: 'position', x: 40, y: 60, params: {} },
-				{ id: 'n2', type: 'time', x: 40, y: 200, params: { rate: 0.2 } },
-				{ id: 'n3', type: 'add', x: 240, y: 120, params: {} },
-				{ id: 'n4', type: 'hsv', x: 440, y: 120, params: { s: 1, v: 1 } },
-				{ id: 'n5', type: 'out', x: 640, y: 140, params: {} }
+				{ id: 'n1', type: 'ramp', x: 40, y: 60, params: { speed: 0.2 } },
+				{ id: 'n2', type: 'palette', x: 270, y: 60, params: {} },
+				{ id: 'n3', type: 'out', x: 500, y: 60, params: {} }
 			], links: [
-				{ from: ['n1', 'x'], to: ['n3', 'a'] },
-				{ from: ['n2', 't'], to: ['n3', 'b'] },
-				{ from: ['n3', 'out'], to: ['n4', 'h'] },
-				{ from: ['n4', 'color'], to: ['n5', 'color'] }
+				{ from: ['n1', 'out'], to: ['n2', 'i'] },
+				{ from: ['n2', 'color'], to: ['n3', 'color'] }
 			]
 		};
 	}
@@ -692,10 +689,9 @@
 			if (!pt) return { code: [], errors: ['no node'], ops: 0 };
 			if (pt.group === 'Color' || pn.type === 'out' || (pn.type === 'mul' && givesColour(pn.id))) {
 				// preview a color node as if it fed Pixel out (feedback shows its input)
-				let c = pn.type === 'out' ? null : pn;
-				while (c && c.type === 'feedback') { const l = linkTo[c.id + ':color']; c = l && byId[l[0]]; }
-				if (pn.type === 'out') { const l = linkTo[pn.id + ':color']; c = l && byId[l[0]]; while (c && c.type === 'feedback') { const m = linkTo[c.id + ':color']; c = m && byId[m[0]]; } }
-				linkTo[out.id + ':color'] = c ? [c.id, 'color'] : undefined;
+				let c = pn.type === 'out' ? linkTo[pn.id + ':color'] : [pn.id, 'color'];
+				for (let hop = 0; c && byId[c[0]] && byId[c[0]].type === 'feedback'; hop++) c = hop > 32 ? undefined : linkTo[c[0] + ':color'];
+				linkTo[out.id + ':color'] = c;
 			} else {
 				value(probe.id, probe.port);
 				code.push(OP.STORE, PROBE_REG, OP.LOAD, PROBE_REG, OP.LOAD, PROBE_REG, OP.LOAD, PROBE_REG, OP.OUT_RGB, OP.END);
@@ -731,7 +727,12 @@
 			dimBy(dims);
 			code.push(OP.OUT_PAL);
 		}
-		else errors.push(cn.type === 'mul' ? 'Pixel out needs a color: Multiply has only numbers here' : 'Pixel out needs an HSV, RGB or Palette node');
+		else if (cn.type === 'out') errors.push('Loop through Pixel out');
+		else { // a number: gray
+			const r = tmpReg();
+			value(src[0], src[1]);
+			code.push(OP.STORE, r, OP.LOAD, r, OP.LOAD, r, OP.LOAD, r, OP.OUT_RGB);
+		}
 		code.push(OP.END);
 		if (code.length > MAX_CODE) errors.push(`Graph is too big (${code.length} of ${MAX_CODE})`);
 		if (!probe) g.nodes.forEach(n => { if (n.type === 'feedback' && !hasFb) errors.push('Feedback must connect straight to Pixel out'); });
