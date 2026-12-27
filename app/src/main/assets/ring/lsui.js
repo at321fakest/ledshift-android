@@ -23,8 +23,8 @@
 	const DEFAULTS = { theme: 'graphite', accent: 'amber', pix: 'dot', glow: 1, live: true, bg: 0, bgView: 'flat', logo: 'fade', gchip: 'pill', corners: 'round', border: 'auto', text: 'theme', font: 'system', hideFx: [], hidePal: [], fxType: {} };
 	// corners of cards, buttons and fields: as each page draws them, small, or square
 	const CORNERS = { round: 'Rounded', soft: 'Soft', square: 'Square' };
-	// card borders: auto = the gradient when the accent is one, else the theme's line; or always one of these
-	const BORDERS = { auto: 'Automatic', accent: 'Accent', line: 'Subtle', white: 'White', none: 'None' };
+	// card borders: auto = the accent (or its gradient), softened; or always one of these
+	const BORDERS = { auto: 'Automatic', accent: 'Bright', line: 'Gray', white: 'White', none: 'None' };
 	// text color; accent uses the accent (the first color of a gradient accent)
 	const TEXTS = { theme: { n: 'Theme' }, white: { n: 'White', c: '#FFFFFF' }, warm: { n: 'Warm white', c: '#F4EADB' }, cool: { n: 'Cool white', c: '#E2ECFF' }, accent: { n: 'Accent' } };
 	// fonts the phone has built in (Android names first, then fallbacks for other systems)
@@ -161,22 +161,38 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 	}
 
 	/*
-		With the previz behind the page (lslive.js, background()) cards let it through. A gradient
-		border is then drawn on its own, as it would show through the card.
+		Layers and Play (html.ls-flat) are drawn in thin lines on the page's color: cards have no fill, so the
+		previz behind the page (lslive.js, background()) looks the same all over. --cb is the line of a card:
+		the accent, softened, or what the Card borders setting says. A gradient line is drawn as a layer of
+		its own, masked to the edge. The page's own style follows this one, so rules need to be a little more specific; :where()
+		adds nothing, so that chosen buttons keep their color.
 	*/
-	(function backStyle() {
-		const css = document.createElement('style');
+	(function flatStyle() {
+		const css = document.createElement('style'), F = 'html:where(.ls-flat)', IN = ':where(main, #pin, #grpRow, #pages)';
+		const box = p => ['main .card', '#pin .bar', '#pad', '.w'].map(x => p.split('@').join(x)).join(', ');
 		css.textContent = `
 canvas.ls-back { position: fixed; z-index: -1; left: 0; right: 0; top: 50%; width: 100%; transform: translateY(-50%); pointer-events: none; mix-blend-mode: screen; }
-.ls-bg { --glass: color-mix(in srgb, var(--s1) 50%, transparent); }
 .ls-bg body { background: transparent; }
-.ls-bg main .card, .ls-bg #pin .bar, .ls-bg #pad, .ls-bg .w { background: var(--glass); }
-.ls-bg main .step { background: color-mix(in srgb, var(--s2) 55%, transparent); }
-.ls-bg nav { background: color-mix(in srgb, var(--bar) 70%, transparent); }
-.ls-bg.ls-gb main .card, .ls-bg.ls-gb #pad, .ls-bg.ls-gb .w { background: var(--glass) !important; }
-.ls-bg.ls-gb main .card { position: relative; }
-.ls-bg.ls-gb main .card::after, .ls-bg.ls-gb #pad::after, .ls-bg.ls-gb .w::after { content: ""; position: absolute; inset: 0; padding: 1px; border-radius: inherit; background: var(--acc-grad) fixed; pointer-events: none;
+.ls-flat { --cb: color-mix(in srgb, var(--acc) 40%, transparent); }
+.ls-flat.ls-bd-accent { --cb: var(--acc); }
+.ls-flat.ls-bd-line { --cb: var(--line); }
+.ls-flat.ls-bd-white { --cb: rgba(255,255,255,.75); }
+.ls-flat.ls-bd-none { --cb: transparent; }
+${box(F + ' @')} { background: none; border-color: var(--cb); }
+${F} main .card.sel { border-color: var(--acc); }
+${F} main .step, ${F} main .step .step, ${F} main .drvbox, ${F} main .lyr { background: none; }
+${F} ${IN} button { background: none; }
+${F} :where(main) select, ${F} :where(main) input:not([type=range]):not([type=checkbox]):not([type=color]) { background: none; }
+${F} option { background: var(--s1); }
+${F} ${IN} canvas.live { background: none; }
+${F} #lookBar button:not(.pri), ${F} #grpRow button:not(.on), ${F} #pages button:not(.on) { border-color: var(--cb); }
+${F} nav { background: none; border-top-color: var(--cb); }
+${box('.ls-flat.ls-gb @')} { background: none !important; }
+.ls-flat.ls-gb main .card, .ls-flat.ls-gb #pin .bar { position: relative; border-color: transparent; }
+${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; padding: 1px; border-radius: inherit; background: var(--acc-grad) fixed; opacity: .6; pointer-events: none;
 	-webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+.ls-flat.ls-gb main .card.sel::after { opacity: 1; }
+.ls-flat.ls-grad nav button.on:not(.grd):not(.acc) { background: none !important; color: var(--acc) !important; }
 `;
 		document.head.appendChild(css);
 	})();

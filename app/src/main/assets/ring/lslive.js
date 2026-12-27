@@ -478,6 +478,7 @@
 		are drawn without a map (LSMap.RING_VIEWS). pieces = [[first LED, end], ...], len = LED count.
 	*/
 	let back = null;
+	const backLevel = v => v * 0.3; // the setting goes to 1; more than this would drown the text on it
 	function background(host, pieces, len) {
 		const s = ui(), on = +s.bg > 0 && liveOn() && len > 0, de = document.documentElement;
 		de.classList.toggle('ls-bg', on);
@@ -492,7 +493,7 @@
 			back = attach(cv, host, { len, maxH: Math.max(200, innerHeight * 0.7), rings: pieces.length ? pieces : [[0, len]], view: s.bgView });
 			back.key = key;
 		}
-		back.canvas.style.opacity = s.bg;
+		back.canvas.style.opacity = backLevel(s.bg);
 	}
 
 	function setMap(m) { map = m; subs.forEach(s => { s.lay = layout(s); }); schedule(); }
@@ -503,6 +504,6 @@
 	});
 	window.addEventListener('resize', schedule);
 
-	root.LSLive = { attach, background, paint, whitePaint, ripples, brush, BRUSH, blast, clearPaint, painted, setMap, redraw: schedule };
+	root.LSLive = { attach, background, backLevel, paint, whitePaint, ripples, brush, BRUSH, blast, clearPaint, painted, setMap, redraw: schedule };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

@@ -50,7 +50,7 @@ h2 span { font-weight: 400; letter-spacing: .04em; text-transform: none; }
 html.ls-soft *, html.ls-soft *::before, html.ls-soft *::after { border-radius: 4px !important; }
 html.ls-sq *, html.ls-sq *::before, html.ls-sq *::after { border-radius: 0 !important; }
 html.ls-soft #scan i, html.ls-sq #scan i { border-radius: 50% !important; }
-.card { background: var(--s1); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; }
+.card { border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; }
 .all { display: grid; gap: 4px; margin-top: 6px; }
 .all .line, .row .line { display: flex; align-items: center; gap: 10px; }
 .all b { flex: 1; font-size: 15px; }
@@ -171,7 +171,7 @@ function applyLook(s) {
 	document.documentElement.classList.toggle('ls-soft', s.corners === 'soft');
 	document.documentElement.classList.toggle('ls-sq', s.corners === 'square');
 	// card borders, text color and font (same choices as Settings in the controller's pages)
-	const bd = { accent: acc, white: 'rgba(255,255,255,.75)', none: 'transparent' }[s.border];
+	const bd = s.border === 'line' ? '' : { accent: acc, white: 'rgba(255,255,255,.75)', none: 'transparent' }[s.border] || `color-mix(in srgb, ${acc} 40%, transparent)`;
 	if (bd) st.setProperty('--line', bd); else st.removeProperty('--line');
 	const txc = { white: '#FFFFFF', warm: '#F4EADB', cool: '#E2ECFF', accent: acc }[s.text];
 	if (txc) st.setProperty('--tx', txc);
