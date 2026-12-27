@@ -312,6 +312,7 @@ button.icon svg { width: 22px; height: 22px; }
 .swrow button.on:not(.acc):not(.grd) { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
 .logo { font-weight: 300; letter-spacing: .18em; font-size: 22px; padding: 4px 0; width: fit-content; }
 .logo b { font-weight: 700; }
+@media (prefers-reduced-motion: no-preference) { @keyframes ls-logo { from { background-position: 200% 0; } to { background-position: 0 0; } } }
 .prog { height: 6px; border-radius: 3px; background: var(--s2); overflow: hidden; }
 .prog div { height: 100%; width: 0; background: var(--acc); }
 /* sequence editor */
@@ -3774,11 +3775,13 @@ function updSettings() {
 	logo.style.cssText = sw; logo.firstChild.style.cssText = sa; logo.lastChild.style.cssText = sb;
 	lg.appendChild(chipRow(Object.keys(LSUI.LOGOS).map(k => [k, LSUI.LOGOS[k]]), ui.logo, v => keep({ logo: v })));
 	if (ui.logo === 'whitegrad' || ui.logo === 'grad' || ui.logo === 'fade') {
+		lg.appendChild(el('h2', '', 'Color flow'));
+		lg.appendChild(chipRow([0, 12, 6, 3].map(k => [k, LSUI.LOGO_MOVES[k]]), +ui.logoMove, v => keep({ logoMove: +v })));
 		lg.appendChild(el('h2', '', 'Logo gradient'));
 		lg.lastChild.style.marginTop = '6px';
 		const row = gradRow(), mine = ui.logoGrad && ui.logoGrad.n;
 		if (ui.accent === 'grad' && ui.grad) row.appendChild(gradBtn({ n: 'Same as accent', stops: ui.grad.stops }, !mine, () => keep({ logoGrad: null })));
-		Object.values(LSUI.LOGO_GRADS).concat(pgrads).forEach(gr => row.appendChild(gradBtn(gr, mine === gr.n || (!mine && ui.accent !== 'grad' && gr.n === 'Aurora'), () => keep({ logoGrad: gr }))));
+		Object.values(LSUI.LOGO_GRADS).concat(pgrads.filter(p => !Object.values(LSUI.LOGO_GRADS).some(g => g.n === p.n))).forEach(gr => row.appendChild(gradBtn(gr, mine === gr.n || (!mine && ui.accent !== 'grad' && gr.n === 'Hologram'), () => keep({ logoGrad: gr }))));
 		lg.appendChild(row);
 	}
 	box.appendChild(lg);

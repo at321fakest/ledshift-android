@@ -20,7 +20,7 @@
 		ember: { n: 'Ember', bg: '#0E0B0A', bar: '#120E0C', s1: '#1A1513', s2: '#241D1A', line: '#3A2E28', tx: '#EFE6E1', mut: '#A8978E' }
 	};
 	const ACCENTS = { amber: '#FFB547', coral: '#FF7A5C', magenta: '#FF4FA3', violet: '#A98BFF', cyan: '#3CCBFF', lime: '#A6E35D', white: '#EDEDED' };
-	const DEFAULTS = { theme: 'graphite', accent: 'amber', pix: 'dot', glow: 1, live: true, bg: 0, bgView: 'flat', logo: 'fade', gchip: 'pill', corners: 'round', border: 'auto', text: 'theme', font: 'system', hideFx: [], hidePal: [], fxType: {} };
+	const DEFAULTS = { theme: 'graphite', accent: 'amber', pix: 'dot', glow: 1, live: true, bg: 0, bgView: 'flat', logo: 'fade', logoMove: 6, gchip: 'pill', corners: 'round', border: 'auto', text: 'theme', font: 'system', hideFx: [], hidePal: [], fxType: {} };
 	// corners of cards, buttons and fields: as each page draws them, small, or square
 	const CORNERS = { round: 'Rounded', soft: 'Soft', square: 'Square' };
 	// card borders: auto = the accent (or its gradient), softened; or always one of these
@@ -43,6 +43,7 @@
 	const GCHIPS = { pill: 'Pill', strip: 'Strip', swatch: 'Swatch', list: 'List', tile: 'Tiles', wide: 'Wide', full: 'Filled' };
 	// built-in logo gradients (the controller's palettes can be picked too)
 	const LOGO_GRADS = {
+		hologram: { n: 'Hologram', stops: [[0, '#FF6EC7'], [51, '#7B68EE'], [102, '#00CED1'], [153, '#98FB98'], [204, '#FFB6C1'], [255, '#DDA0DD']] },
 		aurora: { n: 'Aurora', stops: [[0, '#6EF2C3'], [128, '#58A6FF'], [255, '#B97CFF']] },
 		sunrise: { n: 'Sunrise', stops: [[0, '#FFD36E'], [128, '#FF7A5C'], [255, '#FF4FA3']] },
 		ice: { n: 'Ice', stops: [[0, '#E8F6FF'], [128, '#7FD4FF'], [255, '#5B7CFF']] },
@@ -51,13 +52,26 @@
 	// white (or the text color) for the first part of the word, then the gradient
 	function fadeCss(tx, stops) { return 'linear-gradient(90deg,' + tx + ' 0%,' + tx + ' 38%,' + stops.map(([p, c]) => c + ' ' + (55 + p / 255 * 45).toFixed(1) + '%').join(',') + ')'; }
 	function gradCss(stops, deg) { return 'linear-gradient(' + (deg || 90) + 'deg,' + stops.map(([p, c]) => c + ' ' + (p / 2.55).toFixed(1) + '%').join(',') + ')'; }
-	// gradient the logo uses: its own pick, else the gradient accent, else Aurora
-	function logoGrad(s) { return (s.logoGrad && s.logoGrad.stops) || (s.accent === 'grad' && s.grad && s.grad.stops) || LOGO_GRADS.aurora.stops; }
+	/*
+		The logo's gradient flowing through SHIFT (keyframes ls-logo, not with reduced motion): there and
+		back again, twice as wide as the word, so the loop has no seam. from: SHIFT starts in that color. The app's
+		start screen (launcher.html) has a copy.
+	*/
+	const LOGO_MOVES = { 0: 'Still', 12: 'Slow', 6: 'Normal', 3: 'Fast' }; // seconds for a round
+	function flowCss(stops, secs, from) {
+		const loop = stops.map(([p, c]) => c + ' ' + (p / 5.1).toFixed(1) + '%').concat(stops.slice().reverse().map(([p, c]) => c + ' ' + (100 - p / 5.1).toFixed(1) + '%'));
+		return `background:${from ? `linear-gradient(90deg,${from} 4%,transparent 34%) 0 0/100% 100%,` : ''}linear-gradient(90deg,${loop.join(',')}) 0 0/200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:ls-logo ${secs}s linear infinite`;
+	}
+	// gradient the logo uses: its own pick, else the gradient accent, else Hologram
+	function logoGrad(s) { return (s.logoGrad && s.logoGrad.stops) || (s.accent === 'grad' && s.grad && s.grad.stops) || LOGO_GRADS.hologram.stops; }
 	// inline styles for the logo under settings s: [LED part, SHIFT part, the whole logo]
 	function logoStyle(s) {
 		const t = THEMES[s.theme] || THEMES.graphite, acc = s.accent === 'grad' && s.grad ? s.grad.stops[0][1] : ACCENTS[s.accent] || ACCENTS.amber;
 		const clip = g => `background:${g};-webkit-background-clip:text;background-clip:text;color:transparent`;
-		const g = gradCss(logoGrad(s));
+		const g = gradCss(logoGrad(s)), secs = +s.logoMove;
+		if (secs && s.logo === 'whitegrad') return [`color:${t.tx}`, flowCss(logoGrad(s), secs), ''];
+		if (secs && s.logo === 'fade') return [`color:${t.tx}`, flowCss(logoGrad(s), secs, t.tx), ''];
+		if (secs && s.logo === 'grad') return ['color:transparent', 'color:transparent', flowCss(logoGrad(s), secs)];
 		if (s.logo === 'white') return [`color:${t.tx}`, `color:${t.tx}`, ''];
 		if (s.logo === 'whitegrad') return [`color:${t.tx}`, clip(g), ''];
 		if (s.logo === 'fade') return ['color:transparent', 'color:transparent', clip(fadeCss(t.tx, logoGrad(s)))];
@@ -71,7 +85,11 @@
 		try { s = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
 		// the map editor kept the pixel style on its own before settings existed
 		if (!s.pix) { try { const p = localStorage.getItem('lsmap-pix'); if (p) s.pix = p; else delete s.pix; } catch (e) {} }
-		return Object.assign({}, DEFAULTS, s);
+		return Object.assign({}, DEFAULTS, holoLogo(s));
+	}
+	// settings from before the logo moved: it starts in Hologram, whatever still one was picked (launcher.html does the same)
+	function holoLogo(s) {
+		return s.logoMove != null ? s : Object.assign({}, s, { logoGrad: LOGO_GRADS.hologram, logo: !s.logo || s.logo === 'accent' || s.logo === 'white' ? 'fade' : s.logo });
 	}
 
 	function apply(s) {
@@ -458,6 +476,6 @@ ${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; p
 	}
 
 	apply();
-	root.LSUI = { STEPS, isSteps, stepsOf, spread, tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, selectMsg, renderChips };
+	root.LSUI = { STEPS, isSteps, stepsOf, spread, tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, LOGO_MOVES, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, selectMsg, renderChips };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end
