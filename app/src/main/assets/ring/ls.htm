@@ -343,6 +343,16 @@ button.icon svg { width: 22px; height: 22px; }
 .sqcols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 .sqcols > * { height: 44px; min-height: 0; border-radius: 12px; padding: 0; border: 1px solid var(--line); width: 100%; }
 .sqcols > .on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--acc); }
+/* the gradient as a slider: --g the gradient, --ga and --gb its ends (under the knob's half at each side), --kc the color at the knob */
+#seqShadeRow { margin: -2px 0; }
+#seqShade { display: block; height: 44px; }
+#seqShade::-webkit-slider-runnable-track { height: 26px; border-radius: 13px; opacity: 1; background: var(--g) center/calc(100% - 34px) 100% no-repeat, linear-gradient(90deg, var(--ga) 50%, var(--gb) 50%); }
+#seqShade::-moz-range-track { height: 26px; border-radius: 13px; background: var(--g) center/calc(100% - 34px) 100% no-repeat, linear-gradient(90deg, var(--ga) 50%, var(--gb) 50%); }
+#seqShade::-moz-range-progress { background: none; }
+#seqShade::-webkit-slider-thumb { width: 34px; height: 34px; margin-top: -4px; background: var(--kc); border: 3px solid #fff; box-shadow: 0 1px 5px #000a; }
+#seqShade::-moz-range-thumb { box-sizing: border-box; width: 34px; height: 34px; background: var(--kc); border: 3px solid #fff; box-shadow: 0 1px 5px #000a; }
+#seqShade:not(.on)::-webkit-slider-thumb { border-color: #ffffff80; }
+#seqShade:not(.on)::-moz-range-thumb { border-color: #ffffff80; }
 #seqTempo { display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; gap: 8px; }
 #seqTempo button { padding: 0; height: 60px; font-size: 22px; touch-action: manipulation; }
 #seqTap { display: flex; flex-direction: column; align-items: center; justify-content: center; }
@@ -3403,7 +3413,7 @@ function drawSeq() {
 		<label class="line"><span class="grow">Random layer<span class="mut" style="display:block">A new layer for every step, each time around</span></span><span class="sw"><input type="checkbox" id="seqRn"><span></span></span></label>
 		<label class="line" id="seqNrRow"><span class="grow">No repeats<span class="mut" style="display:block">Every layer plays once before one comes again</span></span><span class="sw"><input type="checkbox" id="seqNr"><span></span></span></label>
 		<div class="line"><span class="mut grow">Beats in the loop</span><button data-a="less" aria-label="One beat less" style="width:48px;padding:0;font-size:20px">−</button><b id="seqN" style="min-width:22px;text-align:center"></b><button data-a="more" aria-label="One beat more" style="width:48px;padding:0;font-size:20px">+</button></div>
-		<div class="sqkinds"></div><label class="line" id="seqFireRow"><span class="grow">Fire<span class="mut" style="display:block">White-hot head, flickering tail, sparks left behind</span></span><span class="sw"><input type="checkbox" id="seqFire"><span></span></span></label><div class="sqways"></div><div class="sqcols"></div><div id="seqVals" style="display:grid;gap:4px"></div>
+		<div class="sqkinds"></div><label class="line" id="seqFireRow"><span class="grow">Fire<span class="mut" style="display:block">White-hot head, flickering tail, sparks left behind</span></span><span class="sw"><input type="checkbox" id="seqFire"><span></span></span></label><div class="sqways"></div><div class="sqcols"></div><div id="seqShadeRow"><input type="range" id="seqShade" min="0" max="255" aria-label="Color from the gradient"></div><div id="seqVals" style="display:grid;gap:4px"></div>
 		<div class="pairbtns"><button data-a="clear">Clear</button></div>`;
 	seqLive = LSLive.attach(box.querySelector('canvas'), cur, { len: ledCount(c), maxH: Math.max(120, Math.min(210, innerHeight * 0.24)), stripH: 34, rings: rings, view: LSUI.get().bgView });
 	const act = (a, fn) => { box.querySelector(`[data-a=${a}]`).onclick = fn; };
@@ -3548,6 +3558,43 @@ function gradColors(id, n) {
 	add(Array.from({ length: 41 }, (_, i) => ({ x: i * 255 / 40, c: gradAt(p, i * 255 / 40).slice(0, 3).map(Math.round) })));
 	return out.sort((a, b) => a.x - b.x).map(q => q.c[0] << 16 | q.c[1] << 8 | q.c[2]);
 }
+/*
+	The slider under the colors: every color of gradient id (-1: hidden). It shows where the brush's color is in it
+	and returns whether it is. A drag is left alone; a tap goes there.
+*/
+let seqShadeAt = 0;
+function drawSeqShade(id) {
+	const row = gId('seqShadeRow'), inp = gId('seqShade'), p = palPrev[id];
+	row.style.display = id < 0 ? 'none' : '';
+	if (id < 0) return false;
+	const rgb = x => gradAt(p, x).slice(0, 3).map(Math.round), num = c => c[0] << 16 | c[1] << 8 | c[2], put = (k, v) => inp.style.setProperty(k, v);
+	put('--g', palGradient(id)); put('--ga', cssHex(num(rgb(0)))); put('--gb', cssHex(num(rgb(255))));
+	let on = false;
+	if (seqBrush.c < LSSeq.LAYER) {
+		const c = [seqBrush.c >> 16, seqBrush.c >> 8 & 255, seqBrush.c & 255], off = x => { const q = rgb(x); return Math.max(...q.map((v, i) => Math.abs(v - c[i]))); };
+		let best = +inp.value; // stays put when the color comes twice
+		for (let x = 0; x < 256; x++) if (off(x) < off(best)) best = x;
+		on = off(best) < 4;
+		if (on) inp.value = best;
+	}
+	const show = () => put('--kc', cssHex(num(rgb(+inp.value))));
+	show();
+	inp.classList.toggle('on', on);
+	inp.oninput = () => {
+		seqShadeAt = performance.now();
+		seqBrush = { k: seqBrush.k, d: seqBrush.d, c: num(rgb(+inp.value)) };
+		show();
+		drawSeqBrush();
+	};
+	row.onclick = e => {
+		if (performance.now() - seqShadeAt < 400) return; // the end of a drag
+		const r = inp.getBoundingClientRect();
+		inp.value = Math.round(Math.max(0, Math.min(1, (e.clientX - r.left - 17) / (r.width - 34))) * 255);
+		inp.oninput();
+		seqShadeAt = 0;
+	};
+	return on;
+}
 function drawSeqBrush() {
 	const kinds = gId('seqIn').querySelector('.sqkinds'), cols = gId('seqIn').querySelector('.sqcols');
 	kinds.innerHTML = cols.innerHTML = '';
@@ -3604,7 +3651,8 @@ function drawSeqBrush() {
 		openPalPick(g, { pal: id >= 0 ? id : seqGrad, only: true, set: i => { palUsed(palNames[i]); pick(LSSeq.GRAD + i); drawSeqGrid(); } });
 	};
 	cols.appendChild(gb);
-	const own = el('input', solids.includes(seqBrush.c) || seqBrush.c >= LSSeq.LAYER ? '' : 'on');
+	const from = drawSeqShade(palGradient(seqGrad) && !cols.hidden ? seqGrad : -1);
+	const own = el('input', from || solids.includes(seqBrush.c) || seqBrush.c >= LSSeq.LAYER ? '' : 'on');
 	own.type = 'color'; own.value = cssHex(seqBrush.c >= LSSeq.LAYER ? 0xFFFFFF : seqBrush.c); own.setAttribute('aria-label', 'Another color');
 	own.onchange = () => pick(parseInt(own.value.slice(1), 16));
 	cols.appendChild(own);
