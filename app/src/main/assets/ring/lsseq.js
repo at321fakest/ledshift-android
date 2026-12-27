@@ -7,6 +7,8 @@
 	  on   1 while it runs; turning it on starts at the first beat
 	  n    beats in the loop                         bpm  beats per minute
 	  at   attack, seconds                          de   decay, seconds
+	  va   variance of the decay, 0..1: every LED fades at a rate of its own, up to about 4 times faster or
+	       slower, dealt anew for every hit
 	  ho   how much of its last beat a block stays lit, 0..1
 	  am   how bright the layers in it are between beats, 0..1
 	  sr   flashes per beat of a Strobe block
@@ -21,7 +23,7 @@
 
 	In the pages a row is {l: name, b: [{s, len, k, d, c}]}, s and len in ticks, blocks in order and never
 	over each other.
-	Kinds: 0 Solid, 1 Strobe, 2 the layer's Own effect at full, 3 Dark, and the moving ones, which take
+	Kinds: 0 Solid, 1 Strobe, 2 the layer's Own effect at full, 3 Dark (no longer offered, still plays), and the moving ones, which take
 	their whole block to cross the layer: 4 Wipe, 5 Comet, 6 Fireball, 7 Sparkle. d is the way they go:
 	0 forward, 1 backward, 2 from the middle, 3 to the middle; "kind" in the JSON is k + 8 * d. A color is
 	0xRRGGBB, or LAYER: a Wipe, Comet or Sparkle that shows the layer's own effect, or GRAD + a WLED palette
@@ -43,7 +45,7 @@
 	const WAYS = ['Forward', 'Backward', 'From middle', 'To middle'];
 	const hasColor = k => k !== OWN && k !== DARK, hasWay = k => k >= WIPE && k <= FIRE;
 	// [lowest, highest, default] of each setting
-	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], am: [0, 1, 1], sr: [1, 8, 4], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1] };
+	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], am: [0, 1, 1], sr: [1, 8, 4], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1] };
 	const num = (v, [lo, hi, def]) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
 	const clone = b => b.map(q => Object.assign({}, q));
 
@@ -96,24 +98,27 @@
 		return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 	}
 	const EMBER_HZ = 25, SPARK_HZ = 6, SPARK_PART = 0.25; // flicker of a Fireball; twinkles a second and how many LEDs of a Sparkle
-	// what block q does age beats after its start, or null
-	function stage(s, q, age, grad) {
+	const RATES = 16; // how many different rates of decay there are
+	const rateOf = (s, r) => Math.pow(2, s.va * (4 * (r + 0.5) / RATES - 2));
+	// what block q does age beats after its start, or null; loop: how often the loop was played before that start
+	function stage(s, q, age, grad, loop) {
 		const beat = 60 / s.bpm, sr = Math.min(s.sr, MAX_HZ * beat), len = q.len / TICKS;
 		const t = age * beat, x = Math.min(1, age / len), flies = q.k === COMET || q.k === FIRE;
 		if (flies && age >= len) return null; // out at the far end, tail and all
 		const hold = Math.max(s.at, MIN_HOLD, (q.k >= WIPE ? len : len - Math.min(len, 1) * (1 - s.ho)) * beat);
-		let e = flies ? 1 : t < hold ? (s.at > 0 ? Math.min(1, t / s.at) : 1) : s.de > 0 ? Math.max(0, 1 - (t - hold) / s.de) : 0;
+		let e = flies ? 1 : t < hold ? (s.at > 0 ? Math.min(1, t / s.at) : 1) : s.de > 0 ? Math.max(0, 1 - (t - hold) / s.de * (s.va > 0 ? rateOf(s, 0) : 1)) : 0; // of the slowest LED
 		if (q.k === STROBE && Math.floor(age * sr * 2) & 1) e = 0;
 		if (e <= 0) return null;
 		const id = q.k === DARK || q.k === OWN ? -1 : gradOf(q.c);
-		return { k: q.k, g: id < 0 ? null : grad ? grad(id) : () => [255, 255, 255], d: q.d || 0, own: q.k === OWN || q.c === LAYER, c: q.k === DARK || q.c === LAYER ? [0, 0, 0] : [q.c >> 16 & 255, q.c >> 8 & 255, q.c & 255], e, x, t, tl: s.tl };
+		return { k: q.k, g: id < 0 ? null : grad ? grad(id) : () => [255, 255, 255], fade: !flies && s.va > 0 && s.de > 0 && t > hold ? (t - hold) / s.de : 0, hit: loop * 256 + q.s, d: q.d || 0, own: q.k === OWN || q.c === LAYER, c: q.k === DARK || q.c === LAYER ? [0, 0, 0] : [q.c >> 16 & 255, q.c >> 8 & 255, q.c & 255], e, x, t, tl: s.tl };
 	}
 	/*
 		The blocks that do something to a layer at pos (beats since it started), older ones first, so that
 		a new one covers the tail of the last. e is how strong, x how far a moving one is, t its age in seconds.
 		grad(palette id) gives a function from 0..1 to [r, g, b]; without it gradients are white.
+		loop: how often the loop has been played before this time.
 	*/
-	function stages(s, blocks, pos, grad) {
+	function stages(s, blocks, pos, grad, loop = 0) {
 		const out = [];
 		if (!blocks.length) return out;
 		const at = (pos % s.n) * TICKS;
@@ -123,7 +128,7 @@
 		for (let j = Math.max(1, blocks.length - MAX_STAGES + 1); j <= blocks.length; j++) {
 			const q = blocks[(cur + j) % blocks.length], age = (at >= q.s ? at - q.s : at - q.s + s.n * TICKS) / TICKS;
 			if (age > pos) continue; // has not played yet
-			const g = stage(s, q, age, grad);
+			const g = stage(s, q, age, grad, at >= q.s ? loop : loop - 1);
 			if (g) out.push(g);
 		}
 		return out;
@@ -163,7 +168,7 @@
 			let i = cur - j, l = loop;
 			if (i < 0) { i += H; l--; }
 			if (l < 0) continue; // has not played yet
-			const q = all[i][0], g = stage(s, q, (at - q.s) / TICKS + (loop - l) * s.n, grad);
+			const q = all[i][0], g = stage(s, q, (at - q.s) / TICKS + (loop - l) * s.n, grad, l);
 			if (!g) continue;
 			let first = i;
 			while (first > 0 && all[first - 1][0].s === q.s) first--;
@@ -175,10 +180,11 @@
 	}
 	// what those blocks do to LED i of n: it becomes LED × a + b, b = [r, g, b] in 0..255
 	function led(s, st, i, n) {
+		const rates = st.some(q => q.fade > 0) ? [...Array(RATES).keys()].map(r => rateOf(s, r)) : null;
 		let a = s.am, b = [0, 0, 0];
 		st.forEach(q => {
 			const u = (i + 0.5) / n;
-			let m = q.e, c = q.c, place = u;
+			let m = q.fade > 0 ? Math.max(0, 1 - q.fade * rates[Math.floor(hash(i, q.hit) * RATES)]) : q.e, c = q.c, place = u;
 			if (q.k >= WIPE) {
 				const v = q.d === 1 ? 1 - u : q.d === 2 ? Math.abs(2 * u - 1) : q.d === 3 ? 1 - Math.abs(2 * u - 1) : u, edge = (q.d > 1 ? 3 : 1.5) / n;
 				if (q.k === WIPE) { m *= Math.max(0, Math.min(1, (q.x * (1 + edge) - v) / edge)); place = v; }

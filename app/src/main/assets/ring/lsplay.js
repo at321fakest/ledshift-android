@@ -31,6 +31,7 @@
 		sqat: { n: 'Sequence attack', lo: 0, hi: 3, unit: 1, digits: 2, all: true, sq: 'at' },
 		sqho: { n: 'Sequence hold', lo: 0.05, hi: 1, unit: 100, digits: 0, all: true, sq: 'ho' },
 		sqde: { n: 'Sequence decay', lo: 0, hi: 3, unit: 1, digits: 2, all: true, sq: 'de' },
+		sqva: { n: 'Sequence variance', lo: 0, hi: 1, unit: 100, digits: 0, all: true, sq: 'va' },
 		sqtl: { n: 'Sequence tail', lo: 0.05, hi: 1, unit: 100, digits: 0, all: true, sq: 'tl' },
 		sqam: { n: 'Layers between beats', lo: 0, hi: 1, unit: 100, digits: 0, all: true, sq: 'am' },
 		// painting on a live preview (LSLive.paint): pt is its setting

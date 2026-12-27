@@ -3719,7 +3719,7 @@ function drawSeqBrush() {
 		drawSeqBrush(); drawSeqVals();
 	};
 	LSSeq.KINDS.forEach((n, k) => {
-		if (k === LSSeq.FIRE) return;
+		if (k === LSSeq.FIRE || k === LSSeq.DARK) return; // Fire is a switch of Comet; Dark only plays in sequences saved with it
 		const b = el('button', k === seqBrush.k || (k === LSSeq.COMET && flies) ? 'on' : '', n);
 		b.onclick = () => {
 			if (k === LSSeq.COMET && flies) return;
@@ -3772,12 +3772,12 @@ function drawSeqBrush() {
 function drawSeqVals() {
 	const box = gId('seqVals'), used = (...ks) => ks.includes(seqBrush.k) || seq.rows.some(r => r.b.some(q => ks.includes(q.k)));
 	box.innerHTML = '';
-	[['bpm', 'BPM', 1, 0, 1], ['at', 'Attack s', 1, 2, 2], ['ho', 'Hold %', 100, 0, 1], ['de', 'Decay s', 1, 2, 2], ['am', 'Layers %', 100, 0, 1]].concat(used(LSSeq.COMET, LSSeq.FIRE) ? [['tl', 'Tail %', 100, 0, 1]] : [], used(LSSeq.STROBE) ? [['sr', 'Strobe / beat', 1, 0, 1]] : []).forEach(([k, label, unit, digits, bend]) => {
+	[['bpm', 'BPM', 1, 0, 1], ['at', 'Attack s', 1, 2, 2], ['ho', 'Hold %', 100, 0, 1], ['de', 'Decay s', 1, 2, 2], ['va', 'Variance %', 100, 0, 1], ['am', 'Layers %', 100, 0, 1]].concat(used(LSSeq.COMET, LSSeq.FIRE) ? [['tl', 'Tail %', 100, 0, 1]] : [], used(LSSeq.STROBE) ? [['sr', 'Strobe / beat', 1, 0, 1]] : []).forEach(([k, label, unit, digits, bend]) => {
 		const [lo, hi] = LSSeq.RANGE[k];
 		box.appendChild(valueRow({ label, lo: lo * unit, hi: hi * unit, unit, digits, bend }, () => seq[k], v => { seq[k] = v; seqSend([k]); if (k === 'bpm') drawSeqBpm(); }));
 	});
 	drawSeqBpm();
-	box.appendChild(el('div', 'mut', 'Layers: how bright their own effects are between beats. A longer block makes a wipe or comet slower.'));
+	box.appendChild(el('div', 'mut', 'Layers: how bright their own effects are between beats. Variance: every LED decays at its own rate. A longer block makes a wipe or comet slower.'));
 }
 function drawSeqBpm() { gId('seqTap').querySelector('b').textContent = +seq.bpm.toFixed(1) + ' BPM'; }
 function seqTick() {
