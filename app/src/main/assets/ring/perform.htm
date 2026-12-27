@@ -52,7 +52,8 @@ input[type=range]::-moz-range-thumb { width: 28px; height: 28px; border-radius: 
 body.editing #btnEdit { background: var(--acc); border-color: var(--acc); color: var(--on-acc); font-weight: 600; }
 #hint { font-size: 12px; font-weight: 400; color: var(--mut); }
 /* board */
-#board { flex-grow: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+#board { flex-grow: 1; min-height: 0; overflow: hidden; }
+body.editing #board { overflow-y: auto; }
 #boardIn { position: relative; }
 .w { position: absolute; background: var(--s1); border: 1px solid var(--s2); border-radius: 14px; overflow: hidden; touch-action: none; }
 .w canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -139,7 +140,9 @@ body.editing #btnSet { display: none; }
 #pages .add { min-width: 44px; padding: 0; font-size: 18px; background: none; }
 #pages .add:disabled { opacity: .3; }
 header { touch-action: none; }
-#board { touch-action: pan-y; }
+/* the board scrolls while editing only; playing, it fits (geom()) */
+#board { touch-action: none; }
+body.editing #board { touch-action: pan-y; }
 .ghost { position: absolute; top: 0; width: 100%; height: 100%; pointer-events: none; }
 .blank { display: grid; justify-items: center; gap: 12px; padding: 80px 0; color: var(--mut); text-align: center; }
 #dock .line input { flex: 1; min-width: 0; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); padding: 0 12px; font-size: 16px; color: var(--tx); }
@@ -1285,9 +1288,11 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const toNorm = (m, v) => m.hi === m.lo ? 0 : clamp((v - m.lo) / (m.hi - m.lo), 0, 1);
 const at = (m, n) => m.lo + (m.hi - m.lo) * n;
 
-function geom() {
-	const W = gId('board').clientWidth, cw = (W - GAP * (COLS - 1)) / COLS;
-	return { cw, rh: Math.min(cw, MAX_ROW_H) };
+// the size of a square; playing, all rows of page p fit on the screen
+function geom(p = board) {
+	const box = gId('board'), pad = getComputedStyle(box), W = box.clientWidth, cw = (W - GAP * (COLS - 1)) / COLS, full = Math.min(cw, MAX_ROW_H);
+	const H = box.clientHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom), n = p ? LSPlay.bottom(p) : 0;
+	return { cw, rh: editing || !n || H <= 0 ? full : Math.min(full, (H + GAP) / n - GAP), H };
 }
 function place(el, w, g) {
 	el.style.left = w.x * (g.cw + GAP) + 'px';
@@ -1299,10 +1304,13 @@ function renderBoard() {
 	letGo();
 	previews.forEach(p => p.stop()); previews = [];
 	if (!board) return;
+	drawPages(); // first: it takes some of the height
 	const box = gId('boardIn'), g = geom();
+	if (!editing) gId('board').scrollTop = 0;
 	box.innerHTML = '';
 	let rows = 0;
 	LSPlay.gaps(board).forEach(([x, y]) => {
+		if (!editing && (y + 1) * (g.rh + GAP) - GAP > g.H + 1) return; // no room for a row below the last
 		const b = mk('button', 'plus', '+');
 		b.setAttribute('aria-label', 'Add a control');
 		b.onclick = () => openAdd(x, y);
@@ -1347,7 +1355,7 @@ function renderBoard() {
 		}
 	});
 	gId('hint').textContent = !editing ? '' : selId ? 'Drag to move, corner to resize' : 'Tap a control to change it';
-	box.style.height = (rows + (editing ? 1 : 0)) * (g.rh + GAP) + 'px';
+	box.style.height = (rows + (editing ? 1 : 0)) * (g.rh + GAP) - (editing ? 0 : GAP) + 'px';
 	if (!board.widgets.length && !editing) {
 		const d = mk('div', 'blank', 'This page is empty. Tap + to add a control.');
 		d.style.paddingTop = g.rh + 40 + 'px';
@@ -1355,7 +1363,6 @@ function renderBoard() {
 		box.style.height = '240px';
 	}
 	boardSync();
-	drawPages();
 	drawDock();
 }
 function drawPages() {
@@ -1410,7 +1417,7 @@ function slide(x, soft) {
 }
 // the outlines and names of page p beside the one that shows (side 1: right, -1: left), while it is swiped; null: none
 function ghost(p, side) {
-	const box = gId('boardIn'), g = geom(), old = box.querySelector('.ghost');
+	const box = gId('boardIn'), g = geom(p || board), old = box.querySelector('.ghost');
 	if (old) old.remove();
 	if (!p) return;
 	const d = mk('div', 'ghost');
@@ -1702,7 +1709,7 @@ function setEditing(on) {
 }
 // one change to the board: kept for Undo, saved and drawn
 function change(fn) { mark(); fn(); saveBoard(false); renderBoard(); showSel(); }
-function showSel() { const w = selW(), el = w && wEl(w); if (el) el.scrollIntoView({ block: 'nearest' }); }
+function showSel() { const w = selW(), el = w && wEl(w); if (el && editing) el.scrollIntoView({ block: 'nearest' }); }
 function select(w) { selId = w ? w.id : null; renderBoard(); showSel(); }
 function undoOne() {
 	const now = snap();
@@ -1814,7 +1821,7 @@ function addAt(kind, x, y) {
 	if (editing) selId = w.id;
 	saveBoard(false); renderBoard();
 	const el = wEl(w);
-	if (el) el.scrollIntoView({ block: 'nearest' });
+	if (el && editing) el.scrollIntoView({ block: 'nearest' });
 	if (type === 'preview' || kind === 'bpm') { closeForm(); return; }
 	fresh = w;
 	connectW(w, () => { if (LSPlay.isEmpty(w)) { dropFresh(); openAdd(x, y); } else closeForm(); });
@@ -1870,7 +1877,7 @@ function openBank(k, back) {
 		selId = null;
 		saveBoard(false); renderBoard();
 		const el = wEl(board.widgets[board.widgets.length - 1]);
-		if (el) el.scrollIntoView({ block: 'nearest' });
+		if (el && editing) el.scrollIntoView({ block: 'nearest' });
 		closeForm();
 	};
 	say();
