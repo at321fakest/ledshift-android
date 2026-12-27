@@ -151,10 +151,10 @@ canvas.live { display: block; width: 100%; height: 30px; background: #07080A; bo
 #paintRow button { min-height: 44px; font-size: 13px; }
 #paintRow button.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
 #pin .bar { background: var(--s1); border: 1px solid var(--s2); border-radius: 16px; padding: 10px; }
-#lookBar { display: flex; gap: 6px; }
-#lookBar button { min-height: 44px; font-size: 13px; }
-#lookBar .lkname { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; text-align: left; padding: 0 12px; }
-#lookBar .lkname > span:first-child { flex: 1; min-width: 0; }
+#lookBar, #seqSaved { display: flex; gap: 6px; }
+#lookBar button, #seqSaved button { min-height: 44px; font-size: 13px; }
+#lookBar .lkname, #seqSaved .lkname { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; text-align: left; padding: 0 12px; }
+#lookBar .lkname > span:first-child, #seqSaved .lkname > span:first-child { flex: 1; min-width: 0; }
 .lkname b, .lkname .mut { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lkname b { font-size: 14px; }
 .lkname .mut { font-size: 11px; }
@@ -749,7 +749,7 @@ const LOOK_SEG = ['start', 'stop', 'startY', 'stopY', 'n', 'on', 'bri', 'grp', '
 const seenPs = {}; // host -> the last "ps" (playing preset) seen in its state
 let lookOf = {}; // host -> preset id of the look it plays (or played before it was changed)
 try { lookOf = JSON.parse(localStorage.getItem(LOOK_KEY)) || {}; } catch (e) {}
-function isLook(p) { return !!p && Array.isArray(p.seg) && p.n !== LSUI.LAYOUT_PS && !partOf(p) && !layerKind(p); }
+function isLook(p) { return !!p && Array.isArray(p.seg) && p.n !== LSUI.LAYOUT_PS && !partOf(p) && !layerKind(p) && !LSPlay.savedKind(p); }
 const lookSegs = p => p.seg.filter(x => x && x.stop > 0);
 function lookIds() { return Object.keys(presets).filter(k => +k > 0 && isLook(presets[k])).map(Number); }
 // is everything the look sets as it was saved
@@ -804,7 +804,7 @@ function lookPic(p) {
 }
 function openLooks() {
 	const sh = gId('saveSheet'), card = sh.querySelector('.card'), now = lookNow();
-	const parts = Object.keys(presets).filter(k => +k > 0 && presets[k] && Object.keys(presets[k]).length && presets[k].n !== LSUI.LAYOUT_PS && !isLook(presets[k]));
+	const parts = Object.keys(presets).filter(k => +k > 0 && presets[k] && Object.keys(presets[k]).length && presets[k].n !== LSUI.LAYOUT_PS && !isLook(presets[k]) && !LSPlay.savedKind(presets[k]));
 	card.innerHTML = `<div class="line"><h2 class="grow">Looks on ${esc(hostName(cur))}</h2></div>`;
 	const add = el('button', now.id && !now.edited ? '' : 'pri', '+ Save as new');
 	add.onclick = openLookSave;
@@ -897,6 +897,113 @@ async function playLook(id) {
 		if (tab === 'tLayers') updLayers();
 		layoutChanged(host, true);
 	} catch (e) { toast('Could not reach the controller', true); }
+}
+
+// ---------- saved sequences and layer effects ----------
+/*
+	A sequence, or the effect of one layer, under a name: presets marked "lsp": ["seq"] and ["lfx"]
+	(LSPlay.fxOf), so a Play button can start them (and a schedule a sequence). An effect names the slot
+	of its steps, which is then left alone like that of a look: changing the layer moves it to another slot.
+*/
+const savedList = kind => Object.keys(presets).filter(k => +k > 0 && LSPlay.savedKind(presets[k]) === kind).map(Number);
+const SAVED = { seq: { one: 'sequence', def: 'Sequence' }, lfx: { one: 'effect', def: 'Effect' } };
+// writes preset id (0: a free one) of the current controller; its id, or 0 when it did not work
+async function putSaved(id, body) {
+	const host = cur;
+	try {
+		const all = await fetchJson(host, '/presets.json', { cache: 'no-store' });
+		if (!id) for (id = 1; all[id] && Object.keys(all[id]).length; id++) if (id >= 249) throw new Error('all presets are in use');
+		await postJson(host, '/json/state', Object.assign({ psave: id, o: true }, body));
+		await new Promise(r => setTimeout(r, 300)); // presets.json is written right away for API presets
+		const now = await fetchJson(host, '/presets.json', { cache: 'no-store' });
+		if (!LSPlay.savedKind(now[id])) throw new Error('the controller did not keep it');
+		if (cur === host) presets = now;
+		toast('Saved ' + body.n + '. Play buttons can use it now.');
+		return id;
+	} catch (e) { toast('Save failed: ' + e.message, true); return 0; }
+}
+/*
+	The list of saved ones of a kind: now = the id of the one that plays, use(id) plays one, save(id, name)
+	keeps what plays now (id 0: as a new one).
+*/
+function openSaved(kind, title, now, use, save) {
+	const sh = gId('saveSheet'), card = sh.querySelector('.card'), S = SAVED[kind], ids = savedList(kind);
+	const again = () => openSaved(kind, title, now, use, save), taken = v => Object.keys(presets).some(k => presets[k] && presets[k].n === v);
+	card.innerHTML = `<h2>${esc(title)}</h2>`;
+	let n = 1;
+	while (taken(S.def + ' ' + n)) n++;
+	const add = el('div', 'line', `<input id="psName" class="grow" maxlength="32" aria-label="Name" value="${S.def} ${n}"><button class="pri">Save</button>`), name = add.querySelector('input');
+	add.querySelector('button').onclick = async e => {
+		const v = name.value.trim();
+		if (!v || taken(v)) { toast(v ? 'There is already one called ' + v : 'Give it a name', true); return; }
+		e.target.disabled = true;
+		if (await save(0, v)) sh.hidden = true; else e.target.disabled = false;
+	};
+	name.onfocus = () => name.select();
+	card.append(el('div', 'mut', `Save the ${S.one} that plays now:`), add);
+	if (ids.length) card.appendChild(el('div', 'mut', 'Saved:'));
+	ids.forEach(id => {
+		const r = el('div', 'lkrow'), p = presets[id], b = el('button', id === now ? 'on' : '', `<b>${esc(p.n || S.def + ' ' + id)}</b>` + (kind === 'lfx' ? lookPic(p) : `<span class="mut" style="display:block">${p.ls.sq.n} beats · ${Math.round(p.ls.sq.bpm)} BPM</span>`)), x = el('button', 'ghost', 'Delete');
+		b.onclick = () => { sh.hidden = true; use(id); };
+		x.onclick = async () => { if (await deletePreset(id)) again(); };
+		r.append(b, x);
+		card.appendChild(r);
+	});
+	const close = el('button', '', 'Close');
+	close.onclick = () => sh.hidden = true;
+	card.appendChild(close);
+	sh.hidden = false;
+	card.scrollTop = 0;
+}
+function openLayerFx(L) {
+	const g0 = L.g, host = cur, here = () => ctl[host].state.seg.find(x => x.id === g0.id), over = g => LSUI.maskOf(g, ctl[host].state.seg), sig = p => LSPlay.fxSig(p, graphFx()), mine = sig(LSPlay.fxOf(g0, L.m));
+	openSaved('lfx', 'Effects for ' + segName(g0), savedList('lfx').find(id => sig(presets[id].seg) === mine) || 0, async id => {
+		await stepsQueue;
+		await flushStacks(host);
+		const g = here(), m = g && over(g), parts = presets[id].seg, id2 = Math.max(...ctl[host].state.seg.map(x => x.id)) + 1;
+		if (!g || cur !== host) return;
+		if (parts[1] && !m && id2 >= ((ctl[host].info.leds || {}).maxseg || 32)) { toast('No free segments on this controller', true); return; }
+		await segChange(LSPlay.putFx(g, m, parts, id2));
+		await ownSlots(); // another layer may play it already: each has its own sliders
+	}, async (id, n) => {
+		await stepsQueue;
+		if (!(await flushStacks(host))) return false;
+		ctl[host].state = LSUI.noTemp(await fetchJson(host, '/json/state', { cache: 'no-store' }));
+		const g = here();
+		if (!g || cur !== host) return false;
+		const now = layerOf(g), own = [];
+		eachColour(now.steps, x => own.push(x.pal));
+		return putSaved(id, { n, lsp: ['lfx'], lsv: [[g.stop - g.start, own.length && own[0] >= 0 ? own[0] : (now.m || g).pal]], seg: LSPlay.fxOf(g, now.m).map((p, i) => Object.assign({ id: (i ? now.m : g).id }, p)) }); // ids: saving applies it, too
+	});
+}
+let seqSaved = {}; // host -> the saved sequence that was started or saved last
+const seqLike = id => { const p = presets[id]; return !!p && LSPlay.savedKind(p) === 'seq' && LSSeq.same(Object.assign({}, p.ls.sq, { on: 1 }), Object.assign(LSSeq.write(seq), { on: 1 })); };
+function seqKeep(id, n) {
+	if (LSSeq.isEmpty(LSSeq.write(seq))) { toast('The sequence is empty', true); return 0; }
+	return putSaved(id, { n, lsp: ['seq'], ls: { sq: Object.assign(LSSeq.write(seq), { on: 1 }) } }).then(k => {
+		if (!seq.on) seqSend(['on']); // saving a preset also plays it
+		 if (k) { seqSaved[cur] = k; drawSeqSaved(); } return k; });
+}
+// the row under the title of the sequence screen: which saved one this is, and keeping a change
+function drawSeqSaved() {
+	const box = gId('seqSaved'), same = savedList('seq').find(seqLike);
+	if (!box) return;
+	if (same) seqSaved[cur] = same;
+	const id = savedList('seq').includes(seqSaved[cur]) ? seqSaved[cur] : 0, key = [cur, id, same, id && presets[id].n].join('|');
+	if (box.dataset.key === key) return;
+	box.dataset.key = key;
+	box.innerHTML = '';
+	const b = el('button', 'lkname', `<span><b>${id ? esc(presets[id].n) : 'Not saved yet'}</b><span class="mut">${!id ? 'Save it to start it from a Play button' : same ? 'Saved' : 'Changed, not saved'}</span></span><span class="mut">▾</span>`);
+	const list = () => openSaved('seq', 'Sequences', same || 0, k => {
+		seq = LSSeq.read(Object.assign({}, presets[k].ls.sq, { on: 1 }));
+		seqSaved[cur] = k; seqPat = ''; seqPage = 0;
+		seqFit();
+		seqSend(null, 0);
+		drawSeq();
+	}, seqKeep);
+	b.onclick = list;
+	box.appendChild(b);
+	if (!same) { const s = el('button', 'pri', 'Save'); s.onclick = () => id ? seqKeep(id, presets[id].n) : list(); box.appendChild(s); }
 }
 
 // ---------- partial presets ----------
@@ -1587,7 +1694,13 @@ function slotSaved(slot) {
 	const plays = x => !!x && stackSlot(x) === slot;
 	return Object.values(presets).some(p => p && p.n !== LSUI.LAYOUT_PS && [].concat(p.seg || []).some(plays));
 }
-function slotUsed(slot) { return slotSaved(slot) || ctl[cur].state.seg.some(x => stackSlot(x) === slot); }
+// slots of what lies waiting under a saved effect that a Play button put on (perform.htm, over)
+function slotWaits(slot) {
+	let o = {};
+	try { o = JSON.parse(localStorage.getItem('ls-over')) || {}; } catch (e) {}
+	return Object.keys(o).some(k => k.startsWith(cur + '\t') && [].concat(...o[k].base).some(p => stackSlot(p) === slot));
+}
+function slotUsed(slot) { return slotSaved(slot) || slotWaits(slot) || ctl[cur].state.seg.some(x => stackSlot(x) === slot); }
 async function newSlot() {
 	let other = {};
 	if (hosts[0] !== cur) try { other = (await fetchJson(hosts[0], '/lsgindex.json')).slots || {}; } catch (e) {}
@@ -2020,23 +2133,24 @@ function effectBody(g) {
 	}
 	return body;
 }
-const BPM_RANGE = [20, 300], TAP_GAP_MS = 2500, TAP_KEEP = 8;
-let taps = []; // times of the last taps on "Tap the beat", for one step
+const BPM_RANGE = [20, 300];
+let taps = {}; // the count of "Tap the beat" {tap (LSSeq.tapper), step, key}, for one step
 /*
-	Tap tempo: every tap starts the beat on the lights at that moment, and from the second one the
-	time between them gives the tempo (returned, else 0). A pause starts a new count. The beat is a
+	Tap tempo: every tap starts the beat on the lights at that moment, and after a few their
+	times give the tempo (returned, else 0; the button says how many more it takes). A pause starts a new count. The beat is a
 	Strobe's, or with key that of the driver of this control.
 */
-function tapTempo(L, step, key) {
-	const now = performance.now(), { rec } = L, b = (rec.beats || []).find(x => x.step === step && x.key === key);
-	if (taps.step !== step || taps.key !== key || now - taps[taps.length - 1] > TAP_GAP_MS) { taps = []; taps.step = step; taps.key = key; }
-	taps.push(now);
-	if (taps.length > TAP_KEEP) taps.shift();
+function tapTempo(L, step, key, btn, e) {
+	const { rec } = L, b = (rec.beats || []).find(x => x.step === step && x.key === key);
+	if (taps.step !== step || taps.key !== key) taps = { tap: LSSeq.tapper(BPM_RANGE), step, key };
+	const r = taps.tap(LSSeq.when(e), 0);
+	btn.textContent = tapSay(taps.tap, 'Tap the beat');
 	if (b && b.k != null) send(cur, { ls: { beat: [rec.slot || L.slot, b.k] } });
-	return taps.length < 2 ? 0 : Math.min(BPM_RANGE[1], Math.max(BPM_RANGE[0], Math.round(60000 * (taps.length - 1) / (now - taps[0]))));
+	return r ? Math.round(r.bpm) : 0;
 }
-function tapBeat(L, step, body, head, sum) {
-	const bpm = tapTempo(L, step, ''), was = step.s.bpm;
+function tapSay(tap, first) { const more = LSSeq.TAP_MIN - tap.n; return !tap.n ? first : more > 0 ? `Tap ${more} more` : tap.n + ' taps'; }
+function tapBeat(L, step, body, head, sum, btn, e) {
+	const bpm = tapTempo(L, step, '', btn, e), was = step.s.bpm;
 	if (!bpm) return;
 	step.s.bpm = 1;
 	stackLive(L, step, 'freq', bpm / 60);
@@ -2130,8 +2244,8 @@ function addDriver(body, L, step, key, q) {
 				b.onclick = () => { d.s.bpm = i; stackLive(L, step, key, d.p.rate, 'rate'); updLayers(); };
 				unit.appendChild(b);
 			});
-			tap.onpointerdown = () => {
-				const bpmNow = tapTempo(L, step, key), was = d.s.bpm;
+			tap.onpointerdown = e => {
+				const bpmNow = tapTempo(L, step, key, tap, e), was = d.s.bpm;
 				if (!bpmNow) return;
 				d.s.bpm = 1;
 				set('rate')(bpmNow / 60);
@@ -2251,7 +2365,7 @@ function stepRow(L, list, step, key) {
 			b.onclick = () => { step.s.bpm = i; stackLive(L, step, 'freq', step.p.freq); updLayers(); };
 			unit.appendChild(b);
 		});
-		tap.onpointerdown = () => tapBeat(L, step, body, head, sum);
+		tap.onpointerdown = e => tapBeat(L, step, body, head, sum, tap, e);
 		row.append(unit, tap);
 		body.appendChild(row);
 	}
@@ -2376,7 +2490,7 @@ function layerCard(L, open) {
 		card.appendChild(acts);
 	}
 	const foot = el('div', 'sbody lfoot', `<div class="slider"><span>Opacity %</span><input type="range" min="1" max="255"></div>
-		<div class="pairbtns"><button data-a="ren">Rename</button><button data-a="copy">Copy to…</button><button data-a="split">Split…</button></div>`);
+		<div class="pairbtns"><button data-a="fxs">Saved effects</button></div><div class="pairbtns"><button data-a="ren">Rename</button><button data-a="copy">Copy to…</button><button data-a="split">Split…</button></div>`);
 	let usesPal = L.steps.some(x => x.t === 'effect') || !L.steps.some(LSStack.coloured); // is anything drawn with the layer's gradient
 	eachColour(L.steps, x => { if (x.pal < 0) usesPal = true; });
 	if (usesPal) foot.insertBefore(palButton(top.pal, g, () => openPalPick(g)), foot.firstChild);
@@ -2390,6 +2504,7 @@ function layerCard(L, open) {
 		if (LSStack.driverOf(out, 'opacity')) op.parentNode.after(at); else { at.appendChild(op.parentNode); foot.insertBefore(at, foot.querySelector('.pairbtns')); }
 		addDriver(at, L, out, 'opacity', { label: LSStack.driverOf(out, 'opacity') ? 'Moves' : 'Opacity', lo: 0, hi: 100, bend: 1, digits: 0, unit: 100 });
 	}
+	foot.querySelector('[data-a=fxs]').onclick = () => openLayerFx(L);
 	const cp = foot.querySelector('[data-a=copy]');
 	cp.disabled = looks(ctl[cur], '').length < 2;
 	cp.onclick = () => openCopy(L);
@@ -2845,7 +2960,7 @@ async function loadSched() {
 function updSched() {
 	const box = gId('tSched');
 	box.innerHTML = '';
-	const psIds = Object.keys(presets).filter(k => +k > 0).sort((a, b) => a - b);
+	const psIds = Object.keys(presets).filter(k => +k > 0 && LSPlay.savedKind(presets[k]) !== 'lfx').sort((a, b) => a - b);
 	if (!psIds.length) box.appendChild(el('div', 'empty', 'Schedules start presets. Save a preset first (Perform or WLED).'));
 	cfgTimers.forEach((t, i) => {
 		const card = el('div', 'card');
@@ -3172,12 +3287,14 @@ function seqPos(c) {
 	return q && q.on ? (q.p || 0) + (performance.now() - (c.seqAt || 0)) / 60000 * q.bpm : -1;
 }
 function seqRows() { seqNames(ctl[cur]).forEach(l => { if (!seq.rows.some(r => r.l === l)) seq.rows.push({ l, b: [] }); }); } // a row for every layer, so that Random layer can pick it
+let seqSaveT = 0;
 function seqSend(patch, at) { // patch: only these settings; none: everything. at: the beat to be on now
 	if (!patch || patch.includes('r')) seqRows();
 	if (patch && patch.includes('r')) patch = patch.concat('u'); // the unit its times are in
 	const c = ctl[cur], full = LSSeq.write(seq), old = c.state.ls && c.state.ls.sq, p = at != null ? at : seq.on && old && old.on ? seqPos(c) : 0;
 	c.state.ls = Object.assign({}, c.state.ls, { sq: Object.assign({}, full, { p }) });
 	c.seqAt = performance.now();
+	clearTimeout(seqSaveT); seqSaveT = setTimeout(drawSeqSaved, 150);
 	send(cur, { ls: { sq: Object.assign({}, patch ? Object.assign({}, ...patch.map(k => ({ [k]: full[k] }))) : full, at != null ? { p: at } : null) } });
 }
 function seqRename(c, was, now) {
@@ -3200,12 +3317,13 @@ function seqFill(kind) {
 	const p = LSSeq.pattern(kind, seqNames(ctl[cur]), seqBrush, seq.n, seqUnit);
 	seq.n = p.n; seq.rows = p.rows; seqPat = kind; seqPage = 0;
 }
+// the coarsest squares that fit what is there
+function seqFit() { seqUnit = LSSeq.TICKS; seq.rows.forEach(r => r.b.forEach(q => { while (q.s % seqUnit || q.len % seqUnit) seqUnit /= 2; })); }
 function openSeq() {
 	const c = ctl[cur];
 	seq = LSSeq.read(c.state.ls && c.state.ls.sq);
 	seqPat = ''; seqPage = 0; seqMerge = false;
-	seqUnit = LSSeq.TICKS; // the coarsest squares that fit what is there
-	seq.rows.forEach(r => r.b.forEach(q => { while (q.s % seqUnit || q.len % seqUnit) seqUnit /= 2; }));
+	seqFit();
 	if (!seq.rows.length) { seqFill('down'); seq.on = true; seqSend(); }
 	if (!(history.state && history.state.fx)) history.pushState({ fx: 1 }, '');
 	gId('seqSheet').hidden = false;
@@ -3244,6 +3362,7 @@ function drawSeq() {
 	if (seqLive) { seqLive.stop(); seqLive = null; }
 	box.innerHTML = `<div class="top"><button class="icon" data-a="back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg></button>
 		<div><h1>Sequence</h1><div class="mut" id="seqHint"></div></div><button data-a="play"></button></div>
+		<div id="seqSaved"></div>
 		<canvas class="live"></canvas>
 		<div id="seqTempo"><button data-a="slow" aria-label="1 BPM slower">−</button><button id="seqTap" aria-label="Tap tempo"><b></b><span>Tap to the beat</span></button><button data-a="fast" aria-label="1 BPM faster">+</button></div>
 		<div class="chips" id="seqPats"></div>
@@ -3275,9 +3394,10 @@ function drawSeq() {
 	gId('seqMap').onpointermove = e => { if (e.buttons) jump(e); };
 	act('clear', () => { seq.rows = []; seqPat = ''; seq.on = false; seqSend(); drawSeqTop(); drawSeqGrid(); });
 	const tap = LSSeq.tapper(), nudge = d => { seq.bpm = Math.max(LSSeq.RANGE.bpm[0], Math.min(LSSeq.RANGE.bpm[1], Math.round(seq.bpm) + d)); seqSend(['bpm']); drawSeqVals(); };
-	gId('seqTap').onpointerdown = () => { // when the finger lands, not when it lifts
-		const r = tap(performance.now(), Math.max(0, seqPos(c)));
-		if (r) { seq.bpm = r.bpm; seqSend(['bpm'], seq.on ? r.p : null); drawSeqVals(); }
+	gId('seqTap').onpointerdown = e => { // when the finger lands, not when it lifts
+		const t = LSSeq.when(e), ago = (performance.now() - t) / 60000, r = tap(t, Math.max(0, seqPos(c) - ago * seq.bpm));
+		if (r) { seq.bpm = r.bpm; seqSend(['bpm'], seq.on ? r.p + ago * r.bpm : null); drawSeqVals(); }
+		gId('seqTap').querySelector('span').textContent = tapSay(tap, 'Tap to the beat') + (r && tap.n < 16 ? ', more make it steadier' : '');
 	};
 	act('slow', () => nudge(-1)); act('fast', () => nudge(1));
 	const pats = gId('seqPats');
@@ -3287,6 +3407,7 @@ function drawSeq() {
 		pats.appendChild(b);
 	});
 	bindSeqGrid();
+	drawSeqSaved();
 	drawSeqTop(); drawSeqGrid(); drawSeqBrush(); drawSeqVals();
 }
 const seqCells = () => seq.n * LSSeq.TICKS / seqUnit;

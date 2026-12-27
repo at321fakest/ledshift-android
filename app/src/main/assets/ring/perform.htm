@@ -66,8 +66,15 @@ body.editing #btnEdit { background: var(--acc); border-color: var(--acc); color:
 .w.btn .wl { position: static; max-width: 100%; font-size: 13px; color: inherit; white-space: normal; }
 .w.btn.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
 .w.btn.down { transform: scale(.95); background: var(--s2); }
-.w .trk { position: absolute; left: 10px; right: 10px; top: 26px; bottom: 22px; border-radius: 10px; background: var(--s2); overflow: hidden; pointer-events: none; }
-.w .fill { position: absolute; left: 0; bottom: 0; background: var(--acc); }
+/* a slider: a line and a knob; --n is its value, 0 to 1 */
+.w.slider { --kn: 22px; --n: 0; }
+.w .trk { position: absolute; left: 14px; right: 14px; top: calc(50% + 2px); height: 4px; border-radius: 2px; background: var(--s2); pointer-events: none; }
+.w .fill { position: absolute; left: 0; bottom: 0; height: 100%; width: calc(var(--kn) / 2 + var(--n) * (100% - var(--kn))); border-radius: 2px; background: var(--acc); }
+.w .knb { position: absolute; width: var(--kn); height: var(--kn); left: calc(var(--n) * (100% - var(--kn))); top: calc(2px - var(--kn) / 2); border-radius: 50%; background: var(--tx); box-shadow: 0 1px 4px #0008; }
+.w.vert .trk { left: calc(50% - 2px); right: auto; width: 4px; top: 30px; bottom: 28px; height: auto; }
+.w.vert .fill { width: 100%; height: calc(var(--kn) / 2 + var(--n) * (100% - var(--kn))); }
+.w.vert .knb { left: calc(2px - var(--kn) / 2); top: auto; bottom: calc(var(--n) * (100% - var(--kn))); }
+.w.vert .wv { left: 0; right: 0; text-align: center; }
 .w.prev canvas.live { position: absolute; inset: auto 8px 8px; top: 24px; width: calc(100% - 16px); background: #07080A; border-radius: 10px; }
 .w .rz { display: none; position: absolute; right: 0; bottom: 0; width: 44px; height: 44px; pointer-events: none; }
 .w .rz::after { content: ""; position: absolute; right: 7px; bottom: 7px; width: 18px; height: 18px; border-right: 4px solid var(--acc); border-bottom: 4px solid var(--acc); border-radius: 0 0 8px 0; filter: drop-shadow(0 0 2px #000); }
@@ -107,6 +114,15 @@ body.editing .w.sel .wv { visibility: hidden; }
 #btnUndo { display: none; }
 body.editing #btnUndo { display: block; }
 body.editing #btnSet { display: none; }
+/* pages of the board: a swipe here, or where there is no control, turns the page */
+#pages { flex-shrink: 0; display: flex; justify-content: center; gap: 6px; padding: 0 12px 10px; margin-top: -4px; touch-action: none; }
+#pages[hidden] { display: none; }
+#pages button { min-width: 52px; min-height: 40px; padding: 0 14px; border-radius: 20px; font-size: 13px; color: var(--mut); max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pages button.on { color: var(--on-acc); }
+#board { touch-action: pan-y; }
+#dock .line input { flex: 1; min-width: 0; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); padding: 0 12px; font-size: 16px; color: var(--tx); }
+#dock .line > .cap { flex: none; align-self: center; color: var(--mut); font-size: 13px; }
+.plist p { margin: 0; color: var(--mut); font-size: 13px; }
 #dock { display: none; flex-shrink: 0; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--bar); border-top: 1px solid var(--line); }
 body.editing #dock { display: flex; }
 #dock .top { display: flex; align-items: center; gap: 8px; }
@@ -151,6 +167,7 @@ body.editing #dock { display: flex; }
 <main>
 	<div id="board"><div id="boardIn"></div></div>
 </main>
+<div id="pages" role="group" aria-label="Pages" hidden></div>
 <div id="dock"></div>
 <div id="wsheet" class="sheet">
 	<div class="card" id="wform"></div>
@@ -387,11 +404,31 @@ function applyState(s) {
 	ui.on = !!s.on;
 	boardSync();
 }
-// presets: the looks a button can play, and the ones Next preset steps through
+// presets: the looks a button can play, the ones Next preset steps through, and per controller what was
+// saved in Layers: {seqs: [[id, name, sequence], ...], fx: [[id, name, parts], ...], graphs: [[slot, name], ...]}
+const saved = {};
+async function loadSaved(h) {
+	const s = { seqs: [], fx: [], graphs: [] };
+	try {
+		const ps = await fetchJson(h, '/presets.json', { cache: 'no-store' });
+		Object.keys(ps).forEach(k => {
+			const p = ps[k], kind = LSPlay.savedKind(p);
+			if (kind === 'seq' && p.ls && p.ls.sq) s.seqs.push([+k, p.n || 'Sequence ' + k, p.ls.sq]);
+			if (kind === 'lfx' && Array.isArray(p.seg)) s.fx.push([+k, p.n || 'Effect ' + k, p.seg]);
+		});
+	} catch (e) { return; }
+	try {
+		const slots = (await fetchJson(h, '/lsgindex.json', { cache: 'no-store' })).slots || {};
+		s.graphs = Object.keys(slots).filter(k => !/ stack$/.test(slots[k])).map(k => [+k, slots[k]]);
+	} catch (e) {} // none so far
+	saved[h] = s;
+	boardSync();
+}
 let looks = [], lookSeq = {}; // [id, name]; which of them bring a sequence
 async function loadPresets() {
+	hosts.forEach(loadSaved);
 	try {
-		const ps = await fetchJson(hosts[0], '/presets.json'), ok = k => +k > 0 && ps[k] && Object.keys(ps[k]).length && ps[k].n !== LSUI.LAYOUT_PS;
+		const ps = await fetchJson(hosts[0], '/presets.json'), ok = k => +k > 0 && ps[k] && Object.keys(ps[k]).length && ps[k].n !== LSUI.LAYOUT_PS && !LSPlay.savedKind(ps[k]);
 		psIds = Object.keys(ps).filter(ok).map(Number).sort((a, b) => a - b);
 		lookSeq = {};
 		psIds.forEach(k => { lookSeq[k] = !!(ps[k].ls && ps[k].ls.sq); });
@@ -468,7 +505,7 @@ async function keepRec(c, rec) {
 	let to = from, index = null;
 	if (plays(from)) {
 		index = await fetchJson(h, '/lsgindex.json', { cache: 'no-store' });
-		const slots = index.slots || (index.slots = {}), used = i => plays(i) || c.segs.some(g => slotOf(c, g) === i);
+		const slots = index.slots || (index.slots = {}), waits = i => Object.keys(over).some(k => k.startsWith(h + '\t') && [].concat(...over[k].base).some(p => slotOf(c, p) === i)), used = i => plays(i) || waits(i) || c.segs.some(g => slotOf(c, g) === i);
 		to = 0;
 		for (let i = slotTop(c); i >= 1 && !to; i--) if (/ stack$/.test(slots[i] || '') && !used(i)) to = i; // left behind by an earlier layer
 		for (let i = slotTop(c); i >= 1 && !to; i--) if (!(i in slots)) to = i;
@@ -485,7 +522,12 @@ async function keepRec(c, rec) {
 	recs[h + ':' + to] = rec;
 	delete recs[h + ':' + from];
 	if (dirty.delete(h + ':' + from)) dirty.add(h + ':' + to);
-	const seg = c.segs.filter(g => slotOf(c, g) === from).map(g => Object.assign({ id: Object.assign(g, slotMsg(c, to)).id }, slotMsg(c, to)));
+	const played = Object.keys(over).filter(k => k.startsWith(h + '\t') && over[k].sig === fxSigOf(c, k.slice(h.length + 1)));
+	// another layer can play the same saved effect: only the one that was meant keeps the change, the other goes back
+	const seg = c.segs.filter(g => slotOf(c, g) === from && (!rec.by || LSUI.segName(g) === rec.by)).map(g => Object.assign({ id: Object.assign(g, slotMsg(c, to)).id }, slotMsg(c, to)));
+	played.forEach(k => { over[k].sig = fxSigOf(c, k.slice(h.length + 1)); }); // a saved effect whose sliders were moved is still the one that plays
+	keepOver();
+	readSteps(c);
 	if (seg.length) await postJson(h, '/json/state', { seg, ls: { reload: true } }); // reload: what was moved in the look's program goes back
 	layoutHosts.add(h);
 	clearTimeout(layoutTimer);
@@ -521,10 +563,12 @@ function targets(m) {
 		if (!c || !c.segs) return;
 		if (aim && aim.sq) { if (!LSSeq.isEmpty(seqOf(c))) out.push({ c }); return; }
 		if (aim && aim.pt) { if (c.state && c.state.ls && c.state.ls.pt) out.push({ c }); return; }
+		if (m.a === 'seq') { if (savedOf(m) && c.state && c.state.ls) out.push({ c }); return; }
+		if (m.a === 'lfx' && !savedOf(m)) return;
 		if (m.a === 'look' || (aim && aim.all)) { if (m.a !== 'look' || looks.some(q => q[0] === m.v)) out.push({ c }); return; }
 		c.segs.filter(g => partOk(c, g) && (m.l === '*' || LSUI.segName(g) === m.l)).forEach(g => {
 			const top = LSUI.stepsOf(g, c.segs) || g;
-			if (m.a !== 'step') { if (aim) out.push({ c, g, top }); return; }
+			if (m.a !== 'step') { if (aim || m.a === 'lfx') out.push({ c, g, top }); return; }
 			const rec = recOf(c, g), p = rec && LSPlay.find(rec.list, m);
 			if (p) out.push({ c, g, top, rec, p });
 		});
@@ -534,7 +578,7 @@ function targets(m) {
 // how a map's values are shown, and between which they lie
 function specOf(m) {
 	const t = m.a === 'step' ? targets(m)[0] : null, q = t ? t.p : LSPlay.AIMS[m.a] || { lo: Math.min(m.lo, m.hi), hi: Math.max(m.lo, m.hi), unit: 1, digits: 2 };
-	return { lo: q.lo, hi: q.hi, unit: q.unit, digits: q.digits, sw: !!q.sw || m.a === 'look' || m.f === 'gate' };
+	return { lo: q.lo, hi: q.hi, unit: q.unit, digits: q.digits, sw: !!q.sw || LSPlay.isSwitch(m) };
 }
 const shown = (m, v) => { const q = specOf(m); return +(v * q.unit).toFixed(q.digits); };
 // the value now, or null
@@ -546,6 +590,8 @@ function readMap(m) {
 	switch (m.a) {
 		case 'step': return LSPlay.get(t.p);
 		case 'look': return c.state && c.state.ps === m.v ? 1 : 0;
+		case 'seq': return seqPlays(c, savedOf(m)) ? 1 : 0;
+		case 'lfx': return fxPlays(c, m) ? 1 : 0;
 		case 'bri': return c.state ? c.state.bri / 255 : null;
 		case 'power': return c.state && c.state.on ? 1 : 0;
 		case 'opacity': return top.bri / 255;
@@ -556,10 +602,13 @@ function readMap(m) {
 	}
 }
 function writeMap(m, v) {
+	if (m.a === 'seq') { playSeq(m, v > 0.5); return; }
+	if (m.a === 'lfx') { playFx(m, v > 0.5); return; }
 	targets(m).forEach(({ c, g, top, rec, p }) => {
 		const h = c.host, byte = Math.round(clamp(v, 0, 1) * 255), on = v > 0.5;
 		if (m.a === 'step') {
 			LSPlay.set(p, v);
+			rec.by = m.l === '*' ? '' : m.l;
 			sendGp(c, rec.slot, p.at, v);
 			if (p.f !== 'gate') keepSoon(h + ':' + rec.slot);
 			return;
@@ -592,7 +641,96 @@ function writeMap(m, v) {
 function playLook(c, id) {
 	Object.keys(recs).forEach(k => { if (k.startsWith(c.host + ':')) { dirty.delete(k); delete recs[k]; } });
 	c.gp = null;
+	Object.keys(over).forEach(k => { if (k.startsWith(c.host + '\t')) delete over[k]; });
+	keepOver();
 	sendTo(c, { on: true, ps: id, ls: { reload: true, sq: lookSeq[id] ? undefined : { on: 0 } } }); // reload: values moved in memory go back too; a look without a sequence stops it
+}
+
+// ---------- saved sequences and layer effects ----------
+// what map m names: a sequence, or the parts of an effect (LSPlay.fxOf); null when it was deleted
+function savedOf(m) {
+	const h = m.h || hosts[0], s = saved[h], c = conns[h];
+	if (!s || !c) return null;
+	if (m.a === 'seq') { const q = s.seqs.find(x => x[0] === m.v); return q ? q[2] : null; }
+	if (/^g/.test(m.v)) { const slot = +String(m.v).slice(1); return c.fx >= 0 && s.graphs.some(x => x[0] === slot) ? [Object.assign({ fx: c.fx }, slotMsg(c, slot))] : null; }
+	const x = s.fx.find(q => q[0] === m.v);
+	return x ? x[2] : null;
+}
+// does this sequence play now? At any tempo, as that can be tapped
+function seqPlays(c, q) {
+	const now = seqOf(c);
+	return !!q && !!now && !!now.on && LSSeq.same(Object.assign({}, q, { on: 1, bpm: now.bpm }), now);
+}
+const PS_MS = 400; // a preset is applied after the answer to the message that asks for it
+function playSeq(m, on) {
+	const c = conns[m.h || hosts[0]], q = savedOf(m);
+	if (!c || !c.state) return;
+	if (!q) { toast('This sequence is no longer there', true); return; }
+	clearTimeout(c.seqOff);
+	if (on) {
+		c.seqAsk = Date.now();
+		c.state.ls = Object.assign({}, c.state.ls, { sq: Object.assign({}, q, { on: 1, p: 0 }) }); c.seqAt = performance.now();
+		sendTo(c, { on: true, ps: m.v });
+		layoutSoon(c.host);
+		return;
+	}
+	if (!seqPlays(c, q) && Date.now() - (c.seqAsk || 0) > 1500) return; // another one took over
+	c.state.ls.sq = Object.assign({}, seqOf(c), { on: 0 });
+	c.seqOff = setTimeout(() => { sendTo(c, { ls: { sq: { on: 0 } } }); layoutSoon(c.host); }, Math.max(0, (c.seqAsk || 0) + PS_MS - Date.now()));
+}
+/*
+	A saved effect goes onto a layer and off again. over: "host<tab>layer" -> {v (its id), sig (what it
+	plays), t (when), ids (segments put over the layer), base (what each piece of the layer played before)},
+	kept by this phone so that "off" still works after a reload. An entry whose sig no longer fits is out
+	of date: the layer was changed elsewhere.
+*/
+let over = {};
+try { over = JSON.parse(localStorage.getItem('ls-over')) || {}; } catch (e) {}
+function keepOver() { try { localStorage.setItem('ls-over', JSON.stringify(over)); } catch (e) {} }
+const FX_ECHO_MS = 1500; // the state can still be the one from before that long
+const piecesNamed = (c, l) => (c.segs || []).filter(g => partOk(c, g) && LSUI.segName(g) === l);
+const partsNow = (c, g) => LSPlay.fxOf(g, LSUI.maskOf(g, c.segs));
+const fxSigOf = (c, l) => { const g = piecesNamed(c, l)[0]; return g ? LSPlay.fxSig(partsNow(c, g), c.fx) : ''; };
+function fxPlays(c, m) {
+	const o = over[c.host + '\t' + m.l], parts = savedOf(m), sig = fxSigOf(c, m.l);
+	if (o && (o.sig === sig || Date.now() - o.t < FX_ECHO_MS)) return o.v === m.v;
+	return !!parts && LSPlay.fxSig(parts, c.fx) === sig;
+}
+function playFx(m, on) {
+	const c = conns[m.h || hosts[0]], parts = savedOf(m);
+	if (!c || !c.segs) return;
+	const key = c.host + '\t' + m.l, list = piecesNamed(c, m.l), sig = fxSigOf(c, m.l);
+	let o = over[key];
+	if (o && o.sig !== sig && Date.now() - o.t >= FX_ECHO_MS) o = null;
+	if (!list.length) return;
+	if (on ? !parts : !o || o.v !== m.v) {
+		if (on) toast('This effect is no longer there', true);
+		else if (fxPlays(c, m)) toast('It was put on in Layers, so there is nothing to go back to');
+		return;
+	}
+	const slots = list.map(g => slotOf(c, LSUI.stepsOf(g, c.segs) || g)), msg = [], ids = [], max = (c.info && c.info.leds && c.info.leds.maxseg) || 32;
+	let id = nextId(c);
+	for (const [i, g] of list.entries()) {
+		const old = o && o.ids[i], m0 = LSUI.maskOf(g, c.segs) || (old != null && Date.now() - o.t < FX_ECHO_MS ? { id: old, bri: g.bri } : null);
+		const want = on ? parts : (o.base[i] || o.base[0]), segs = LSPlay.putFx(g, m0, want, id);
+		if (want[1] && !m0) { if (id >= max) { toast('No free segments on this controller', true); return; } id++; }
+		ids.push(want[1] ? segs[1].id : null);
+		msg.push(...segs);
+	}
+	const first = o ? o.base : list.map(g => partsNow(c, g));
+	// here at once, without waiting for the controller's answer
+	msg.forEach(x => {
+		const g = c.segs.find(y => y.id === x.id);
+		if (x.stop === 0) c.segs = c.segs.filter(y => y.id !== x.id); else if (g) Object.assign(g, x); else { c.segs.push(Object.assign({}, x)); c.top = Math.max(c.top || 0, x.id); }
+	});
+	// sliders moved in the saved effect a moment ago are not kept: they would change it
+	const drop = o ? slots.map(s => c.host + ':' + s).filter(k => dirty.delete(k)) : [];
+	drop.forEach(k => { delete recs[k]; });
+	sendTo(c, Object.assign({ tt: 0, seg: msg }, drop.length ? { ls: { reload: true } } : null));
+	if (on) over[key] = { v: m.v, sig: fxSigOf(c, m.l), t: Date.now(), ids, base: first }; else delete over[key];
+	keepOver();
+	readSteps(c);
+	layoutSoon(c.host);
 }
 
 // ---------- board ----------
@@ -602,7 +740,8 @@ function playLook(c, id) {
 const COLS = LSPlay.COLS, GAP = 8, MAX_ROW_H = 104;
 const lit = {}; // button id -> is it on (Toggle)
 const level = {}, anim = {}; // button id -> how far it is up, 0..1, and its running fade
-let board = null, editing = false, lastState = null, fxCount = 200, psIds = [];
+// file: the whole board (lsplay.js); board: the page of it that shows, page: its number
+let file = null, page = 0, board = null, editing = false, lastState = null, fxCount = 200, psIds = [];
 let palIds = [], palNames = []; // palette IDs a palette knob steps through (custom palettes first), names by ID
 const wv = {}, wGrab = {}, wPrev = {}, wTap = {}; // wTap: the taps of a tempo button
 let previews = [];
@@ -647,7 +786,7 @@ const ACTIONS = {
 	} },
 	preset: { n: 'Play preset', val: 'Preset #', down: w => send({ on: true, ps: +w.value || 1 }, w.host) },
 	graph: { n: 'Play graph', val: 'Graph slot', down: w => sendW(w, c => c.fx < 0 ? {} : { on: true, seg: { fx: c.fx, c3: +w.value || 0, o1: false, o2: false } }) },
-	nextps: { n: 'Next preset', down: w => psIds.length ? send({ on: true, ps: `${psIds[0]}~${psIds[psIds.length - 1]}~` }, w.host) : toast('No presets saved', true) },
+	nextps: { n: 'Next preset', down: w => psIds.length ? send({ on: true, ps: psIds[(psIds.indexOf(lastState ? lastState.ps : -1) + 1) % psIds.length] }, w.host) : toast('No presets saved', true) },
 	nextfx: { n: 'Next effect', down: w => stepFx(w, 1) },
 	prevfx: { n: 'Previous effect', down: w => stepFx(w, -1) },
 	randfx: { n: 'Random effect', down: w => stepFx(w, 0) },
@@ -659,12 +798,13 @@ const ACTIONS = {
 	flash: { n: 'Solid color', color: true, held: true, down: w => holdDown(w, hexRgb(w.color)), up: w => holdUp(w) },
 	strobe: { n: 'Strobe color', color: true, held: true, rate: true, down: w => holdDown(w, hexRgb(w.color), c => strobeFx(c, w)), up: w => holdUp(w) },
 	blackout: { n: 'Blackout', held: true, down: w => holdDown(w, [0, 0, 0]), up: w => holdUp(w) },
-	seqtap: { n: 'Tap sequence tempo', down: w => {
-		const now = performance.now(), tap = wTap[w.id] || (wTap[w.id] = LSSeq.tapper()), list = (w.host ? [w.host] : hosts).map(h => conns[h]).filter(c => c && !LSSeq.isEmpty(seqOf(c)));
+	seqtap: { n: 'Tap sequence tempo', down: (w, e) => {
+		const t = LSSeq.when(e), now = performance.now(), tap = wTap[w.id] || (wTap[w.id] = LSSeq.tapper()), list = (w.host ? [w.host] : hosts).map(h => conns[h]).filter(c => c && !LSSeq.isEmpty(seqOf(c)));
 		if (!list.length) { toast('No sequence yet: make one in Layers', true); return; }
-		const q0 = seqOf(list[0]), r = tap(now, q0.on ? (q0.p || 0) + (now - (list[0].seqAt || now)) / 60000 * q0.bpm : 0);
-		if (!r) return;
-		list.forEach(c => { const q = seqOf(c); q.bpm = r.bpm; if (q.on) { q.p = r.p; c.seqAt = now; } sendTo(c, { ls: { sq: q.on ? { bpm: r.bpm, p: r.p } : { bpm: r.bpm } } }); layoutSoon(c.host); });
+		const q0 = seqOf(list[0]), r = tap(t, q0.on ? Math.max(0, (q0.p || 0) + (t - (list[0].seqAt || t)) / 60000 * q0.bpm) : 0);
+		if (!r) { drawW(w); return; }
+		const p = r.p + (now - t) / 60000 * r.bpm; // where it is by now
+		list.forEach(c => { const q = seqOf(c); q.bpm = r.bpm; if (q.on) { q.p = p; c.seqAt = now; } sendTo(c, { ls: { sq: q.on ? { bpm: r.bpm, p } : { bpm: r.bpm } } }); layoutSoon(c.host); });
 		boardSync();
 	} },
 	set: { n: 'Set a value', val: 'Value', down: w => {
@@ -897,14 +1037,18 @@ async function loadBoard() {
 	})();
 	const b = await boardFile;
 	if (board) return;
-	if (b) board = b;
+	if (b) file = b;
 	else {
 		if (!c.segs || c.fx < 0 || reading(c)) return; // comes back when they are there
-		board = firstBoard();
+		file = firstBoard();
 	}
+	setPage(+localStorage.getItem('ls-page') || 0);
 	updGroups();
 	renderBoard();
 }
+const pagesAll = () => [file].concat(file.more || []);
+function setPage(i) { const all = pagesAll(); page = clamp(i, 0, all.length - 1); board = all[page]; }
+const pageName = (p, i) => p.n || String(i + 1);
 function firstBoard() {
 	const c = conns[hosts[0]];
 	return LSPlay.first(layersOf(c).map(g => ({ h: c.host, l: LSUI.segName(g), params: (recOf(c, g) || { list: [] }).list })), looks, c.host);
@@ -912,12 +1056,12 @@ function firstBoard() {
 let boardTimer = 0;
 const BOARD_MS = 4000; // the controller gets a board being edited this long after the last change, or on Done
 function saveBoard(remote) {
-	localStorage.setItem('lsboard', JSON.stringify(board));
+	localStorage.setItem('lsboard', JSON.stringify(file));
 	clearTimeout(boardTimer); boardTimer = 0;
 	if (!homeHost) return;
 	if (!remote) { boardTimer = setTimeout(() => saveBoard(true), BOARD_MS); return; }
 	const fd = new FormData();
-	fd.append('data', new Blob([JSON.stringify(board)], { type: 'application/json' }), 'lsboard.json'); // WLED adds the leading slash
+	fd.append('data', new Blob([JSON.stringify(file)], { type: 'application/json' }), 'lsboard.json'); // WLED adds the leading slash
 	fetch(url(homeHost, '/upload'), { method: 'POST', body: fd, keepalive: true })
 		.then(r => { if (!r.ok) throw new Error(r.status === 401 ? 'settings are locked' : 'HTTP ' + r.status); })
 		.catch(e => toast('Board kept on this device only: ' + e.message, true));
@@ -946,14 +1090,14 @@ function renderBoard() {
 	board.widgets.forEach(w => {
 		rows = Math.max(rows, w.y + w.h);
 		const el = document.createElement('div');
-		el.className = 'w ' + ({ button: 'btn', preview: 'prev' }[w.type] || w.type);
+		el.className = 'w ' + ({ button: 'btn', preview: 'prev' }[w.type] || w.type) + (w.type === 'slider' && w.h > w.w ? ' vert' : '');
 		el.dataset.id = w.id;
 		if (editing && w.id === selId) el.classList.add('sel');
 		const lab = document.createElement('span');
 		lab.className = 'wl';
 		lab.textContent = w.label || '';
 		if (w.type === 'button') { el.innerHTML = '<div class="glowk"></div>'; el.appendChild(lab); el.appendChild(mk('span', 'wm')); }
-		else if (w.type === 'slider') { el.innerHTML = '<div class="trk"><div class="fill"></div></div><span class="wv"></span>'; el.appendChild(lab); }
+		else if (w.type === 'slider') { el.innerHTML = '<div class="trk"><div class="fill"></div><div class="knb"></div></div><span class="wv"></span>'; el.appendChild(lab); }
 		else if (w.type === 'knob' || w.type === 'pad') { el.innerHTML = '<canvas></canvas><span class="wv"></span>'; el.appendChild(lab); }
 		else if (w.type === 'preview') {
 			el.innerHTML = '<canvas class="live"></canvas>';
@@ -982,7 +1126,68 @@ function renderBoard() {
 	gId('hint').textContent = !editing ? '' : selId ? 'Drag to move, corner to resize' : 'Tap a control to change it';
 	box.style.height = (rows + (editing ? 2 : 0)) * (g.rh + GAP) + 'px';
 	boardSync();
+	drawPages();
 	drawDock();
+}
+function drawPages() {
+	const box = gId('pages'), all = pagesAll();
+	box.hidden = all.length < 2 && !editing;
+	box.innerHTML = '';
+	all.forEach((p, i) => {
+		const b = mk('button', i === page ? 'on' : '', pageName(p, i));
+		b.setAttribute('aria-label', 'Page ' + pageName(p, i));
+		b.onclick = () => goPage(i);
+		box.appendChild(b);
+	});
+	if (editing) { const b = mk('button', '', '+ Page'); b.onclick = () => { change(() => { newPage(); selId = null; }); }; box.appendChild(b); }
+}
+function newPage() { (file.more || (file.more = [])).push({ widgets: [] }); setPage(file.more.length); }
+function goPage(i) {
+	const was = page, box = gId('boardIn');
+	if (i === page || i < 0 || i >= pagesAll().length) { slide(0, true); return; }
+	board.widgets.forEach(w => { const el = wEl(w); if (wGrab[w.id] && el && el.onpointerup) el.onpointerup(); }); // nothing stays held on a page that is gone
+	setPage(i); selId = null;
+	try { localStorage.setItem('ls-page', page); } catch (e) {}
+	renderBoard();
+	gId('board').scrollTop = 0;
+	slide((i > was ? 1 : -1) * box.clientWidth, false);
+	requestAnimationFrame(() => requestAnimationFrame(() => slide(0, true)));
+}
+function slide(x, soft) { const s = gId('boardIn').style; s.transition = soft ? 'transform .2s ease-out' : 'none'; s.transform = x ? `translateX(${x}px)` : ''; }
+/*
+	A sideways swipe turns the page: on the row of pages, and on the board where no control is played,
+	so beside and below them, on empty ones, and while editing on all but the selected one.
+*/
+const SWIPE_PX = 60;
+function bindSwipe(area) {
+	let s = null;
+	area.addEventListener('pointerdown', e => {
+		const el = e.target.closest('.w');
+		if (!file || pagesAll().length < 2 || !e.isPrimary || (el && !(editing ? !el.classList.contains('sel') : el.classList.contains('empty')))) return;
+		s = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, on: false };
+	});
+	area.addEventListener('pointermove', e => {
+		if (!s || e.pointerId !== s.id) return;
+		s.dx = e.clientX - s.x;
+		if (!s.on) {
+			if (Math.abs(s.dx) < 12 || Math.abs(s.dx) < 1.5 * Math.abs(e.clientY - s.y)) return;
+			s.on = true;
+			try { area.setPointerCapture(e.pointerId); } catch (err) {}
+		}
+		const to = page + (s.dx < 0 ? 1 : -1);
+		slide(to < 0 || to >= pagesAll().length ? s.dx * 0.25 : s.dx, false);
+	});
+	const end = e => {
+		if (!s || e.pointerId !== s.id) return;
+		const { on, dx } = s;
+		s = null;
+		if (!on) return;
+		area.addEventListener('click', x => { x.stopPropagation(); x.preventDefault(); }, { capture: true, once: true }); // the swipe is not a tap
+		setTimeout(() => area.dispatchEvent(new Event('click')), 0); // used up when no click came
+		if (e.type === 'pointerup' && Math.abs(dx) > SWIPE_PX) goPage(page + (dx < 0 ? 1 : -1)); else slide(0, true);
+	};
+	area.addEventListener('pointerup', end);
+	area.addEventListener('pointercancel', end);
 }
 /*
 	A finger on a live preview paints: the LEDs under it turn white (LSLive.paint). Erase and Clear
@@ -1042,13 +1247,12 @@ function drawW(w) {
 		glow.style.opacity = !on && (!w.action || act && act.held) ? (level[w.id] || 0) * 0.8 : 0;
 		glow.style.background = tint || (act && act.held ? '#000' : '');
 		el.style.boxShadow = tint ? 'inset 0 -5px 0 ' + tint : '';
-		el.querySelector('.wm').textContent = w.action === 'seqtap' ? (LSSeq.isEmpty(seqOf(conns[w.host || hosts[0]] || {})) ? 'No sequence' : +seqOf(conns[w.host || hosts[0]]).bpm.toFixed(1) + ' BPM') : act && w.part && partName(w.part) !== w.label ? partName(w.part) : !m ? '' : w.maps.length > 1 ? w.maps.length + ' parameters' : m.a === 'look' ? 'Look' : mapLabel(m) === w.label ? '' : w.label === m.n || w.label === m.l ? (w.label === m.n ? m.l : m.n) : mapLabel(m);
+		el.querySelector('.wm').textContent = w.action === 'seqtap' ? (LSSeq.isEmpty(seqOf(conns[w.host || hosts[0]] || {})) ? 'No sequence' : wTap[w.id] && wTap[w.id].n && wTap[w.id].n < LSSeq.TAP_MIN ? `Tap ${LSSeq.TAP_MIN - wTap[w.id].n} more` : +seqOf(conns[w.host || hosts[0]]).bpm.toFixed(1) + ' BPM') : act && w.part && partName(w.part) !== w.label ? partName(w.part) : !m ? '' : w.maps.length > 1 ? w.maps.length + ' parameters' : m.a === 'look' ? 'Look' : m.a === 'seq' ? 'Sequence' : mapLabel(m) === w.label ? '' : w.label === m.n || w.label === m.l ? (w.label === m.n ? m.l : m.n) : mapLabel(m);
 		return;
 	}
 	if (w.type === 'slider') {
-		const n = wv[w.id] ?? 0, vert = w.h > w.w, f = el.querySelector('.fill');
-		f.style.width = vert ? '100%' : n * 100 + '%';
-		f.style.height = vert ? n * 100 + '%' : '100%';
+		const n = wv[w.id] ?? 0;
+		el.style.setProperty('--n', n);
 		el.querySelector('.wv').textContent = m ? shown(m, at(m, n)) : '';
 		return;
 	}
@@ -1095,7 +1299,7 @@ function playDown(w, el, e) {
 	const move = ev => {
 		if (w.type === 'slider') {
 			const vert = w.h > w.w;
-			setW(w, vert ? 1 - (ev.clientY - r.top - 26) / (r.height - 48) : (ev.clientX - r.left - 10) / (r.width - 20));
+			setW(w, vert ? 1 - (ev.clientY - r.top - 41) / (r.height - 80) : (ev.clientX - r.left - 25) / (r.width - 50)); // the middle of the knob, from end to end of its way
 		} else if (w.type === 'knob') {
 			setW(w, n0 + ((y0 - ev.clientY) + (ev.clientX - x0)) / 200);
 		} else if (w.type === 'pad') {
@@ -1104,7 +1308,7 @@ function playDown(w, el, e) {
 	};
 	if (w.type === 'button') {
 		el.classList.add('down');
-		if (w.action) (ACTIONS[w.action] || ACTIONS.power).down(w);
+		if (w.action) (ACTIONS[w.action] || ACTIONS.power).down(w, e);
 		else if (w.mode === 'key') fadeTo(w, 1);
 		else { lit[w.id] = !lit[w.id] || w.maps.every(m => m.a === 'look'); fadeTo(w, lit[w.id] ? 1 : 0); }
 	} else if (w.type !== 'knob') move(e);
@@ -1177,13 +1381,15 @@ function fadeTo(w, to) {
 let selId = null, undo = [];
 const MAX_UNDO = 40;
 const selW = () => board && board.widgets.find(w => w.id === selId) || null;
-function mark() { undo.push(JSON.stringify(board)); if (undo.length > MAX_UNDO) undo.shift(); }
+const snap = () => JSON.stringify({ file, page });
+function mark() { undo.push(snap()); if (undo.length > MAX_UNDO) undo.shift(); }
 function setEditing(on) {
 	editing = on; selId = null; undo = [];
 	document.body.classList.toggle('editing', on);
 	gId('btnEdit').textContent = on ? 'Done' : 'Edit';
 	if (on) { const w = board.widgets[0]; if (w) LSPlay.move(board, w, {}); } // parts controls that lie over each other
-	else { LSPlay.tidy(board); saveBoard(true); }
+	else { pagesAll().forEach(LSPlay.tidy); saveBoard(true); }
+	if (on) loadPresets(); // what was saved in Layers meanwhile
 	renderBoard();
 }
 // one change to the board: kept for Undo, saved and drawn
@@ -1191,9 +1397,9 @@ function change(fn) { mark(); fn(); saveBoard(false); renderBoard(); showSel(); 
 function showSel() { const w = selW(), el = w && wEl(w); if (el) el.scrollIntoView({ block: 'nearest' }); }
 function select(w) { selId = w ? w.id : null; renderBoard(); showSel(); }
 function undoOne() {
-	const now = JSON.stringify(board);
+	const now = snap();
 	while (undo.length && undo[undo.length - 1] === now) undo.pop(); // a form opened and closed without a change
-	if (undo.length) board = JSON.parse(undo.pop());
+	if (undo.length) { const u = JSON.parse(undo.pop()); file = u.file; setPage(u.page); }
 	if (!selW()) selId = null;
 	saveBoard(false); updGroups(); renderBoard();
 }
@@ -1207,7 +1413,7 @@ function editDown(w, el, e) {
 	}
 	e.preventDefault();
 	el.setPointerCapture(e.pointerId);
-	const g = geom(), r = el.getBoundingClientRect(), box = gId('board'), top0 = box.scrollTop, from = LSPlay.spots(board), before = JSON.stringify(board);
+	const g = geom(), r = el.getBoundingClientRect(), box = gId('board'), top0 = box.scrollTop, from = LSPlay.spots(board), before = snap();
 	const resize = r.right - x0 < HANDLE && r.bottom - y0 < HANDLE, o = { x: w.x, y: w.y, w: w.w, h: w.h };
 	let moved = false, cx = x0, cy = y0, timer = 0;
 	const step = () => {
@@ -1234,7 +1440,7 @@ function editDown(w, el, e) {
 		clearInterval(timer);
 		if (!moved) return;
 		LSPlay.tidy(board);
-		if (JSON.stringify(board) !== before) { undo.push(before); saveBoard(false); }
+		if (snap() !== before) { undo.push(before); saveBoard(false); }
 		renderBoard();
 	};
 }
@@ -1244,6 +1450,16 @@ function addWidget(type) {
 	if (type !== 'preview') connectW(w, closeForm);
 }
 function removeW(w) { change(() => { board.widgets = board.widgets.filter(x => x !== w); LSPlay.tidy(board); selId = null; }); }
+// moves w to page i (-1: a new one) and goes there with it
+function toPage(w, i) {
+	change(() => {
+		board.widgets = board.widgets.filter(x => x !== w);
+		LSPlay.tidy(board);
+		if (i < 0) newPage(); else setPage(i);
+		LSPlay.put(board, w);
+	});
+	try { localStorage.setItem('ls-page', page); } catch (e) {}
+}
 function copyW(w) {
 	change(() => {
 		const n = LSPlay.add(board, w.type), spot = { x: n.x, y: n.y, w: n.w, h: n.h };
@@ -1308,9 +1524,18 @@ function drawDock() {
 	const top = line('top');
 	if (!w) {
 		top.appendChild(mk('b', '', 'Add a control'));
-		btn(top, 'Start over', () => change(() => { board = firstBoard(); }));
+		if (page) btn(top, 'Remove page', () => change(() => { file.more.splice(page - 1, 1); if (!file.more.length) delete file.more; setPage(page - 1); }));
+		else btn(top, 'Start over', () => change(() => { board.widgets = firstBoard().widgets; }));
 		const add = line('line');
 		[['slider', 'Slider'], ['knob', 'Knob'], ['pad', 'XY'], ['button', 'Button'], ['preview', 'Preview']].forEach(([k, n]) => btn(add, '+ ' + n, () => addWidget(k)));
+		if (pagesAll().length > 1) {
+			const nm = line('line'), i = mk('input');
+			nm.appendChild(mk('span', 'cap', 'Page name'));
+			i.value = board.n || ''; i.placeholder = String(page + 1); i.maxLength = 16;
+			i.onfocus = () => { mark(); gId('btnUndo').disabled = false; };
+			i.oninput = () => { if (i.value.trim()) board.n = i.value.trim(); else delete board.n; saveBoard(false); drawPages(); };
+			nm.appendChild(i);
+		}
 		return;
 	}
 	const act = ACTIONS[w.action], kind = act && act.held ? 'key' : LSPlay.kindOf(w); // held ones are played like a key
@@ -1341,6 +1566,10 @@ function drawDock() {
 		s.appendChild(mk('span', '', n + ' ' + w[k]));
 		btn(s, '+', () => by(1), '', 'More ' + n.toLowerCase()).disabled = w[k] >= max;
 	});
+	const go = line('line');
+	go.appendChild(mk('span', 'cap', 'Page'));
+	pagesAll().forEach((p, i) => btn(go, pageName(p, i), () => { if (i !== page) toPage(w, i); }, i === page ? 'on' : ''));
+	btn(go, '+ New', () => toPage(w, -1));
 	btn(size, 'More…', () => { mark(); openWidget(w); }).style.flex = '0 0 72px';
 }
 
@@ -1483,7 +1712,7 @@ function openWidget(w) {
 // one thing a control moves: its name (tap: something else instead), the values at both ends, and a button that takes it off
 function mapCard(w, list, m, changed, swap) {
 	const d = mk('div', 'mp'), top = mk('div', 'top'), t = targets(m)[0], q = specOf(m), b = mk('b', '', m.n), x = mk('button', '', '✕'), aim = LSPlay.AIMS[m.a];
-	const where = [hosts.length > 1 && m.h ? (conns[m.h] && conns[m.h].info && conns[m.h].info.name) || m.h : '', m.a === 'look' ? 'Look' : m.l !== '*' ? m.l : aim && aim.all ? 'Everything' : 'All layers', t && t.p ? t.p.g : ''].filter(Boolean).join(' › ');
+	const where = [hosts.length > 1 && m.h ? (conns[m.h] && conns[m.h].info && conns[m.h].info.name) || m.h : '', m.a === 'look' ? 'Look' : m.a === 'seq' ? 'Sequence' : m.l !== '*' ? m.l : aim && aim.all ? 'Everything' : 'All layers', t && t.p ? t.p.g : ''].filter(Boolean).join(' › ');
 	b.appendChild(mk('small', '', where + (t ? '' : ' · not playing now')));
 	b.onclick = swap;
 	x.setAttribute('aria-label', 'Remove ' + m.n);
@@ -1513,11 +1742,12 @@ function mapCard(w, list, m, changed, swap) {
 let pickAt = '';
 const FLASH_OUT = 0.5; // seconds a new Flash or Blackout takes to fall
 const partOf = g => g.n ? { n: g.n } : { start: g.start, stop: g.stop, startY: g.startY || 0, stopY: g.stopY || 1 };
-const pickPlace = m => m.a === 'look' ? 'looks' : m.l === '*' ? 'all' : (m.h || hosts[0]) + '\t' + m.l;
+const pickPlace = m => m.a === 'look' ? 'looks' : m.a === 'seq' ? 'seqs' : m.l === '*' ? 'all' : (m.h || hosts[0]) + '\t' + m.l;
 function openPick(w, key, at, done, stay) {
 	const f = gId('wform'), places = [['all', 'Everything']], btn = w.type === 'button', A = LSPlay.AIMS, now = (w[key] || [])[at];
 	hosts.forEach(h => layersOf(conns[h]).forEach(g => places.push([h + '\t' + LSUI.segName(g), (hosts.length > 1 ? ((conns[h].info || {}).name || h) + ' › ' : '') + LSUI.segName(g)])));
 	if (btn && looks.length) places.push(['looks', 'Looks']);
+	if (btn && hosts.some(h => conns[h] && conns[h].info && conns[h].info.ls && conns[h].info.ls.seq)) places.push(['seqs', 'Sequences']);
 	if (btn && at === 0) places.push(['acts', 'Actions']);
 	if (!stay && w.action) {
 		const c = w.part && conns[w.host || hosts[0]], g = c && partSegs(c, w.part)[0];
@@ -1550,7 +1780,7 @@ function openPick(w, key, at, done, stay) {
 		if (ACTIONS[k].val) openWidget(w); // needs a number
 	};
 	const line = m => {
-		const v = readMap(m), b = mk('button'), sw = specOf(m).sw, quiet = v == null || m.a === 'look' || m.a === 'pal' || m.f === 'gate';
+		const v = readMap(m), b = mk('button'), sw = specOf(m).sw, quiet = v == null || /^(look|seq|lfx)$/.test(m.a) || m.a === 'pal' || m.f === 'gate';
 		b.append(mk('span', '', m.n), mk('span', '', quiet ? '' : sw ? (v ? 'on' : 'off') : String(shown(m, v))));
 		if (now && ['h', 'l', 'a', 't', 'i', 'k', 'f', 'v'].every(k => (m[k] || '') === (now[k] || ''))) b.classList.add('now');
 		b.onclick = () => take(m);
@@ -1575,10 +1805,21 @@ function openPick(w, key, at, done, stay) {
 			box.appendChild(mk('h3', '', 'Sequence'));
 			Object.keys(A).filter(a => A[a].sq && (btn || !A[a].sw)).forEach(a => line(LSPlay.mapAim(h, '*', a)));
 		}
+	} else if (pickAt === 'seqs') {
+		const list = [].concat(...hosts.map(h => (saved[h] ? saved[h].seqs : []).map(q => [h, q])));
+		list.forEach(([h, [v, n]]) => line({ h, l: '*', a: 'seq', v, n, lo: 0, hi: 1 }));
+		if (!list.length) box.appendChild(mk('p', '', 'No saved sequences yet. In Layers open Sequence and tap Save.'));
 	} else if (pickAt === 'looks') looks.forEach(([v, n]) => line({ h: hosts[0], l: '*', a: 'look', v, n, lo: 0, hi: 1 }));
 	else {
 		const [h, l] = pickAt.split('\t'), c = conns[h], g = layersOf(c).find(x => LSUI.segName(x) === l), rec = recOf(c, g), hasFx = !rec || !!LSUI.stepsOf(g, c.segs);
 		if (btn && at === 0 && g) { box.appendChild(mk('h3', '', 'Play over this layer')); ['flash', 'strobe', 'blackout'].forEach(k => actLine(k, h, partOf(g))); }
+		if (btn && g) {
+			const s = saved[h] || { fx: [], graphs: [] };
+			box.appendChild(mk('h3', '', 'Put an effect on it'));
+			s.fx.forEach(([v, n]) => line({ h, l, a: 'lfx', v, n, lo: 0, hi: 1 }));
+			s.graphs.forEach(([slot, n]) => line({ h, l, a: 'lfx', v: 'g' + slot, n, lo: 0, hi: 1 }));
+			if (!s.fx.length && !s.graphs.length) box.appendChild(mk('p', '', 'No saved effects yet. In Layers unfold a layer and tap Saved effects.'));
+		}
 		box.appendChild(mk('h3', '', 'Layer'));
 		Object.keys(A).filter(a => !A[a].all && (btn || !A[a].sw) && (!A[a].fx || hasFx) && !(/^c[12]$/.test(a) && g.fx !== c.fx)).forEach(a => line(LSPlay.mapAim(h, l, a)));
 		let last = '';
@@ -1612,6 +1853,7 @@ async function loadPalettes(h) {
 function bindBoard() {
 	gId('btnEdit').onclick = () => { if (board) setEditing(!editing); };
 	gId('btnUndo').onclick = undoOne;
+	bindSwipe(gId('board')); bindSwipe(gId('pages'));
 	gId('board').addEventListener('click', e => { if (editing && selId && (e.target.id === 'board' || e.target.id === 'boardIn')) select(null); });
 	window.addEventListener('pagehide', () => {
 		Object.keys(holds).forEach(id => holdEnd(holds[id], { id }, true)); // no color stays behind

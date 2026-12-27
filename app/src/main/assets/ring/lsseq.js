@@ -273,21 +273,67 @@
 	}
 
 	/*
-		Tap tempo. tap(now, pos): now in ms, pos = where the loop is, in beats. From the second tap on it
-		gives {bpm, p}: the tempo of the last taps, and the whole beat nearest to pos, so that beats fall
-		on the taps. A pause starts over; the first tap gives null.
+		Tap tempo. tap(t, pos): t = when the finger landed in ms, pos = where the loop was then, in beats.
+		From the TAP_MIN'th tap on it gives {bpm, p}: p = where the loop should be at t; before that null.
+		tap.n is how many taps count so far. A pause starts over.
+
+		Every tap counts, up to TAP_KEEP: the beat is the straight line that fits the times of all taps
+		best (least squares), so one early or late finger moves it little. A bounce is dropped, a beat that
+		was left out is allowed for, a tap far off the line is ignored, and when the last few taps agree on
+		another tempo they start a new count. The tempo is a whole number of BPM unless the taps are
+		steady enough to tell that it is not, and stays as it is while a new tap says nothing certain.
 	*/
-	const TAP_GAP_MS = 2500, TAP_KEEP = 8;
-	function tapper() {
-		let taps = [];
-		return (now, pos) => {
-			if (now - taps[taps.length - 1] > TAP_GAP_MS) taps = [];
-			taps.push(now);
-			if (taps.length > TAP_KEEP) taps.shift();
-			if (taps.length < 2) return null;
-			return { bpm: num(Math.round(600000 * (taps.length - 1) / (now - taps[0])) / 10, RANGE.bpm), p: Math.max(0, Math.round(pos)) };
-		};
+	const TAP_GAP_MS = 2500, TAP_KEEP = 32, TAP_MIN = 4, TAP_NEW = 4; // TAP_NEW: taps that make a change of tempo
+	const TAP_BOUNCE = 0.4, TAP_OFF = 0.18, TAP_CHANGE = 0.08; // in beats: too soon to be a tap, too far off to count; how different a new tempo is
+	const TAP_HAND_MS = 12; // no finger is steadier, so few taps that agree by chance are not taken for exact
+	const median = l => { const s = l.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+	// the line through taps [{i (beat), t}]: ms per beat, the time of beat 0, and how sure the first is
+	function fitTaps(l) {
+		const n = l.length, mi = l.reduce((s, x) => s + x.i, 0) / n, mt = l.reduce((s, x) => s + x.t, 0) / n;
+		const sii = l.reduce((s, x) => s + (x.i - mi) * (x.i - mi), 0), ms = l.reduce((s, x) => s + (x.i - mi) * (x.t - mt), 0) / sii, t0 = mt - ms * mi;
+		const off = Math.sqrt(l.reduce((s, x) => s + Math.pow(x.t - t0 - ms * x.i, 2), 0) / Math.max(1, n - 2));
+		return { ms, t0, err: Math.max(TAP_HAND_MS, off) / Math.sqrt(sii) };
 	}
+	// numbers the beats of tap times; one left out counts
+	function beatsOf(times) {
+		const gaps = times.slice(1).map((t, j) => t - times[j]), low = median(gaps), one = median(gaps.map(g => g / Math.max(1, Math.round(g / low))));
+		let i = 0;
+		return times.map((t, j) => ({ t, i: j ? (i += Math.max(1, Math.round(gaps[j - 1] / one))) : 0 }));
+	}
+	function tapper(range) {
+		const [lo, hi] = range || RANGE.bpm;
+		let times = [], bpm = 0;
+		const tap = (t, pos) => {
+			const last = times[times.length - 1], beat = bpm ? 60000 / bpm : times.length > 2 ? median(times.slice(1).map((x, j) => x - times[j])) : 0;
+			if (t - last > Math.max(TAP_GAP_MS, 2.6 * beat) || t < last) { times = []; bpm = 0; }
+			else if (t - last < Math.max(60000 / hi * 0.7, TAP_BOUNCE * beat)) {
+				// a bounce, unless the tempo doubled: then the next ones are as close
+				if (tap.quick && t - tap.quick < 0.7 * beat) { times = [last, tap.quick]; bpm = 0; tap.quick = 0; } else { tap.quick = t; return null; }
+			}
+			tap.quick = 0;
+			times.push(t);
+			if (times.length > TAP_KEEP) times.shift();
+			if (times.length > TAP_NEW + 2) { // do the last ones go at another tempo?
+				const was = fitTaps(beatsOf(times.slice(0, -TAP_NEW))).ms, recent = times.slice(-TAP_NEW), now = recent.slice(1).map((x, j) => x - recent[j]);
+				if (now.every(g => Math.abs(g / was - Math.round(g / was)) > TAP_CHANGE || Math.round(g / was) !== 1) && Math.max(...now) - Math.min(...now) < 0.2 * median(now)) { times = recent; bpm = 0; }
+			}
+			tap.n = times.length;
+			if (times.length < TAP_MIN) return null;
+			let l = beatsOf(times), f = fitTaps(l);
+			const good = l.filter(x => Math.abs(x.t - f.t0 - f.ms * x.i) < TAP_OFF * f.ms);
+			if (good.length >= TAP_MIN && good.length < l.length) f = fitTaps(l = good);
+			const est = 60000 / f.ms, sure = 2 * f.err / f.ms * est, whole = Math.round(est);
+			if (!bpm || Math.abs(est - bpm) > sure || (bpm % 1 === 0 && Math.abs(est - bpm) > 0.5)) bpm = Math.abs(est - whole) <= Math.max(sure, 0.15) ? whole : Math.round(est * 10) / 10;
+			bpm = num(bpm, [lo, hi]);
+			const late = (t - f.t0) / f.ms;
+			return { bpm, p: Math.max(0, Math.round(pos) + Math.max(-0.5, Math.min(0.5, late - Math.round(late)))) };
+		};
+		tap.n = 0;
+		return tap;
+	}
+	// when the finger of this event landed, on the clock of performance.now(): a busy page hears of it later
+	function when(e) { const now = performance.now(), t = e && e.timeStamp; return t > now - 500 && t <= now ? t : now; }
+
 
 	// ---------- kept across restarts ----------
 	// writes SEQ to /lsseq.json, which the controller reads when it starts, unless it is there already
@@ -302,6 +348,6 @@
 		if (r.ok) kept[base] = text;
 	}
 
-	return { MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, keep };
+	return { MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, when, TAP_MIN, keep };
 });
 // AI: end

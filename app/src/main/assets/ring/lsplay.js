@@ -3,13 +3,15 @@
 	LEDshift Play: what the controls of the Play page are connected to. Shared by the page itself
 	(perform.htm) and Layers (home.htm), which can send a slider there.
 
-	The board is /lsboard.json on the controller: {v, widgets: [{id, type, x, y, w, h, label, ...}]}.
+	The board is /lsboard.json on the controller: {v, n, widgets: [{id, type, x, y, w, h, label, ...}], more}.
+	It is the first page; more = [{n, widgets}, ...] are the others, n = the page's name.
 	What a slider, knob or button changes is its list maps, a pad has one per axis (mx, my). A map is
 	  {h: controller ('' = all), l: layer name ('*' = every layer), a: what, lo, hi, n: name}
 	a = 'step' is a slider of the layer's steps, found again by its place: t the kind of step, i the
 	how-manieth of that kind, k the slider, f the part of its driver ('' = the slider itself). So a map
 	survives other steps coming and going, and waits while the layer has no such step. Other a: AIMS,
-	and 'look' (v = preset id). lo and hi are the values at the two ends, or of a button off and on.
+	'look' (v = preset id), 'seq' (a saved sequence, v = preset id) and 'lfx' (a saved effect on layer l,
+	v = preset id, or 'g' + slot of a node graph). lo and hi are the values at the two ends, or of a button off and on.
 */
 (function (root, factory) {
 	if (typeof module === 'object' && module.exports) module.exports = factory(require('./lsstack.js'));
@@ -93,6 +95,27 @@
 	}
 	const mapAim = (h, l, a) => ({ h, l, a, lo: AIMS[a].lo, hi: AIMS[a].hi, n: AIMS[a].n });
 
+	/*
+		A layer's effect, apart from where the layer is and how bright: [the segment's part] or, when
+		something lies over it (its steps, or an old mask), [the segment's, that one's]. Saved ones are
+		presets {"lsp": ["lfx"], "seg": [...]} (with the ids of the segments they came from: saving a preset
+		also applies it), so their steps' slots are kept like those of a look.
+	*/
+	const FX_KEYS = ['fx', 'sx', 'ix', 'c1', 'c2', 'c3', 'o1', 'o2', 'o3', 'pal', 'col', 'si', 'm12', 'bm', 'tm'], HERE = ['start', 'stop', 'startY', 'stopY', 'n', 'on', 'sel', 'grp', 'spc', 'of', 'rev', 'mi', 'rY', 'mY', 'tp'];
+	const pick = (o, keys) => keys.reduce((r, k) => { if (o[k] !== undefined) r[k] = o[k]; return r; }, {});
+	const isTop = m => !!m && !m.bm && !!m.o3 && m.si === 3; // as LSUI.isSteps()
+	const fxOf = (g, m) => (m ? [g, m] : [g]).map(x => pick(x, FX_KEYS));
+	// segment changes that make layer g (m: what lies over it now) play parts; a segment that has to be added gets newId
+	function putFx(g, m, parts, newId) {
+		const bri = isTop(m) ? m.bri : g.bri, over = parts[1], steps = isTop(over), out = [Object.assign({ id: g.id, bri: steps ? 1 : bri }, pick(parts[0], FX_KEYS))];
+		if (over) out.push(Object.assign(m ? { id: m.id } : Object.assign({ id: newId }, pick(g, HERE)), { bri: steps ? bri : 255 }, pick(over, FX_KEYS)));
+		else if (m) out.push({ id: m.id, stop: 0 });
+		return out;
+	}
+	// tells effects apart: graph = the number of the effect that plays graphs, whose slot counts too
+	const fxSig = (parts, graph) => parts.map(p => p.fx === graph ? [p.fx, p.c3 | 0, +!!p.o1, +!!p.o2].join('.') : p.fx).join('|');
+	const savedKind = p => p && Array.isArray(p.lsp) ? p.lsp.find(x => x === 'seq' || x === 'lfx') || '' : '';
+
 	const COLS = 4;
 	const MAPPED = ['slider', 'knob', 'pad', 'button'];
 	const isEmpty = w => MAPPED.includes(w.type) && !w.action && ![].concat(w.maps || [], w.mx || [], w.my || []).length;
@@ -102,10 +125,15 @@
 	const SIZE = { slider: [1, 2], knob: [1, 1], pad: [4, 3], button: [1, 1], preview: [4, 1] };
 	// a new control in the first free spot
 	function add(board, type, extra) {
-		const [w, h] = SIZE[type], hit = (x, y) => board.widgets.some(q => x < q.x + q.w && q.x < x + w && y < q.y + q.h && q.y < y + h);
+		const n = Object.assign({ id: newId(), type, w: SIZE[type][0], h: SIZE[type][1], label: '' }, type === 'pad' ? { mx: [], my: [] } : type === 'preview' ? {} : { maps: [] }, type === 'button' ? { mode: 'toggle', in: 0, out: 0 } : {}, extra);
+		return put(board, n);
+	}
+	// puts control n on the board where there is room for it
+	function put(board, n) {
+		const { w, h } = n, hit = (x, y) => board.widgets.some(q => x < q.x + q.w && q.x < x + w && y < q.y + q.h && q.y < y + h);
 		let x = 0, y = 0;
 		for (;; x = 0, y++) { while (x + w <= COLS && hit(x, y)) x++; if (x + w <= COLS) break; }
-		const n = Object.assign({ id: newId(), type, x, y, w, h, label: '' }, type === 'pad' ? { mx: [], my: [] } : type === 'preview' ? {} : { maps: [] }, type === 'button' ? { mode: 'toggle', in: 0, out: 0 } : {}, extra);
+		n.x = x; n.y = y;
 		board.widgets.push(n);
 		return n;
 	}
@@ -135,7 +163,7 @@
 	function tidy(board) {
 		for (let y = bottom(board) - 1; y >= 0; y--) if (!board.widgets.some(q => q.y <= y && y < q.y + q.h)) board.widgets.forEach(q => { if (q.y > y) q.y--; });
 	}
-	const isSwitch = m => m.a === 'look' || m.f === 'gate' || !!(AIMS[m.a] && AIMS[m.a].sw);
+	const isSwitch = m => /^(look|seq|lfx)$/.test(m.a) || m.f === 'gate' || !!(AIMS[m.a] && AIMS[m.a].sw);
 	// the label a control gets from what it moves; one the user typed is kept
 	const autoName = m => /^(on|opacity)$/.test(m.a) && m.l !== '*' ? m.l : m.n;
 	function relabel(w, was) {
@@ -225,6 +253,6 @@
 		return b;
 	}
 
-	return { AIMS, COLS, params, find, get, set, mapStep, mapAim, isEmpty, isSwitch, add, spots, move, tidy, relabel, kindOf, retype, send, first, upgrade, bottom, newId };
+	return { AIMS, COLS, params, find, get, set, mapStep, mapAim, isEmpty, isSwitch, fxOf, putFx, fxSig, savedKind, add, put, spots, move, tidy, relabel, kindOf, retype, send, first, upgrade, bottom, newId };
 });
 // AI: end
