@@ -149,7 +149,7 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 .ls-grad .sheet .card { --cbg: var(--bar); }
 .ls-grad #fxGrid button.on, .ls-grad .item.sel { --cbg: var(--s2); }
 .ls-grad .card.sel, .ls-grad #fxGrid button.on, .ls-grad #fxCue.cue { border-width: 2px; }
-.ls-grad button.on:not(.grd):not(.acc), .ls-grad button.pri, .ls-grad .chips button.on, .ls-grad #grpRow button.on, .ls-grad #psRow button.on { background: var(--acc-grad) fixed !important; border-color: transparent !important; color: var(--on-acc) !important; }
+.ls-grad button.on:not(.grd):not(.acc):not(.hb), .ls-grad button.pri, .ls-grad .chips button.on, .ls-grad #grpRow button.on, .ls-grad #psRow button.on { background: var(--acc-grad) fixed !important; border-color: transparent !important; color: var(--on-acc) !important; }
 /* the chosen card in the effect gallery keeps its dark face (the border rule above wins), so its text stays light */
 .ls-grad #fxGrid button.on { color: var(--tx) !important; }
 .ls-grad .w .fill, .ls-grad .w .bline i, .ls-grad .prog div { background: var(--acc-grad) fixed; }
@@ -192,7 +192,7 @@ ${box('.ls-flat.ls-gb @')} { background: none !important; }
 ${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; padding: 1px; border-radius: inherit; background: var(--acc-grad) fixed; opacity: .6; pointer-events: none;
 	-webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
 .ls-flat.ls-gb main .card.sel::after { opacity: 1; }
-.ls-flat.ls-grad nav button.on:not(.grd):not(.acc) { background: none !important; color: var(--acc) !important; }
+.ls-flat.ls-grad nav:not(#mtabs) button.on:not(.grd):not(.acc) { background: none !important; color: var(--acc) !important; }
 `;
 		document.head.appendChild(css);
 	})();
