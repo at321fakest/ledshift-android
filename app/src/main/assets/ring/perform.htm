@@ -98,6 +98,9 @@ body.editing .w.sel .wv { visibility: hidden; }
 .w.empty { border: 1px dashed var(--line); }
 .w.empty > :not(.hintx):not(.rz) { visibility: hidden; }
 .w.off { opacity: .5; }
+/* waits for its beat */
+.w.btn.armed .bline { background: var(--acc); animation: arm .15s ease-in-out infinite alternate; }
+@keyframes arm { from { opacity: .2; } }
 /* a knob: name and value over a thick arc */
 .w.knob .wl { left: 4px; right: 4px; top: 4px; max-width: none; text-align: center; }
 .w.knob .wv { left: 4px; right: 4px; top: 17px; bottom: auto; text-align: center; color: var(--tx); }
@@ -140,7 +143,7 @@ header { touch-action: none; }
 .ghost { position: absolute; top: 0; width: 100%; height: 100%; pointer-events: none; }
 .blank { display: grid; justify-items: center; gap: 12px; padding: 80px 0; color: var(--mut); text-align: center; }
 #dock .line input { flex: 1; min-width: 0; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); padding: 0 12px; font-size: 16px; color: var(--tx); }
-#dock .line > .cap { flex: none; align-self: center; color: var(--mut); font-size: 13px; }
+#dock .line > .cap, .snap > .cap { flex: none; align-self: center; color: var(--mut); font-size: 13px; }
 .plist p { margin: 0; color: var(--mut); font-size: 13px; }
 #dock { display: none; flex-shrink: 0; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--bar); border-top: 1px solid var(--line); }
 body.editing #dock { display: flex; }
@@ -148,8 +151,8 @@ body.editing #dock { display: flex; }
 #dock .top b { flex-grow: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #dock .top button { min-height: 40px; padding: 0 12px; }
 #dock .top button:disabled { opacity: .4; }
-#dock .line { display: flex; gap: 6px; }
-#dock .line > button { flex: 1 1 0; min-width: 0; padding: 0 4px; font-size: 13px; }
+#dock .line, .snap { display: flex; gap: 6px; }
+#dock .line > button, .snap > button { flex: 1 1 0; min-width: 0; padding: 0 4px; font-size: 13px; }
 #dock .mv { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; text-align: left; width: 100%; }
 #dock .mv > span { color: var(--mut); font-size: 13px; }
 #dock .mv > b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -644,7 +647,8 @@ function writeMap(m, v) {
 		}
 		const at = lsAim(m);
 		if (at) {
-			const x = LSPlay.AIMS[m.a].sw ? +on : Math.round(v * 1000) / 1000;
+			const x = LSPlay.AIMS[m.a].sw ? +on : Math.round(v * 1000) / 1000, q = at[1] === 'bpm' && seqOf(c);
+			if (q && q.on) { const now = performance.now(); q.p = (q.p || 0) + (now - (c.seqAt || now)) / 60000 * q.bpm; c.seqAt = now; } // the beat goes on from where it is
 			c.state.ls[at[0]][at[1]] = x;
 			sendTo(c, { ls: { [at[0]]: { [at[1]]: x } } });
 			if (at[0] === 'sq') layoutSoon(h);
@@ -681,7 +685,102 @@ function bpmRates(w) {
 function tapLine(w) {
 	const n = wTap[w.id] ? wTap[w.id].n : 0, c = tapHosts(w).find(x => !LSSeq.isEmpty(seqOf(x))), r = c ? null : bpmRates(w)[0];
 	if (n && n < LSSeq.TAP_MIN) return `Tap ${LSSeq.TAP_MIN - n} more`;
-	return c ? +seqOf(c).bpm.toFixed(1) + ' BPM' : r ? +(LSPlay.get(r.p) * 60).toFixed(1) + ' BPM' : 'No tempo';
+	return c ? +seqOf(c).bpm.toFixed(1) + ' BPM' : r ? +(LSPlay.get(r.p) * 60).toFixed(1) + ' BPM' : clock.bpm ? +clock.bpm.toFixed(1) + ' BPM' : 'No tempo';
+}
+
+// ---------- snap to the beat ----------
+/*
+	w.q: the grid of a control in beats, 0 or missing = none. A button waits for the next line of it (blinking;
+	a second tap takes a toggle or action back). A key lasts as long as the finger was down, and from one square of
+	the grid on it ends on a line too. The value of a slider, knob or pad reaches the lights on the lines only.
+	The beat is that of the running sequence; else it is counted here, from the last tap on Tap BPM (clock).
+*/
+const SNAPS = [[0, 'Off'], [0.125, '1/8'], [0.25, '1/4'], [0.5, '1/2'], [1, '1'], [2, '2'], [4, '4']];
+const SNAP_LEAD = 25; // ms a message is sent early, for its way to the lights
+const clock = { bpm: +localStorage.getItem('ls-bpm') || 0, t0: 0 };
+const snaps = {}; // control id -> {down, up, val: timers, at: when it plays, t: when the finger came, held: ms, for a key let go before that}
+const snapOf = w => w.action === 'seqtap' ? 0 : +w.q || 0;
+function beatAt(t) {
+	const all = hosts.map(h => conns[h]).filter(c => c && !LSSeq.isEmpty(seqOf(c))), c = all.find(x => seqOf(x).on), q = c && seqOf(c);
+	if (q) return { pos: Math.max(0, (q.p || 0) + (t - (c.seqAt || t)) / 60000 * q.bpm), bpm: q.bpm };
+	const r = all.length ? null : bpmRates({})[0], bpm = all.length ? seqOf(all[0]).bpm : r ? LSPlay.get(r.p) * 60 : clock.bpm;
+	return bpm > 0 ? { pos: (t - clock.t0) / 60000 * bpm, bpm } : null;
+}
+// ms from t to the line w waits for; value: a moved one, which never plays between lines
+function snapWait(w, t, value) {
+	const g = snapOf(w), b = g && beatAt(t);
+	if (!b) return 0;
+	const ms = LSSeq.snap(b.pos, g, b.bpm, !value);
+	return value && ms <= SNAP_LEAD ? ms + g * 60000 / b.bpm - SNAP_LEAD : Math.max(0, ms - SNAP_LEAD);
+}
+const armed = (w, on) => { const el = wEl(w); if (el) el.classList.toggle('armed', on); };
+function press(w, go, up) {
+	if (!snapOf(w)) { go(); return; }
+	const now = performance.now(), s = snaps[w.id] || (snaps[w.id] = {});
+	if (s.down) {
+		if (up) { s.t = now; s.held = null; } // still the same note, held again
+		else { clearTimeout(s.down); s.down = 0; armed(w, false); }
+		return;
+	}
+	const wait = snapWait(w, now);
+	s.t = now; s.at = now + wait; s.held = null;
+	const run = () => {
+		s.down = 0; armed(w, false);
+		if (s.up) { clearTimeout(s.up); s.up = 0; s.end(); } // the last note ends where this one starts
+		go();
+		if (s.held != null) lift(w, up);
+	};
+	if (wait) { s.down = setTimeout(run, wait); armed(w, true); } else run();
+}
+function lift(w, up) {
+	const s = snaps[w.id];
+	if (!up) return;
+	if (!snapOf(w) || !s) { up(); return; }
+	const now = performance.now();
+	if (s.held == null) s.held = now - s.t;
+	if (s.down) return; // run() comes back here
+	const b = beatAt(now);
+	let end = s.at + s.held;
+	if (b && s.held >= snapOf(w) * 60000 / b.bpm) end += snapWait(w, end);
+	s.end = up;
+	if (end - now > 1) s.up = setTimeout(() => { s.up = 0; up(); }, end - now); else up();
+}
+// plays fn, which sends the value w has by then, on the next line
+function onBeat(w, fn) {
+	const wait = snapWait(w, performance.now(), true), s = snaps[w.id] || (snaps[w.id] = {});
+	if (!wait) { fn(); return; }
+	s.send = fn;
+	if (!s.val) s.val = setTimeout(() => { s.val = 0; s.send(); }, wait);
+}
+const waiting = w => { const s = snaps[w.id]; return !!s && !!(s.down || s.val); };
+// nothing waits any longer: what has not played does not, notes end and values arrive
+function snapStop() {
+	Object.keys(snaps).forEach(id => {
+		const s = snaps[id];
+		delete snaps[id];
+		[s.down, s.up, s.val].forEach(clearTimeout);
+		if (s.up) s.end();
+		if (s.val) s.send();
+	});
+	document.querySelectorAll('.armed').forEach(el => el.classList.remove('armed'));
+}
+// the row of grids to choose from
+function snapRow(w, before) {
+	const d = mk('div', 'line snap');
+	d.appendChild(mk('span', 'cap', 'Snap'));
+	SNAPS.forEach(([v, n]) => {
+		const b = mk('button', v === (+w.q || 0) ? 'on' : '', n);
+		b.setAttribute('aria-label', v ? 'Snap to ' + n + (v > 1 ? ' beats' : ' beat') : 'No snap');
+		b.onclick = () => {
+			before();
+			if (v) w.q = v; else delete w.q;
+			saveBoard(false);
+			d.replaceWith(snapRow(w, before));
+			if (v && !beatAt(performance.now())) toast('There is no tempo yet: add a Tap BPM button, or start a sequence');
+		};
+		d.appendChild(b);
+	});
+	return d;
 }
 // a look brings its own steps: values moved here and not kept yet are dropped, as in Layers
 function playLook(c, id) {
@@ -846,10 +945,12 @@ const ACTIONS = {
 	blackout: { n: 'Blackout', held: true, down: w => holdDown(w, [0, 0, 0]), up: w => holdUp(w) },
 	seqtap: { n: 'Tap BPM', down: (w, e) => {
 		const t = LSSeq.when(e), now = performance.now(), tap = wTap[w.id] || (wTap[w.id] = LSSeq.tapper()), list = tapHosts(w).filter(c => !LSSeq.isEmpty(seqOf(c))), rates = bpmRates(w);
-		if (!list.length && !rates.length) { toast('Nothing here follows a tempo: make a sequence, or set a Strobe or driver to BPM in Layers', true); return; }
+		clock.t0 = t;
 		rates.forEach(({ c, rec, beat }) => { if (beat != null) { (c.beats || (c.beats = [])).push([rec.slot, beat]); flush(c); } }); // every tap is a beat
 		const q0 = list.length ? seqOf(list[0]) : {}, r = tap(t, q0.on ? Math.max(0, (q0.p || 0) + (t - (list[0].seqAt || t)) / 60000 * q0.bpm) : 0);
 		if (!r) { drawW(w); return; }
+		clock.bpm = r.bpm;
+		try { localStorage.setItem('ls-bpm', r.bpm); } catch (err) {}
 		const p = r.p + (now - t) / 60000 * r.bpm; // where it is by now
 		list.forEach(c => { const q = seqOf(c); q.bpm = r.bpm; if (q.on) { q.p = p; c.seqAt = now; } sendTo(c, { ls: { sq: q.on ? { bpm: r.bpm, p } : { bpm: r.bpm } } }); layoutSoon(c.host); });
 		rates.forEach(({ c, rec, p }) => {
@@ -988,6 +1089,7 @@ function checkSoon(c, tries = 8) {
 // lets go of everything a finger is on: before the controls are drawn anew, and when the page goes out of sight
 function letGo(now) {
 	(board ? board.widgets : []).forEach(w => { const el = wEl(w); if (wGrab[w.id] && el && el.onpointerup) el.onpointerup(); });
+	snapStop();
 	if (now) Object.keys(holds).forEach(id => holdEnd(holds[id], { id }, true));
 }
 const HOLD_MIN = 120; // ms a hold stays at least, so a quick tap still shows
@@ -1389,7 +1491,7 @@ const mapLabel = m => (m.l === '*' ? '' : m.l + ' ') + m.n;
 function boardSync() {
 	if (!board) return;
 	board.widgets.forEach(w => {
-		if (!wGrab[w.id] && !anim[w.id]) {
+		if (!wGrab[w.id] && !anim[w.id] && !waiting(w)) {
 			const one = list => { const m = (list || [])[0], v = m ? readMap(m) : null; return v == null ? null : toNorm(m, v); };
 			if (w.type === 'slider' || w.type === 'knob') {
 				const n = one(w.maps);
@@ -1463,6 +1565,11 @@ function drawW(w) {
 }
 
 // ---------- board: playing ----------
+// what letting go of a button does, or null
+function upOf(w) {
+	const a = w.action && ACTIONS[w.action];
+	return a ? a.up && (w.action !== 'set' || w.momentary) ? () => a.up(w) : null : !w.action && w.mode === 'key' ? () => fadeTo(w, 0) : null;
+}
 function playDown(w, el, e) {
 	if (w.type === 'preview') return; // paintOn()
 	e.preventDefault();
@@ -1483,9 +1590,11 @@ function playDown(w, el, e) {
 	};
 	if (w.type === 'button') {
 		el.classList.add('down');
-		if (w.action) (ACTIONS[w.action] || ACTIONS.power).down(w, e);
-		else if (w.mode === 'key') fadeTo(w, 1);
-		else { lit[w.id] = !lit[w.id] || w.maps.every(m => m.a === 'look'); fadeTo(w, lit[w.id] ? 1 : 0); }
+		press(w, () => {
+			if (w.action) (ACTIONS[w.action] || ACTIONS.power).down(w, e);
+			else if (w.mode === 'key') fadeTo(w, 1);
+			else { lit[w.id] = !lit[w.id] || w.maps.every(m => m.a === 'look'); fadeTo(w, lit[w.id] ? 1 : 0); }
+		}, upOf(w));
 	} else if (w.type !== 'knob') move(e);
 	el.onpointermove = move;
 	el.onpointerup = el.onpointercancel = el.onlostpointercapture = ev => {
@@ -1495,9 +1604,7 @@ function playDown(w, el, e) {
 		wGrab[w.id] = false;
 		if (w.type === 'button') {
 			el.classList.remove('down');
-			const a = w.action && ACTIONS[w.action];
-			if (a && a.up) a.up(w);
-			if (!w.action && w.mode === 'key') fadeTo(w, 0);
+			lift(w, upOf(w));
 		}
 		if (w.type === 'pad' && w.spring) springBack(w);
 		drawW(w);
@@ -1507,14 +1614,17 @@ function setW(w, n) {
 	n = clamp(n, 0, 1);
 	if (n === wv[w.id]) return;
 	wv[w.id] = n;
-	(w.maps || []).forEach(m => writeMap(m, at(m, n)));
+	onBeat(w, () => (w.maps || []).forEach(m => writeMap(m, at(m, wv[w.id]))));
 	drawW(w);
 }
 function setPadW(w, nx, ny) {
 	const p = { x: clamp(nx, 0, 1), y: clamp(ny, 0, 1) };
 	wv[w.id] = p;
-	(w.mx || []).forEach(m => writeMap(m, at(m, p.x)));
-	(w.my || []).forEach(m => writeMap(m, at(m, p.y)));
+	onBeat(w, () => {
+		const v = wv[w.id];
+		(w.mx || []).forEach(m => writeMap(m, at(m, v.x)));
+		(w.my || []).forEach(m => writeMap(m, at(m, v.y)));
+	});
 	drawW(w);
 }
 const SPRING_MS = 350;
@@ -1856,6 +1966,7 @@ function drawDock() {
 			if (LSPlay.isEmpty(w)) connectW(w, closeForm);
 		}, k === kind ? 'on' : ''));
 	}
+	if (w.type !== 'preview' && w.action !== 'seqtap') d.appendChild(snapRow(w, () => { mark(); gId('btnUndo').disabled = false; }));
 	const size = line('line');
 	[['w', 'Wide', COLS], ['h', 'High', 12]].forEach(([k, n, max]) => {
 		const s = size.appendChild(mk('div', 'step')), by = v => change(() => { LSPlay.move(board, w, { [k]: w[k] + v }); LSPlay.tidy(board); });
@@ -2000,6 +2111,10 @@ function openWidget(w) {
 		});
 		if (w.type === 'pad') tick('Back to the middle when let go', w.spring, v => w.spring = v);
 		if (hasFades(w)) f.appendChild(fadeRow(w, () => {}));
+	}
+	if (w.type !== 'preview' && w.action !== 'seqtap') {
+		f.appendChild(snapRow(w, () => {}));
+		f.appendChild(mk('p', '', 'Snap: waits for the next of these beats.'));
 	}
 	const ok = mk('button', 'on', 'Done');
 	ok.onclick = closeForm;

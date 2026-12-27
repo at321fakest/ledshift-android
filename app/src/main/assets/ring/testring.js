@@ -1150,6 +1150,15 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 		tap.n = 0;
 		return tap;
 	}
+	/*
+		Snap to the beat: ms from pos (beats) to the next line of a grid of so many beats. With late a finger
+		that comes just after a line still counts as on it: 0.
+	*/
+	const SNAP_LATE_MS = 80;
+	function snap(pos, grid, bpm, late) {
+		const ms = 60000 / bpm, over = (pos / grid - Math.floor(pos / grid)) * grid;
+		return over < 1e-6 || (late && over * ms <= Math.min(SNAP_LATE_MS, grid * ms / 4)) ? 0 : (grid - over) * ms;
+	}
 	// when the finger of this event landed, on the clock of performance.now(): a busy page hears of it later
 	function when(e) { const now = performance.now(), t = e && e.timeStamp; return t > now - 500 && t <= now ? t : now; }
 
@@ -1167,7 +1176,7 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 		if (r.ok) kept[base] = text;
 	}
 
-	return { MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, when, TAP_MIN, keep };
+	return { MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, snap, when, TAP_MIN, keep };
 });
 // AI: end
 
