@@ -124,7 +124,12 @@ body.editing #btnSet { display: none; }
 #pages[hidden] { display: none; }
 #pages button { min-width: 52px; min-height: 40px; padding: 0 14px; border-radius: 20px; font-size: 13px; color: var(--mut); max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #pages button.on { color: var(--on-acc); }
+#pages .add { min-width: 44px; padding: 0; font-size: 18px; background: none; }
+#pages .add:disabled { opacity: .3; }
+header { touch-action: none; }
 #board { touch-action: pan-y; }
+.ghost { position: absolute; top: 0; width: 100%; height: 100%; pointer-events: none; }
+.blank { display: grid; justify-items: center; gap: 12px; padding: 80px 0; color: var(--mut); text-align: center; }
 #dock .line input { flex: 1; min-width: 0; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); padding: 0 12px; font-size: 16px; color: var(--tx); }
 #dock .line > .cap { flex: none; align-self: center; color: var(--mut); font-size: 13px; }
 .plist p { margin: 0; color: var(--mut); font-size: 13px; }
@@ -1047,6 +1052,7 @@ async function loadBoard() {
 		if (!c.segs || c.fx < 0 || reading(c)) return; // comes back when they are there
 		file = firstBoard();
 	}
+	setPage(0); dropBlank();
 	setPage(+localStorage.getItem('ls-page') || 0);
 	updGroups();
 	renderBoard();
@@ -1130,13 +1136,19 @@ function renderBoard() {
 	});
 	gId('hint').textContent = !editing ? '' : selId ? 'Drag to move, corner to resize' : 'Tap a control to change it';
 	box.style.height = (rows + (editing ? 2 : 0)) * (g.rh + GAP) + 'px';
+	if (!board.widgets.length && !editing) {
+		const d = mk('div', 'blank', 'This page is empty.'), b = mk('button', '', '+ Add a control');
+		b.onclick = () => setEditing(true);
+		d.appendChild(b); box.appendChild(d);
+		box.style.height = '240px';
+	}
 	boardSync();
 	drawPages();
 	drawDock();
 }
 function drawPages() {
 	const box = gId('pages'), all = pagesAll();
-	box.hidden = all.length < 2 && !editing;
+	box.hidden = false;
 	box.innerHTML = '';
 	all.forEach((p, i) => {
 		const b = mk('button', i === page ? 'on' : '', pageName(p, i));
@@ -1144,43 +1156,83 @@ function drawPages() {
 		b.onclick = () => goPage(i);
 		box.appendChild(b);
 	});
-	if (editing) { const b = mk('button', '', '+ Page'); b.onclick = () => { change(() => { newPage(); selId = null; }); }; box.appendChild(b); }
+	const add = mk('button', 'add', '+');
+	add.setAttribute('aria-label', 'New page');
+	add.disabled = !canGo(all.length);
+	add.onclick = () => goPage(all.length);
+	box.appendChild(add);
 }
 function newPage() { (file.more || (file.more = [])).push({ widgets: [] }); setPage(file.more.length); }
-function goPage(i) {
-	const was = page, box = gId('boardIn');
-	if (i === page || i < 0 || i >= pagesAll().length) { slide(0, true); return; }
+// a page nothing was put on goes away when it is left
+const isBlank = (p, i) => i > 0 && !p.widgets.length && !p.n;
+function dropBlank() {
+	const all = pagesAll(), here = board, keep = all.filter((p, i) => p === here || !isBlank(p, i));
+	if (keep.length === all.length) return;
+	file.more = keep.slice(1);
+	if (!file.more.length) delete file.more;
+	page = keep.indexOf(here);
+}
+// can a swipe go to page i? One past the last is a new page, unless this one is still blank
+const canGo = i => i >= 0 && (i < pagesAll().length || (i === pagesAll().length && !isBlank(board, page)));
+// turns to page i; dx: how far a swipe has moved the board already
+function goPage(i, dx) {
+	if (i === page || !canGo(i)) { slide(0, true); return; }
 	board.widgets.forEach(w => { const el = wEl(w); if (wGrab[w.id] && el && el.onpointerup) el.onpointerup(); }); // nothing stays held on a page that is gone
-	setPage(i); selId = null;
+	const was = board, dir = i > page ? 1 : -1, W = gId('boardIn').clientWidth + GAP;
+	if (i === pagesAll().length) { if (editing) mark(); newPage(); } else setPage(i);
+	dropBlank();
+	selId = null;
 	try { localStorage.setItem('ls-page', page); } catch (e) {}
 	renderBoard();
 	gId('board').scrollTop = 0;
-	slide((i > was ? 1 : -1) * box.clientWidth, false);
+	ghost(was, -dir);
+	slide(dir * W + (dx || 0), false);
 	requestAnimationFrame(() => requestAnimationFrame(() => slide(0, true)));
 }
-function slide(x, soft) { const s = gId('boardIn').style; s.transition = soft ? 'transform .2s ease-out' : 'none'; s.transform = x ? `translateX(${x}px)` : ''; }
+function slide(x, soft) {
+	const st = gId('boardIn').style;
+	st.transition = soft ? 'transform .2s ease-out' : 'none';
+	st.transform = x ? `translateX(${x}px)` : '';
+	clearTimeout(slide.t);
+	if (soft) slide.t = setTimeout(() => ghost(null), 250);
+}
+// the outlines and names of page p beside the one that shows (side 1: right, -1: left), while it is swiped; null: none
+function ghost(p, side) {
+	const box = gId('boardIn'), g = geom(), old = box.querySelector('.ghost');
+	if (old) old.remove();
+	if (!p) return;
+	const d = mk('div', 'ghost');
+	d.style.left = side * (box.clientWidth + GAP) + 'px';
+	p.widgets.forEach(w => { const el = mk('div', 'w'); el.appendChild(mk('span', 'wl', w.label || '')); place(el, w, g); d.appendChild(el); });
+	if (!p.widgets.length) d.appendChild(mk('div', 'blank', 'New page'));
+	box.appendChild(d);
+}
 /*
-	A sideways swipe turns the page: on the row of pages, and on the board where no control is played,
-	so beside and below them, on empty ones, and while editing on all but the selected one.
+	A sideways swipe turns the page: on the top bar, the row of pages, a tall slider (that one waits to see
+	which way the finger goes, playDown()), and the board where no control is played: beside and below them, on
+	empty ones, and while editing on all but the selected one. Buttons play at once, so they cannot be swiped.
 */
 const SWIPE_PX = 60;
 function bindSwipe(area) {
 	let s = null;
 	area.addEventListener('pointerdown', e => {
 		const el = e.target.closest('.w');
-		if (!file || pagesAll().length < 2 || !e.isPrimary || (el && !(editing ? !el.classList.contains('sel') : el.classList.contains('empty')))) return;
-		s = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, on: false };
+		if (!file || !e.isPrimary || (el && !(editing ? !el.classList.contains('sel') : el.classList.contains('empty') || el.classList.contains('vert')))) return;
+		s = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, on: false, el, side: 0 };
 	});
 	area.addEventListener('pointermove', e => {
 		if (!s || e.pointerId !== s.id) return;
 		s.dx = e.clientX - s.x;
 		if (!s.on) {
+			if (s.el && s.el._live) { s = null; return; } // the slider has it
 			if (Math.abs(s.dx) < 12 || Math.abs(s.dx) < 1.5 * Math.abs(e.clientY - s.y)) return;
 			s.on = true;
+			if (!editing && s.el && s.el.onpointercancel) s.el.onpointercancel(e); // the slider lets go, unmoved
 			try { area.setPointerCapture(e.pointerId); } catch (err) {}
 		}
-		const to = page + (s.dx < 0 ? 1 : -1);
-		slide(to < 0 || to >= pagesAll().length ? s.dx * 0.25 : s.dx, false);
+		const side = s.dx < 0 ? 1 : -1, to = page + side, ok = canGo(to);
+		if (side !== s.side) { s.side = side; ghost(ok ? pagesAll()[to] || { widgets: [] } : null, side); }
+		slide(ok ? s.dx : s.dx * 0.25, false);
 	});
 	const end = e => {
 		if (!s || e.pointerId !== s.id) return;
@@ -1189,7 +1241,7 @@ function bindSwipe(area) {
 		if (!on) return;
 		area.addEventListener('click', x => { x.stopPropagation(); x.preventDefault(); }, { capture: true, once: true }); // the swipe is not a tap
 		setTimeout(() => area.dispatchEvent(new Event('click')), 0); // used up when no click came
-		if (e.type === 'pointerup' && Math.abs(dx) > SWIPE_PX) goPage(page + (dx < 0 ? 1 : -1)); else slide(0, true);
+		if (e.type === 'pointerup' && Math.abs(dx) > SWIPE_PX) goPage(page + (dx < 0 ? 1 : -1), dx); else slide(0, true);
 	};
 	area.addEventListener('pointerup', end);
 	area.addEventListener('pointercancel', end);
@@ -1303,9 +1355,11 @@ function playDown(w, el, e) {
 	el.setPointerCapture(e.pointerId);
 	wGrab[w.id] = true;
 	const r = el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, n0 = wv[w.id] ?? 0;
+	const vert = w.type === 'slider' && w.h > w.w;
+	el._live = !vert; // a tall slider first sees whether the finger goes up and down, or sideways to another page (bindSwipe)
 	const move = ev => {
+		if (!el._live) { if (Math.abs(ev.clientY - y0) < 6) return; el._live = true; }
 		if (w.type === 'slider') {
-			const vert = w.h > w.w;
 			setW(w, vert ? 1 - (ev.clientY - r.top - 33) / (r.height - 64) : (ev.clientX - r.left - 17) / (r.width - 34)); // the middle of the mark, from end to end of its way
 		} else if (w.type === 'knob') {
 			setW(w, n0 + ((y0 - ev.clientY) + (ev.clientX - x0)) / 200);
@@ -1320,8 +1374,9 @@ function playDown(w, el, e) {
 		else { lit[w.id] = !lit[w.id] || w.maps.every(m => m.a === 'look'); fadeTo(w, lit[w.id] ? 1 : 0); }
 	} else if (w.type !== 'knob') move(e);
 	el.onpointermove = move;
-	el.onpointerup = el.onpointercancel = () => {
+	el.onpointerup = el.onpointercancel = ev => {
 		el.onpointermove = el.onpointerup = el.onpointercancel = null;
+		if (!el._live && ev && ev.type === 'pointerup') { el._live = true; move(ev); } // a tap sets it, too
 		wGrab[w.id] = false;
 		if (w.type === 'button') {
 			el.classList.remove('down');
@@ -1464,6 +1519,7 @@ function toPage(w, i) {
 		LSPlay.tidy(board);
 		if (i < 0) newPage(); else setPage(i);
 		LSPlay.put(board, w);
+		dropBlank();
 	});
 	try { localStorage.setItem('ls-page', page); } catch (e) {}
 }
@@ -1860,7 +1916,7 @@ async function loadPalettes(h) {
 function bindBoard() {
 	gId('btnEdit').onclick = () => { if (board) setEditing(!editing); };
 	gId('btnUndo').onclick = undoOne;
-	bindSwipe(gId('board')); bindSwipe(gId('pages'));
+	[gId('board'), gId('pages'), document.querySelector('header')].forEach(bindSwipe);
 	gId('board').addEventListener('click', e => { if (editing && selId && (e.target.id === 'board' || e.target.id === 'boardIn')) select(null); });
 	window.addEventListener('pagehide', () => {
 		Object.keys(holds).forEach(id => holdEnd(holds[id], { id }, true)); // no color stays behind
