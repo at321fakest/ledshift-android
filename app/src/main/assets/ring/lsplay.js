@@ -160,6 +160,33 @@
 			put.push(q);
 		});
 	}
+	/*
+		Where a new control of a type goes when the free square x, y is tapped: the first of its SHAPES that
+		fits over that square and covers nothing, {x, y, w, h}; null when none does.
+	*/
+	const SHAPES = { slider: [[1, 2], [2, 1], [1, 1]], pad: [[4, 3], [4, 2], [3, 3], [3, 2], [2, 3], [2, 2]], preview: [[4, 1], [3, 1], [2, 1]] };
+	function room(board, x, y, type) {
+		for (const [w, h] of SHAPES[type] || [SIZE[type]])
+			for (let t = y; t >= Math.max(0, y - h + 1); t--)
+				for (let l = Math.min(x, COLS - w); l >= Math.max(0, x - w + 1); l--) {
+					const r = { x: l, y: t, w, h };
+					if (!board.widgets.some(q => overlap(q, r))) return r;
+				}
+		return null;
+	}
+	// the free squares, down to one row below the last control: [[x, y], ...]
+	function gaps(board) {
+		const out = [];
+		for (let y = 0; y <= bottom(board); y++) for (let x = 0; x < COLS; x++) if (!board.widgets.some(q => overlap(q, { x, y, w: 1, h: 1 }))) out.push([x, y]);
+		return out;
+	}
+	// a knob for each of maps, called names[i], in rows below everything else
+	function bank(board, maps, names) {
+		const y = bottom(board);
+		maps.forEach((m, i) => {
+			Object.assign(add(board, 'knob', { maps: [m], label: names[i] }), { x: i % COLS, y: y + Math.floor(i / COLS) });
+		});
+	}
 	// closes rows that nothing covers
 	function tidy(board) {
 		for (let y = bottom(board) - 1; y >= 0; y--) if (!board.widgets.some(q => q.y <= y && y < q.y + q.h)) board.widgets.forEach(q => { if (q.y > y) q.y--; });
@@ -254,6 +281,6 @@
 		return b;
 	}
 
-	return { AIMS, COLS, params, find, get, set, mapStep, mapAim, isEmpty, isSwitch, fxOf, putFx, fxSig, savedKind, add, put, spots, move, tidy, relabel, kindOf, retype, send, first, upgrade, bottom, newId };
+	return { AIMS, COLS, params, find, get, set, mapStep, mapAim, isEmpty, isSwitch, fxOf, putFx, fxSig, savedKind, add, put, spots, move, tidy, room, gaps, bank, relabel, kindOf, retype, send, first, upgrade, bottom, newId };
 });
 // AI: end

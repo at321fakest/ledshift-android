@@ -98,6 +98,19 @@ body.editing .w.sel .wv { visibility: hidden; }
 .w.empty { border: 1px dashed var(--line); }
 .w.empty > :not(.hintx):not(.rz) { visibility: hidden; }
 .w.off { opacity: .5; }
+/* a knob: name and value over a thick arc */
+.w.knob .wl { left: 4px; right: 4px; top: 4px; max-width: none; text-align: center; }
+.w.knob .wv { left: 4px; right: 4px; top: 17px; bottom: auto; text-align: center; color: var(--tx); }
+/* a free square: tap it to put a control there */
+.plus { position: absolute; padding: 0; min-height: 0; border: 1px dashed var(--line); border-radius: 14px; background: none; color: var(--mut); font-size: 22px; font-weight: 300; opacity: .7; }
+.plus:active { opacity: 1; border-color: var(--acc); color: var(--acc); }
+.moving .plus { visibility: hidden; }
+.newkinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.plist .newkinds button { display: grid; justify-content: center; justify-items: center; text-align: center; gap: 6px; padding: 14px 4px 10px; font-size: 13px; }
+.plist .newkinds button span:last-child { color: var(--tx); }
+.newkinds svg { width: 30px; height: 30px; fill: none; stroke: var(--acc); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.plist label { display: flex; justify-content: space-between; align-items: center; min-height: 40px; }
+.plist label input { width: 22px; height: 22px; accent-color: var(--acc); }
 .w .hintx { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; font-weight: 400; color: var(--mut); pointer-events: none; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chips button { min-height: 36px; padding: 0 12px; border-radius: 18px; font-size: 13px; }
@@ -372,7 +385,7 @@ function sendGp(c, slot, k, v) {
 	flush(c);
 }
 function flush(c) {
-	if ((!c.pending && !c.gp) || c.timer) return;
+	if ((!c.pending && !c.gp && !c.beats) || c.timer) return;
 	const wait = SEND_MS - (Date.now() - c.last);
 	if (wait > 0) { c.timer = setTimeout(() => { c.timer = 0; flush(c); }, wait); return; }
 	const can = c.ws && c.ws.readyState === 1 && c.ws.bufferedAmount < 1024;
@@ -383,11 +396,15 @@ function flush(c) {
 		delete c.gp[slot];
 		if (!Object.keys(c.gp).length) c.gp = null;
 	}
+	if (c.beats) { // and one clock
+		msg.ls = Object.assign({}, msg.ls, { beat: c.beats.shift() });
+		if (!c.beats.length) c.beats = null;
+	}
 	if (can) {
 		c.pending = null;
 		c.last = Date.now();
 		c.ws.send(JSON.stringify(msg));
-		if (c.gp) flush(c);
+		if (c.gp || c.beats) flush(c);
 	} else {
 		// no socket (yet): fall back to HTTP, one request in flight at a time
 		c.pending = null; c.busy = true; c.last = Date.now();
@@ -470,7 +487,9 @@ function readSteps(c) {
 	});
 }
 function setRec(rec) {
-	rec.controls = LSStack.build(rec.st).controls;
+	const b = LSStack.build(rec.st), k = b.beats.length ? LSGraph.compile(b.graph).frameK || {} : {};
+	rec.controls = b.controls;
+	rec.beats = b.beats.map(x => ({ step: x.step, key: x.key || '', k: k[x.node] })); // the clocks a tapped beat starts again
 	rec.list = LSPlay.params(rec);
 	return rec;
 }
@@ -647,6 +666,23 @@ function writeMap(m, v) {
 		layoutSoon(h);
 	});
 }
+// ---------- the tempo of a Tap BPM button ----------
+const tapHosts = w => (w.host ? [w.host] : hosts).map(h => conns[h]).filter(Boolean);
+// what follows it besides the sequences: every Strobe and driver that plays now and is shown in BPM, [{c, rec, p (LSPlay.params), beat (its clock)}]
+function bpmRates(w) {
+	const out = [];
+	tapHosts(w).forEach(c => new Set((c.segs || []).map(g => recOf(c, g)).filter(Boolean)).forEach(rec => rec.list.forEach(p => {
+		if (p.unit !== 60 || (p.f && p.f !== 'rate')) return;
+		const b = rec.beats.find(x => x.step === p.step && x.key === (p.f ? p.k : ''));
+		out.push({ c, rec, p, beat: b ? b.k : null });
+	})));
+	return out;
+}
+function tapLine(w) {
+	const n = wTap[w.id] ? wTap[w.id].n : 0, c = tapHosts(w).find(x => !LSSeq.isEmpty(seqOf(x))), r = c ? null : bpmRates(w)[0];
+	if (n && n < LSSeq.TAP_MIN) return `Tap ${LSSeq.TAP_MIN - n} more`;
+	return c ? +seqOf(c).bpm.toFixed(1) + ' BPM' : r ? +(LSPlay.get(r.p) * 60).toFixed(1) + ' BPM' : 'No tempo';
+}
 // a look brings its own steps: values moved here and not kept yet are dropped, as in Layers
 function playLook(c, id) {
 	Object.keys(recs).forEach(k => { if (k.startsWith(c.host + ':')) { dirty.delete(k); delete recs[k]; } });
@@ -808,13 +844,21 @@ const ACTIONS = {
 	flash: { n: 'Solid color', color: true, held: true, down: w => holdDown(w, hexRgb(w.color)), up: w => holdUp(w) },
 	strobe: { n: 'Strobe color', color: true, held: true, rate: true, down: w => holdDown(w, hexRgb(w.color), c => strobeFx(c, w)), up: w => holdUp(w) },
 	blackout: { n: 'Blackout', held: true, down: w => holdDown(w, [0, 0, 0]), up: w => holdUp(w) },
-	seqtap: { n: 'Tap sequence tempo', down: (w, e) => {
-		const t = LSSeq.when(e), now = performance.now(), tap = wTap[w.id] || (wTap[w.id] = LSSeq.tapper()), list = (w.host ? [w.host] : hosts).map(h => conns[h]).filter(c => c && !LSSeq.isEmpty(seqOf(c)));
-		if (!list.length) { toast('No sequence yet: make one in Layers', true); return; }
-		const q0 = seqOf(list[0]), r = tap(t, q0.on ? Math.max(0, (q0.p || 0) + (t - (list[0].seqAt || t)) / 60000 * q0.bpm) : 0);
+	seqtap: { n: 'Tap BPM', down: (w, e) => {
+		const t = LSSeq.when(e), now = performance.now(), tap = wTap[w.id] || (wTap[w.id] = LSSeq.tapper()), list = tapHosts(w).filter(c => !LSSeq.isEmpty(seqOf(c))), rates = bpmRates(w);
+		if (!list.length && !rates.length) { toast('Nothing here follows a tempo: make a sequence, or set a Strobe or driver to BPM in Layers', true); return; }
+		rates.forEach(({ c, rec, beat }) => { if (beat != null) { (c.beats || (c.beats = [])).push([rec.slot, beat]); flush(c); } }); // every tap is a beat
+		const q0 = list.length ? seqOf(list[0]) : {}, r = tap(t, q0.on ? Math.max(0, (q0.p || 0) + (t - (list[0].seqAt || t)) / 60000 * q0.bpm) : 0);
 		if (!r) { drawW(w); return; }
 		const p = r.p + (now - t) / 60000 * r.bpm; // where it is by now
 		list.forEach(c => { const q = seqOf(c); q.bpm = r.bpm; if (q.on) { q.p = p; c.seqAt = now; } sendTo(c, { ls: { sq: q.on ? { bpm: r.bpm, p } : { bpm: r.bpm } } }); layoutSoon(c.host); });
+		rates.forEach(({ c, rec, p }) => {
+			const v = clamp(r.bpm / 60, p.lo, p.hi);
+			LSPlay.set(p, v);
+			rec.by = '';
+			sendGp(c, rec.slot, p.at, v);
+			keepSoon(c.host + ':' + rec.slot);
+		});
 		boardSync();
 	} },
 	set: { n: 'Set a value', val: 'Value', down: w => {
@@ -1160,6 +1204,14 @@ function renderBoard() {
 	const box = gId('boardIn'), g = geom();
 	box.innerHTML = '';
 	let rows = 0;
+	LSPlay.gaps(board).forEach(([x, y]) => {
+		const b = mk('button', 'plus', '+');
+		b.setAttribute('aria-label', 'Add a control');
+		b.onclick = () => openAdd(x, y);
+		place(b, { x, y, w: 1, h: 1 }, g);
+		box.appendChild(b);
+		rows = Math.max(rows, y + 1);
+	});
 	board.widgets.forEach(w => {
 		rows = Math.max(rows, w.y + w.h);
 		const el = document.createElement('div');
@@ -1197,11 +1249,11 @@ function renderBoard() {
 		}
 	});
 	gId('hint').textContent = !editing ? '' : selId ? 'Drag to move, corner to resize' : 'Tap a control to change it';
-	box.style.height = (rows + (editing ? 2 : 0)) * (g.rh + GAP) + 'px';
+	box.style.height = (rows + (editing ? 1 : 0)) * (g.rh + GAP) + 'px';
 	if (!board.widgets.length && !editing) {
-		const d = mk('div', 'blank', 'This page is empty.'), b = mk('button', '', '+ Add a control');
-		b.onclick = () => setEditing(true);
-		d.appendChild(b); box.appendChild(d);
+		const d = mk('div', 'blank', 'This page is empty. Tap + to add a control.');
+		d.style.paddingTop = g.rh + 40 + 'px';
+		box.appendChild(d);
 		box.style.height = '240px';
 	}
 	boardSync();
@@ -1367,7 +1419,7 @@ function drawW(w) {
 		el.classList.toggle('tint', !!tint);
 		el.querySelector('.bline i').style.background = tint;
 		const say = el.querySelector('.wm');
-		say.textContent = w.action === 'seqtap' ? (LSSeq.isEmpty(seqOf(conns[w.host || hosts[0]] || {})) ? 'No sequence' : wTap[w.id] && wTap[w.id].n && wTap[w.id].n < LSSeq.TAP_MIN ? `Tap ${LSSeq.TAP_MIN - wTap[w.id].n} more` : +seqOf(conns[w.host || hosts[0]]).bpm.toFixed(1) + ' BPM') : act && w.part && partName(w.part) !== w.label ? partName(w.part) : !m ? '' : w.maps.length > 1 ? w.maps.length + ' parameters' : m.a === 'look' ? 'Look' : m.a === 'seq' ? 'Sequence' : mapLabel(m) === w.label ? '' : w.label === m.n || w.label === m.l ? (w.label === m.n ? m.l : m.n) : mapLabel(m);
+		say.textContent = w.action === 'seqtap' ? tapLine(w) : act && w.part && partName(w.part) !== w.label ? partName(w.part) : !m ? '' : w.maps.length > 1 ? w.maps.length + ' parameters' : m.a === 'look' ? 'Look' : m.a === 'seq' ? 'Sequence' : mapLabel(m) === w.label ? '' : w.label === m.n || w.label === m.l ? (w.label === m.n ? m.l : m.n) : mapLabel(m);
 		if (say.textContent === 'On' && w.mode !== 'key' && !on) say.textContent = 'Off'; // what it is, not only what it switches
 		return;
 	}
@@ -1386,14 +1438,14 @@ function drawW(w) {
 	x.setTransform(dpr, 0, 0, dpr, 0, 0);
 	x.clearRect(0, 0, W, H);
 	if (w.type === 'knob') {
-		const n = wv[w.id] ?? 0, cx = W / 2, cy = H / 2 + 6, r = Math.max(8, Math.min(W, H - 24) / 2 - 10);
-		const a0 = Math.PI * .75, a1 = a0 + Math.PI * 1.5 * n;
-		x.lineCap = 'round'; x.lineWidth = Math.max(4, r * .18);
-		x.strokeStyle = '#1F2228'; x.beginPath(); x.arc(cx, cy, r, a0, Math.PI * 2.25); x.stroke();
-		x.strokeStyle = accent(); x.beginPath(); x.arc(cx, cy, r, a0, Math.max(a0 + .001, a1)); x.stroke();
-		x.fillStyle = '#ECEDEF'; x.beginPath(); x.arc(cx + Math.cos(a1) * r, cy + Math.sin(a1) * r, x.lineWidth * .7, 0, 7); x.fill();
-		x.fillStyle = '#ECEDEF'; x.font = '600 13px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
-		if (m) x.fillText(shown(m, at(m, n)), cx, cy);
+		const n = wv[w.id] ?? 0, top = 33, foot = 6, open = Math.PI / 6; // top: the lines over it; open: half the gap at its foot
+		const r = Math.max(8, Math.min(W / 2 - 8, (H - top - foot) / (1 + Math.cos(open)))), cx = W / 2, cy = top + r + (H - top - foot - r * (1 + Math.cos(open))) / 2;
+		const a0 = Math.PI / 2 + open, a2 = a0 + 2 * (Math.PI - open), a1 = a0 + (a2 - a0) * n, thick = r * .5;
+		const arc = (rad, wide, col, to) => { x.lineWidth = wide; x.strokeStyle = col; x.beginPath(); x.arc(cx, cy, rad, a0, to); x.stroke(); };
+		arc(r - thick / 2, thick, '#1F2228', a2);
+		arc(r - .75, 1.5, accent(), a2);
+		arc(r - thick / 2, thick, accent(), Math.max(a0 + .03, a1));
+		el.querySelector('.wv').textContent = m ? shown(m, at(m, n)) : '';
 	} else if (w.type === 'pad') {
 		const p = wv[w.id] || { x: .5, y: .5 }, px = p.x * W, py = (1 - p.y) * H;
 		x.strokeStyle = '#22252C'; x.lineWidth = 1;
@@ -1552,7 +1604,7 @@ function editDown(w, el, e) {
 		cx = ev.clientX; cy = ev.clientY;
 		if (!moved && Math.abs(cx - x0) + Math.abs(cy - y0) < 8) return;
 		if (!moved) {
-			moved = true; el.classList.add('drag');
+			moved = true; el.classList.add('drag'); gId('boardIn').classList.add('moving');
 			timer = setInterval(() => {
 				const b = box.getBoundingClientRect(), d = cy > b.bottom - EDGE ? 6 : cy < b.top + EDGE ? -6 : 0, at0 = box.scrollTop;
 				if (d) { box.scrollTop += d; if (box.scrollTop !== at0) step(); }
@@ -1564,6 +1616,7 @@ function editDown(w, el, e) {
 		el.onpointermove = el.onpointerup = el.onpointercancel = null;
 		clearInterval(timer);
 		if (!moved) return;
+		gId('boardIn').classList.remove('moving');
 		LSPlay.tidy(board);
 		if (snap() !== before) { undo.push(before); saveBoard(false); }
 		renderBoard();
@@ -1573,6 +1626,124 @@ function addWidget(type) {
 	let w;
 	change(() => { w = LSPlay.add(board, type); selId = w.id; });
 	if (type !== 'preview') connectW(w, closeForm);
+}
+/*
+	A tap on a free square: which kind of control goes there, then what it moves. It takes the size that
+	fits there; one that needs more room than there is goes to the first place that has it. Works while
+	playing too. fresh: the new control until something is chosen for it; left without that it goes again.
+*/
+const NEW_KINDS = [
+	['toggle', 'Toggle', '<rect x="3" y="7" width="18" height="10" rx="5"/><circle cx="16" cy="12" r="2.4"/>'],
+	['key', 'Key', '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 16h6"/>'],
+	['slider', 'Slider', '<path d="M12 3v18M8 9h8"/>'],
+	['knob', 'Knob', '<path d="M7 19a8.5 8.5 0 1 1 10 0M12 12l4-4"/>'],
+	['pad', 'XY pad', '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M9 3v18M3 14h18"/>'],
+	['preview', 'Preview', '<path d="M3 12h.01M7.5 12h.01M12 12h.01M16.5 12h.01M21 12h.01" stroke-width="3.5"/>'],
+	['bpm', 'Tap BPM', '<path d="M8 3h8l4 18H4zM6 15h12M12 15l5-9"/>'],
+	['bank', 'Knob set', '<circle cx="7" cy="7" r="3.5"/><circle cx="17" cy="7" r="3.5"/><circle cx="7" cy="17" r="3.5"/><circle cx="17" cy="17" r="3.5"/>']
+];
+let fresh = null;
+function dropFresh() {
+	const w = fresh;
+	fresh = null;
+	if (!w || !LSPlay.isEmpty(w) || !board.widgets.includes(w)) return;
+	board.widgets = board.widgets.filter(x => x !== w);
+	if (selId === w.id) selId = null;
+	if (editing) undo.pop();
+	saveBoard(!editing);
+	renderBoard();
+}
+// the sheet with a title, empty; back: what its last button does
+function sheetForm(title, back, name) {
+	const f = gId('wform'), body = mk('div', 'plist'), b = mk('button', '', name || 'Back');
+	f.innerHTML = '';
+	b.onclick = back;
+	f.append(mk('h2', '', title), body, b);
+	gId('wsheet').classList.add('open');
+	f.scrollTop = 0;
+	return body;
+}
+function openAdd(x, y) {
+	const body = sheetForm('Add a control', closeForm, 'Cancel'), box = mk('div', 'newkinds');
+	NEW_KINDS.forEach(([k, n, icon]) => {
+		const b = mk('button');
+		b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + icon + '</svg>';
+		b.appendChild(mk('span', '', n));
+		b.onclick = () => k === 'bank' ? openBanks(() => openAdd(x, y)) : addAt(k, x, y);
+		box.appendChild(b);
+	});
+	body.append(box);
+}
+function addAt(kind, x, y) {
+	const button = kind === 'toggle' || kind === 'key' || kind === 'bpm', type = button ? 'button' : kind, spot = LSPlay.room(board, x, y, type);
+	if (editing) mark();
+	const w = LSPlay.add(board, type, kind === 'bpm' ? { mode: 'action', action: 'seqtap', label: 'Tap BPM' } : button ? { mode: kind } : null);
+	Object.assign(w, spot);
+	LSPlay.tidy(board);
+	if (editing) selId = w.id;
+	saveBoard(false); renderBoard();
+	const el = wEl(w);
+	if (el) el.scrollIntoView({ block: 'nearest' });
+	if (type === 'preview' || kind === 'bpm') { closeForm(); return; }
+	fresh = w;
+	connectW(w, () => { if (LSPlay.isEmpty(w)) { dropFresh(); openAdd(x, y); } else closeForm(); });
+}
+/*
+	A knob for every setting of something at once: a step of a layer, the layer itself, the sequence or
+	the paint. of: the step each belongs to, named with it when two are called the same. First which, then a list to leave some out. They go in rows below the other controls; a page
+	that had nothing on it is named after them.
+*/
+function banks() {
+	const A = LSPlay.AIMS, out = [], aims = (h, l, ok) => Object.keys(A).filter(a => !A[a].sw && a !== 'pal' && ok(A[a], a)).map(a => LSPlay.mapAim(h, l, a));
+	hosts.forEach(h => layersOf(conns[h]).forEach(g => {
+		const c = conns[h], l = LSUI.segName(g), rec = recOf(c, g), hasFx = !rec || !!LSUI.stepsOf(g, c.segs), by = {}, head = (hosts.length > 1 ? ((c.info || {}).name || h) + ' › ' : '') + l;
+		(rec ? rec.list : []).filter(p => !p.sw).forEach(p => (by[p.g] || (by[p.g] = [])).push(LSPlay.mapStep(h, l, p)));
+		const steps = Object.keys(by), of = new Map();
+		steps.forEach(n => by[n].forEach(m => of.set(m, n)));
+		if (steps.length > 1) out.push({ head, n: 'All steps', page: l, maps: [].concat(...steps.map(n => by[n])), of });
+		steps.forEach(n => out.push({ head, n, maps: by[n] }));
+		out.push({ head, n: hasFx ? 'Effect and layer' : 'Layer', page: l, maps: aims(h, l, (q, a) => !q.all && (!q.fx || hasFx) && !(/^c[12]$/.test(a) && g.fx !== c.fx)) });
+	}));
+	const h = hosts.length > 1 ? '' : hosts[0], st = x => conns[x] && conns[x].state && conns[x].state.ls;
+	if (hosts.some(x => st(x) && !LSSeq.isEmpty(st(x).sq))) out.push({ head: 'Everything', n: 'Sequence', maps: aims(h, '*', q => q.sq) });
+	if (hosts.some(x => st(x) && st(x).pt)) out.push({ head: 'Everything', n: 'Paint', maps: aims(h, '*', q => q.pt) });
+	return out.filter(b => b.maps.length);
+}
+function openBanks(back) {
+	const body = sheetForm('Knobs for which settings?', back);
+	let last = '';
+	banks().forEach(k => {
+		if (k.head !== last) body.appendChild(mk('h3', '', last = k.head));
+		const b = mk('button');
+		b.append(mk('span', '', k.n), mk('span', '', String(k.maps.length)));
+		b.onclick = () => openBank(k, () => openBanks(back));
+		body.appendChild(b);
+	});
+}
+function openBank(k, back) {
+	const body = sheetForm(k.n, back), ok = mk('button', 'on'), off = new Set(), say = () => { const n = k.maps.length - off.size; ok.textContent = n === 1 ? 'Add 1 knob' : 'Add ' + n + ' knobs'; ok.disabled = !n; };
+	const name = m => k.of && k.maps.some(q => q !== m && q.n === m.n) ? k.of.get(m) + ' ' + m.n.toLowerCase() : m.n;
+	k.maps.forEach(m => {
+		const d = mk('label'), i = mk('input');
+		i.type = 'checkbox'; i.checked = true;
+		i.onchange = () => { if (i.checked) off.delete(m); else off.add(m); say(); };
+		d.append(mk('span', '', name(m)), i);
+		body.appendChild(d);
+	});
+	ok.onclick = () => {
+		const y = LSPlay.bottom(board);
+		if (editing) mark();
+		if (page && !y && !board.n) board.n = (k.page || k.n).slice(0, 16);
+		const maps = k.maps.filter(m => !off.has(m));
+		LSPlay.bank(board, maps, maps.map(name));
+		selId = null;
+		saveBoard(false); renderBoard();
+		const el = wEl(board.widgets[board.widgets.length - 1]);
+		if (el) el.scrollIntoView({ block: 'nearest' });
+		closeForm();
+	};
+	say();
+	gId('wform').insertBefore(ok, gId('wform').lastChild);
 }
 function removeW(w) { change(() => { board.widgets = board.widgets.filter(x => x !== w); LSPlay.tidy(board); selId = null; }); }
 // moves w to page i (-1: a new one) and goes there with it
@@ -1765,7 +1936,7 @@ function newSection(w, host, row, changed) {
 */
 function mk(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 const KEY_OUT = 0.3; // seconds a new key takes to fall back
-const closeForm = () => { gId('wsheet').classList.remove('open'); if (editing) drawDock(); else saveBoard(true); };
+const closeForm = () => { gId('wsheet').classList.remove('open'); dropFresh(); if (editing) drawDock(); else saveBoard(true); };
 function openWidget(w) {
 	const f = gId('wform');
 	f.innerHTML = '';
