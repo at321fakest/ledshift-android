@@ -3528,6 +3528,26 @@ function bindSeqGrid() {
 	};
 	box.onpointercancel = () => { const d = seqDrag; seqDrag = null; if (d && d.joined) { setSeqBlocks(d.l, d.was); drawSeqGrid(); } };
 }
+/*
+	n solid colors (0xRRGGBB) of gradient id, in its order: its own stops, as different from each other as there
+	are, then places between them; nothing nearly black or white. null when it has no gradient.
+*/
+function gradColors(id, n) {
+	const p = palPrev[id];
+	if (!palGradient(id)) return null;
+	const far = (x, y) => Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]), ok = q => Math.max(...q.c) >= 90 && Math.min(...q.c) < 215, out = [];
+	const add = pool => {
+		while (out.length < n) {
+			let best = null, most = 30; // closer ones look the same
+			pool.filter(ok).forEach(q => { const d = out.length ? Math.min(...out.map(o => far(o.c, q.c))) : 31 + Math.max(...q.c); if (d > most) { most = d; best = q; } });
+			if (!best) return;
+			out.push(best);
+		}
+	};
+	add(p.map(q => ({ x: q[0], c: q.slice(1, 4) })));
+	add(Array.from({ length: 41 }, (_, i) => ({ x: i * 255 / 40, c: gradAt(p, i * 255 / 40).slice(0, 3).map(Math.round) })));
+	return out.sort((a, b) => a.x - b.x).map(q => q.c[0] << 16 | q.c[1] << 8 | q.c[2]);
+}
 function drawSeqBrush() {
 	const kinds = gId('seqIn').querySelector('.sqkinds'), cols = gId('seqIn').querySelector('.sqcols');
 	kinds.innerHTML = cols.innerHTML = '';
@@ -3559,7 +3579,14 @@ function drawSeqBrush() {
 	cols.hidden = !LSSeq.hasColor(seqBrush.k);
 	cols.style.display = cols.hidden ? 'none' : '';
 	const pick = c => { seqBrush = { k: seqBrush.k, d: seqBrush.d, c }; drawSeqBrush(); };
-	SEQ_COLORS.forEach(c => { const b = el('button', c === seqBrush.c ? 'on' : ''); b.style.background = cssHex(c); b.setAttribute('aria-label', 'Color ' + cssHex(c)); b.onclick = () => pick(c); cols.appendChild(b); });
+	const id = LSSeq.gradOf(seqBrush.c), gb = el('button', id >= 0 ? 'on' : '');
+	if (id >= 0) seqGrad = id;
+	else if (seqGrad < 0) { // one that is in the sequence already, else a layer's
+		const used = [].concat(...seq.rows.map(r => r.b.map(q => LSSeq.gradOf(q.c)))).find(i => i >= 0 && palGradient(i));
+		seqGrad = used != null ? used : firstGrad();
+	}
+	const solids = [0xFFFFFF].concat(gradColors(seqGrad, SEQ_COLORS.length - 1) || SEQ_COLORS.slice(1)); // white and colors of the gradient next to them
+	solids.forEach(c => { const b = el('button', c === seqBrush.c ? 'on' : ''); b.style.background = cssHex(c); b.setAttribute('aria-label', 'Color ' + cssHex(c)); b.onclick = () => pick(c); cols.appendChild(b); });
 	if (seqBrush.k >= LSSeq.WIPE && seqBrush.k !== LSSeq.FIRE) { // the layer itself as the paint
 		const b = el('button', seqBrush.c === LSSeq.LAYER ? 'on' : ''); 
 		// a band for each layer, in its own gradient
@@ -3569,12 +3596,6 @@ function drawSeqBrush() {
 		b.onclick = () => { if (seq.am > 0.9) { seq.am = SEQ_DIM; seqSend(['am']); drawSeqVals(); toast('The layers are dimmed between beats, so their own effect stands out'); } pick(LSSeq.LAYER); };
 		cols.appendChild(b);
 	}
-	const id = LSSeq.gradOf(seqBrush.c), gb = el('button', id >= 0 ? 'on' : '');
-	if (id >= 0) seqGrad = id;
-	else if (seqGrad < 0) { // one that is in the sequence already, else a layer's
-		const used = [].concat(...seq.rows.map(r => r.b.map(q => LSSeq.gradOf(q.c)))).find(i => i >= 0 && palGradient(i));
-		seqGrad = used != null ? used : firstGrad();
-	}
 	gb.style.background = palGradient(seqGrad) || 'var(--s2)';
 	gb.setAttribute('aria-label', 'Gradient');
 	gb.innerHTML = '<span style="text-shadow:0 0 3px #000,0 0 3px #000;color:#fff">▾</span>';
@@ -3583,7 +3604,7 @@ function drawSeqBrush() {
 		openPalPick(g, { pal: id >= 0 ? id : seqGrad, only: true, set: i => { palUsed(palNames[i]); pick(LSSeq.GRAD + i); drawSeqGrid(); } });
 	};
 	cols.appendChild(gb);
-	const own = el('input', SEQ_COLORS.includes(seqBrush.c) || seqBrush.c >= LSSeq.LAYER ? '' : 'on');
+	const own = el('input', solids.includes(seqBrush.c) || seqBrush.c >= LSSeq.LAYER ? '' : 'on');
 	own.type = 'color'; own.value = cssHex(seqBrush.c >= LSSeq.LAYER ? 0xFFFFFF : seqBrush.c); own.setAttribute('aria-label', 'Another color');
 	own.onchange = () => pick(parseInt(own.value.slice(1), 16));
 	cols.appendChild(own);
