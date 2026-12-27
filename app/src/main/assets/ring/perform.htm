@@ -66,14 +66,14 @@ body.editing #btnEdit { background: var(--acc); border-color: var(--acc); color:
 .w.btn .wl { position: static; max-width: 100%; font-size: 13px; color: inherit; white-space: normal; }
 .w.btn.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
 .w.btn.down { transform: scale(.95); background: var(--s2); }
-/* a slider: a line and a knob; --n is its value, 0 to 1 */
-.w.slider { --kn: 22px; --n: 0; }
-.w .trk { position: absolute; left: 14px; right: 14px; top: calc(50% + 2px); height: 4px; border-radius: 2px; background: var(--s2); pointer-events: none; }
-.w .fill { position: absolute; left: 0; bottom: 0; height: 100%; width: calc(var(--kn) / 2 + var(--n) * (100% - var(--kn))); border-radius: 2px; background: var(--acc); }
-.w .knb { position: absolute; width: var(--kn); height: var(--kn); left: calc(var(--n) * (100% - var(--kn))); top: calc(2px - var(--kn) / 2); border-radius: 50%; background: var(--tx); box-shadow: 0 1px 4px #0008; }
-.w.vert .trk { left: calc(50% - 2px); right: auto; width: 4px; top: 30px; bottom: 28px; height: auto; }
+/* a slider: a hairline and a small mark across it, --kn thick; --n is its value, 0 to 1 */
+.w.slider { --kn: 4px; --n: 0; }
+.w .trk { position: absolute; left: 14px; right: 14px; top: calc(50% + 3px); height: 2px; border-radius: 1px; background: var(--line); pointer-events: none; }
+.w .fill { position: absolute; left: 0; bottom: 0; height: 100%; width: calc(var(--kn) / 2 + var(--n) * (100% - var(--kn))); border-radius: 1px; background: var(--acc); }
+.w .knb { position: absolute; width: var(--kn); height: 22px; left: calc(var(--n) * (100% - var(--kn))); top: -10px; border-radius: 2px; background: var(--tx); }
+.w.vert .trk { left: calc(50% - 1px); right: auto; width: 2px; top: 30px; bottom: 28px; height: auto; }
 .w.vert .fill { width: 100%; height: calc(var(--kn) / 2 + var(--n) * (100% - var(--kn))); }
-.w.vert .knb { left: calc(2px - var(--kn) / 2); top: auto; bottom: calc(var(--n) * (100% - var(--kn))); }
+.w.vert .knb { width: 22px; height: var(--kn); left: -10px; top: auto; bottom: calc(var(--n) * (100% - var(--kn))); }
 .w.vert .wv { left: 0; right: 0; text-align: center; }
 .w.prev canvas.live { position: absolute; inset: auto 8px 8px; top: 24px; width: calc(100% - 16px); background: #07080A; border-radius: 10px; }
 .w .rz { display: none; position: absolute; right: 0; bottom: 0; width: 44px; height: 44px; pointer-events: none; }
@@ -1299,7 +1299,7 @@ function playDown(w, el, e) {
 	const move = ev => {
 		if (w.type === 'slider') {
 			const vert = w.h > w.w;
-			setW(w, vert ? 1 - (ev.clientY - r.top - 41) / (r.height - 80) : (ev.clientX - r.left - 25) / (r.width - 50)); // the middle of the knob, from end to end of its way
+			setW(w, vert ? 1 - (ev.clientY - r.top - 33) / (r.height - 64) : (ev.clientX - r.left - 17) / (r.width - 34)); // the middle of the mark, from end to end of its way
 		} else if (w.type === 'knob') {
 			setW(w, n0 + ((y0 - ev.clientY) + (ev.clientX - x0)) / 200);
 		} else if (w.type === 'pad') {
