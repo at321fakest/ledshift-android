@@ -305,6 +305,8 @@
 		c.wet = all; c.sent = [];
 		if (!c.timer) c.timer = setTimeout(() => { c.timer = 0; sendPaint(c); }, PAINT_MS);
 	}
+	// is fresh paint white with these settings (state.ls.pt)?
+	function whitePaint(pt) { return !(pt.pa >= 0) || pt.wh > 0; }
 	/*
 		Lets a finger paint on the preview sub. opts.when() says whether it may now, opts.erase() whether
 		it takes paint away, opts.white() whether paint is white (else it shows once the stream has it),
@@ -406,6 +408,6 @@
 	});
 	window.addEventListener('resize', schedule);
 
-	root.LSLive = { attach, background, paint, brush, BRUSH, clearPaint, painted, setMap, redraw: schedule };
+	root.LSLive = { attach, background, paint, whitePaint, brush, BRUSH, clearPaint, painted, setMap, redraw: schedule };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

@@ -136,10 +136,11 @@ canvas.live { display: block; width: 100%; height: 30px; background: #07080A; bo
 #pin .bar .row > div { flex: 1; min-width: 0; }
 #btnPaint { flex-shrink: 0; width: 44px; min-height: 44px; margin: -7px -4px -7px 0; }
 #paintVals { margin-top: 8px; }
-.ptcols { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 6px; margin-bottom: 8px; }
-.ptcols button { min-height: 44px; font-size: 13px; }
+.ptcols { display: grid; grid-template-columns: 3fr 1fr; gap: 6px; margin-bottom: 8px; }
+.ptmodes { display: grid; grid-template-columns: 1fr 1fr 1.6fr; gap: 6px; margin-bottom: 8px; }
+.ptcols button, .ptmodes button { min-height: 44px; font-size: 13px; }
+.ptmodes button.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
 .ptcols button.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--acc); }
-.ptcols button:disabled { opacity: .4; }
 .ptgrad span { color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 #pin.painting { max-height: calc(100vh - 140px); overflow-y: auto; }
 #pin.painting #grpRow, #pin.painting #lookBar { display: none; }
@@ -439,7 +440,7 @@ const SWATCHES = ['#FF2A00', '#FF8A00', '#FFC864', '#FFF4E5', '#00E0B0', '#00A8F
 let hosts = [], ctl = {}, cur = '', curSeg = 0, colSlot = 0, pickCb = null, hsv = { h: 30, s: 1, v: 1 }, tab = 'tLayers';
 let fxNames = [], palNames = [], palPrev = {}, cfgTimers = null, presets = {};
 let lsMap = null; // the map kept on the home controller, if any
-let paintGrad = -1; // the gradient last used for paint
+let paintGrad = -1, paintWh = 0.3; // the gradient last used for paint, and how long it was white before
 let painting = ''; // painting on that preview: '', 'draw' or 'erase'
 let pinLive = null; // live preview of the selected controller, pinned under the header
 let fxMeta = [], fxData = null, fxSeg = 0, cueFx = -1, fxMode = 'colour', fxMake = null, fxAny = false, fxCat = 'All', fxTimer = 0, fxFrame = 0, cueLive = null, fxSeen = new Set(), fxObs = null, rec = null;
@@ -627,23 +628,37 @@ function updPin() {
 }
 const canPaint = c => !!(c && c.info && c.info.ls && c.info.ls.pt && c.state && c.state.ls && c.state.ls.pt) && LSUI.get().live !== false;
 // a finger paints on the pinned preview and on the layers' strips at any time; the brush makes it large and has the settings
-const paintOpts = more => Object.assign({ when: () => canPaint(ctl[cur]), erase: () => painting === 'erase', white: () => !(ctl[cur].state.ls.pt.pa >= 0) }, more);
-// Size of the brush, kept by this phone; Fade and Spread of the paint, kept by the controller
+const paintOpts = more => Object.assign({ when: () => canPaint(ctl[cur]), erase: () => painting === 'erase', white: () => LSLive.whitePaint(ctl[cur].state.ls.pt) }, more);
+// Size of the brush, kept by this phone; colors, Fade and Spread of the paint, kept by the controller
 function drawPaintVals() {
 	const box = gId('paintVals'), pt = () => ctl[cur].state.ls.pt;
 	const put = (k, v) => { pt()[k] = Math.round(v * 1000) / 1000; send(cur, { ls: { pt: { [k]: pt()[k] } } }); note(); };
-	const say = el('div', 'mut'), note = () => { say.textContent = !(pt().fa > 0) ? 'Fade 0: paint stays until you erase it.' : pt().pa >= 0 ? `Fresh paint is the ${pt().rv ? 'left' : 'right'} end of the gradient and fades to the ${pt().rv ? 'right' : 'left'} end.` : 'Spread lets paint drift outward as it fades.'; };
+	const say = el('div', 'mut'), note = () => { say.textContent = !(pt().fa > 0) ? 'Fade 0: paint stays until you erase it.' + (pt().pa >= 0 && pt().wh > 0 ? ' It stays white, too: the gradient comes as paint fades.' : '') : pt().pa >= 0 ? (pt().wh > 0 ? 'A touch is white, then runs through the gradient as it fades and spreads.' : `Fresh paint starts at the ${pt().rv ? 'left' : 'right'} end of the gradient and fades toward the ${pt().rv ? 'right' : 'left'} end.`) + (pt().cy > 0 ? ' The gradient keeps moving.' : '') : 'Spread lets paint drift outward as it fades.'; };
 	box.innerHTML = '';
-	const cols = el('div', 'ptcols'), id = pt().pa, white = el('button', id < 0 ? 'on' : '', 'White'), gb = el('button', 'ptgrad' + (id >= 0 ? ' on' : ''), '<span>Gradient ▾</span>'), flip = el('button', pt().rv ? 'on' : '', 'Flip');
+	const id = pt().pa, both = id >= 0 && pt().wh > 0;
 	if (id >= 0) paintGrad = id;
-	const pick = i => { put('pa', i); drawPaintVals(); };
-	white.onclick = () => pick(-1);
+	if (both) paintWh = pt().wh;
+	const pick = (i, wh) => { put('pa', i); if (i >= 0 && wh !== pt().wh) put('wh', wh); drawPaintVals(); };
+	const choose = wh => i => { palUsed(palNames[i]); pick(i, wh); };
+	const openGrad = wh => openPalPick(looks(ctl[cur], '')[0], { pal: paintGrad, only: true, set: choose(wh) });
+	const modes = el('div', 'ptmodes');
+	// a gradient mode without a gradient so far asks for one
+	[['White', id < 0, () => pick(-1)], ['Gradient', id >= 0 && !both, () => paintGrad < 0 ? openGrad(0) : pick(paintGrad, 0)], ['White + gradient', both, () => paintGrad < 0 ? openGrad(paintWh) : pick(paintGrad, paintWh)]].forEach(([n, on, go]) => {
+		const b = el('button', on ? 'on' : '', n);
+		b.setAttribute('aria-pressed', on);
+		b.onclick = go;
+		modes.appendChild(b);
+	});
+	box.appendChild(modes);
+	const cols = el('div', 'ptcols'), gb = el('button', 'ptgrad', '<span>Gradient ▾</span>'), flip = el('button', pt().rv ? 'on' : '', 'Flip');
 	gb.style.background = palGradient(paintGrad) || 'linear-gradient(90deg, #f44, #fd4, #4f8, #48f, #c4f)';
-	gb.onclick = () => openPalPick(looks(ctl[cur], '')[0], { pal: paintGrad, only: true, set: i => { palUsed(palNames[i]); pick(i); } });
-	flip.disabled = id < 0;
+	gb.onclick = () => openGrad(pt().wh);
 	flip.onclick = () => { put('rv', pt().rv ? 0 : 1); drawPaintVals(); };
-	cols.append(white, gb, flip);
-	box.append(cols, valueRow({ label: 'Size', lo: LSLive.BRUSH[0], hi: LSLive.BRUSH[1], digits: 0 }, () => LSLive.brush(), v => { LSLive.brush(v); if (pinLive && pinLive.showBrush) pinLive.showBrush(); }),
+	cols.append(gb, flip);
+	if (id >= 0) box.append(cols, valueRow({ label: 'Cycle /s', lo: 0, hi: 2, digits: 2, bend: 2 }, () => pt().cy, v => put('cy', v)));
+	if (both) box.append(valueRow({ label: 'White %', lo: 1, hi: 100, unit: 100, digits: 0 }, () => pt().wh, v => { put('wh', v); paintWh = pt().wh; }),
+		valueRow({ label: 'Falloff %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().wf, v => put('wf', v)));
+	box.append(valueRow({ label: 'Size', lo: LSLive.BRUSH[0], hi: LSLive.BRUSH[1], digits: 0 }, () => LSLive.brush(), v => { LSLive.brush(v); if (pinLive && pinLive.showBrush) pinLive.showBrush(); }),
 		valueRow({ label: 'Fade s', lo: 0, hi: 10, digits: 1, bend: 2 }, () => pt().fa, v => put('fa', v)),
 		valueRow({ label: 'Spread %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().sp, v => put('sp', v)));
 	if (seqRings(ctl[cur])) {

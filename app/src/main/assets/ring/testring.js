@@ -1360,6 +1360,7 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 				});
 			});
 		}
+		ptPhase = ptOf().cy > 0 ? (ptPhase + ptOf().cy * dt) % 2 : 0;
 		if (paint.some(v => v)) { // as movePaint() and drawPaint() in ledshift.cpp
 			if (ptOf().fa > 0) {
 				const amount = ptOf().sp * ptOf().sp * 60 * dt, passes = Math.min(Math.ceil(amount * 4), 8), k = passes ? Math.min(amount / passes, 0.25) : 0;
@@ -1376,14 +1377,23 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 			const lut = ptOf().pa >= 0 && lutOf(ptOf().pa), rest = 1 / (Math.exp(3) - 1);
 			leds.forEach((c, i) => {
 				if (!paint[i]) return;
-				const old = Math.max(0, Math.min(1, -Math.log((paint[i] + rest) / (1 + rest)) / 3)), to = lut ? lut[Math.floor((ptOf().rv ? old : 1 - old) * 255)] : [255, 255, 255], a = lut ? 1 - old * old : paint[i];
+				const old = Math.max(0, Math.min(1, -Math.log((paint[i] + rest) / (1 + rest)) / 3)), to = lut ? paintColor(lut, old) : [255, 255, 255], a = lut ? 1 - old * old : paint[i];
 				leds[i] = c.map((v, k) => v + (to[k] - v) * a);
 			});
 		}
 		if (!S.on) leds.forEach(c => c.fill(0));
 		return leds;
 	}
-	const ptOf = () => S.pt || { fa: 2, sp: 0.3, lp: 1, pa: -1, rv: 0 }; // how the paint fades
+	const ptOf = () => Object.assign({ fa: 2, sp: 0.3, lp: 1, pa: -1, rv: 0, wh: 0, wf: 0.5, cy: 0.25 }, S.pt); // how the paint fades
+	let ptPhase = 0; // where the gradient of the paint is, 0 to 2 (there and back)
+	// paint of that age (0 fresh, 1 gone): white first, then the moving gradient
+	function paintColor(lut, old) {
+		const { wh, wf, rv } = ptOf(), soft = wh * wf, clip = x => Math.max(0, Math.min(1, x));
+		const t = soft > 0 ? clip((old - wh + soft) / (2 * soft)) : old < wh ? 0 : 1, w = 1 - t * t * (3 - 2 * t);
+		let at = ((wh < 1 ? clip((old - wh) / (1 - wh)) : 0) + ptPhase) % 2;
+		if (at > 1) at = 2 - at;
+		return lut[Math.floor((rv ? at : 1 - at) * 255)].map(v => v + (255 - v) * w);
+	}
 	const paint = []; // how white each LED is painted, 0 to 1
 	function frameBytes() {
 		const px = render(), b = new Uint8Array(2 + px.length * 3), k = S.bri / 255;
@@ -1472,7 +1482,7 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 			}
 			if (o.ls.pt) {
 				S.pt = Object.assign({}, ptOf());
-				[['fa', 10], ['sp', 1]].forEach(([k, hi]) => { if (isFinite(o.ls.pt[k])) S.pt[k] = Math.max(0, Math.min(hi, +o.ls.pt[k])); });
+				[['fa', 10], ['sp', 1], ['wh', 1], ['wf', 1], ['cy', 2]].forEach(([k, hi]) => { if (isFinite(o.ls.pt[k])) S.pt[k] = Math.max(0, Math.min(hi, +o.ls.pt[k])); });
 				['lp', 'rv'].forEach(k => { if (o.ls.pt[k] != null) S.pt[k] = o.ls.pt[k] ? 1 : 0; });
 				if (o.ls.pt.pa != null) S.pt.pa = Math.max(-1, Math.min(255, o.ls.pt.pa | 0));
 				if (o.ls.pt.clr) paint.length = 0;

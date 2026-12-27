@@ -1001,7 +1001,7 @@ function paintOn(p, el) {
 	cl.onclick = () => { LSLive.clearPaint(p.host); p.bar(); };
 	bar.appendChild(er); bar.appendChild(cl);
 	el.appendChild(bar);
-	LSLive.paint(p, { when: () => !editing && can(), erase: () => erase, white: () => !(conns[p.host].state.ls.pt.pa >= 0), done: p.bar });
+	LSLive.paint(p, { when: () => !editing && can(), erase: () => erase, white: () => LSLive.whitePaint(conns[p.host].state.ls.pt), done: p.bar });
 	p.bar();
 }
 const accent = () => getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#FFB547';
@@ -1569,7 +1569,7 @@ function openPick(w, key, at, done, stay) {
 		['opacity', 'pal', 'tm'].forEach(a => line(LSPlay.mapAim(h, '*', a)));
 		if (hosts.some(x => conns[x] && conns[x].state && conns[x].state.ls && conns[x].state.ls.pt)) {
 			box.appendChild(mk('h3', '', 'Paint'));
-			['ptfa', 'ptsp'].forEach(a => line(LSPlay.mapAim(h, '*', a)));
+			['ptfa', 'ptsp', 'ptcy', 'ptwh', 'ptwf'].forEach(a => line(LSPlay.mapAim(h, '*', a)));
 		}
 		if (hosts.some(x => conns[x] && !LSSeq.isEmpty(seqOf(conns[x])))) {
 			box.appendChild(mk('h3', '', 'Sequence'));
