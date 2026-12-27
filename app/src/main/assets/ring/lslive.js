@@ -22,6 +22,7 @@
 	const subs = new Set(); // attached previews
 	let map = null, raf = 0;
 	const PAINT_MS = 40;   // smallest gap between two paint messages
+	const HOLD_MS = 80;    // how often a finger that holds still paints again
 	const PAINT_RUNS = 60; // LED runs per message: WLED drops WebSocket messages above 1428 bytes
 	const DOT_PX = 8; // smallest gap between dots of a strip preview
 
@@ -242,14 +243,14 @@
 
 	// ---------- painting ----------
 	/*
-		Painted LEDs show white over everything that plays, until they are erased. The controller keeps
-		them (LEDshiftUsermod::drawPaint) as {"ls":{"pt":{"clr":1,"on":[first LED, count, ...],"off":[...]}}},
+		Painted LEDs show white over everything that plays, until they fade (fa seconds) or are erased. The controller keeps
+		them (LEDshiftUsermod::setPaint) as {"ls":{"pt":{"clr":1,"on":[first LED, count, ...],"off":[...]}}},
 		numbered as in the live stream. Strokes are collected and go out over the preview's own
 		connection; a message the controller was too busy to take ({"error":3}) is sent again.
 	*/
 	function wet(c, logical, on) {
 		c.wet.set(logical, on);
-		if (on) c.hot.set(logical, Date.now() + 400); else c.hot.delete(logical);
+		if (on) c.hot.set(logical, Date.now() + 250); else c.hot.delete(logical);
 		c.painted = on || c.painted;
 		if (!c.timer) c.timer = setTimeout(() => { c.timer = 0; sendPaint(c); }, PAINT_MS);
 	}
@@ -287,10 +288,12 @@
 	}
 	/*
 		Lets a finger paint on the preview sub. opts.when() says whether it may now, opts.erase() whether
-		it takes paint away, opts.done() is called after a stroke. Ends with sub.stop().
+		it takes paint away, opts.done() is called after a stroke. A finger held still keeps its LEDs
+		white while the paint around them fades. Ends with sub.stop().
 	*/
 	function paint(sub, opts) {
 		const cv = sub.canvas, last = {}; // pointer id -> where it was
+		let held = 0;
 		const spot = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 		// all dots within reach of the line from a to b; a tap next to them takes the nearest one
 		const stroke = (a, b, tap) => {
@@ -312,18 +315,20 @@
 			e.preventDefault();
 			try { cv.setPointerCapture(e.pointerId); } catch (x) {}
 			last[e.pointerId] = spot(e);
+			last[e.pointerId].tap = true;
 			stroke(last[e.pointerId], last[e.pointerId], true);
+			if (!held) held = setInterval(() => Object.values(last).forEach(p => stroke(p, p, p.tap)), HOLD_MS);
 		};
 		const move = e => {
 			if (!last[e.pointerId]) return;
 			const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
 			(list.length ? list : [e]).forEach(q => { const p = spot(q); stroke(last[e.pointerId], p); last[e.pointerId] = p; });
 		};
-		const up = e => { if (last[e.pointerId]) { delete last[e.pointerId]; if (opts.done) opts.done(); } };
+		const up = e => { if (last[e.pointerId]) { delete last[e.pointerId]; if (!Object.keys(last).length) { clearInterval(held); held = 0; } if (opts.done) opts.done(); } };
 		const all = { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up };
 		Object.keys(all).forEach(k => cv.addEventListener(k, all[k]));
 		const stop = sub.stop;
-		sub.stop = () => { Object.keys(all).forEach(k => cv.removeEventListener(k, all[k])); stop(); };
+		sub.stop = () => { clearInterval(held); Object.keys(all).forEach(k => cv.removeEventListener(k, all[k])); stop(); };
 	}
 	function clearPaint(host) {
 		const c = conns[host];
@@ -332,8 +337,8 @@
 		sendPaint(c);
 		schedule();
 	}
-	// is there paint on host; state is its last /json/state
-	function painted(host, state) { const c = conns[host]; return c && c.painted != null ? c.painted : !!(state && state.ls && state.ls.pt); }
+	// is there paint on host that stays; state is its last /json/state
+	function painted(host, state) { const c = conns[host], pt = (state && state.ls && state.ls.pt) || {}; return !(pt.fa > 0) && (c && c.painted != null ? c.painted : pt.n > 0); }
 
 	/*
 		The previz behind the page: the lights as they are now, large and faint, on every screen that

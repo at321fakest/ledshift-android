@@ -1360,11 +1360,26 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 				});
 			});
 		}
-		painted.forEach(i => { if (leds[i]) leds[i] = [255, 255, 255]; }); // as drawPaint() in ledshift.cpp
+		if (paint.some(v => v)) { // as movePaint() and drawPaint() in ledshift.cpp
+			if (ptOf().fa > 0) {
+				const amount = ptOf().sp * ptOf().sp * 60 * dt, passes = Math.min(Math.ceil(amount * 4), 8), k = passes ? Math.min(amount / passes, 0.25) : 0;
+				const edges = [0, n].concat(...S.seg.map(g => [Math.min(g.start, n), Math.min(g.stop, n)])).sort((a, b) => a - b);
+				for (let p = 0; p < passes; p++) edges.forEach((to, j) => {
+					const from = j ? edges[j - 1] : to;
+					const first = paint[from] || 0, loop = ptOf().lp;
+					let left = loop ? paint[to - 1] || 0 : first;
+					for (let i = from; i < to; i++) { const here = paint[i] || 0, right = i + 1 < to ? paint[i + 1] || 0 : loop ? first : here; paint[i] = here + (left + right - 2 * here) * k; left = here; }
+				});
+				const part = Math.min(1, dt / ptOf().fa), keep = Math.exp(-3 * part), less = part * 3 / (Math.exp(3) - 1);
+				paint.forEach((v, i) => { paint[i] = Math.max(0, v * keep - less); });
+			}
+			leds.forEach((c, i) => { if (paint[i]) leds[i] = c.map(v => v + (255 - v) * paint[i]); });
+		}
 		if (!S.on) leds.forEach(c => c.fill(0));
 		return leds;
 	}
-	const painted = new Set(); // LEDs painted white
+	const ptOf = () => S.pt || { fa: 2, sp: 0.3, lp: 1 }; // how the paint fades
+	const paint = []; // how white each LED is painted, 0 to 1
 	function frameBytes() {
 		const px = render(), b = new Uint8Array(2 + px.length * 3), k = S.bri / 255;
 		b[0] = 76; b[1] = 1; // "L", 1: a strip
@@ -1451,8 +1466,12 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 				S.ps = -1;
 			}
 			if (o.ls.pt) {
-				if (o.ls.pt.clr) painted.clear();
-				['off', 'on'].forEach(k => { const r = o.ls.pt[k] || []; for (let j = 0; j + 1 < r.length; j += 2) for (let i = r[j]; i < r[j] + r[j + 1]; i++) painted[k === 'on' ? 'add' : 'delete'](i); });
+				S.pt = Object.assign({}, ptOf());
+				[['fa', 10], ['sp', 1]].forEach(([k, hi]) => { if (isFinite(o.ls.pt[k])) S.pt[k] = Math.max(0, Math.min(hi, +o.ls.pt[k])); });
+				if (o.ls.pt.lp != null) S.pt.lp = o.ls.pt.lp ? 1 : 0;
+				if (o.ls.pt.clr) paint.length = 0;
+				['off', 'on'].forEach(k => { const r = o.ls.pt[k] || []; for (let j = 0; j + 1 < r.length; j += 2) for (let i = r[j]; i < Math.min(ledCount(), r[j] + r[j + 1]); i++) paint[i] = k === 'on' ? 1 : 0; });
+				for (let i = 0; i < paint.length; i++) paint[i] = paint[i] || 0; // no holes
 			}
 			if (o.ls.reload) Object.keys(programs).forEach(k => delete programs[k]);
 			if (o.ls.groups) { const g = readJson('lsgroups.json'); if (g && g.seg) applySegs(g.seg.concat(Array.from({ length: Math.max(0, S.seg.length - g.seg.length) }, (_, i) => ({ id: g.seg.length + i, stop: 0 })))); }
@@ -1477,7 +1496,7 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 		}
 		saveSoon();
 	}
-	const stateOut = () => Object.assign({ transition: 7, bs: 0, pl: -1, ledmap: 0, nl: { on: false, dur: 60, mode: 1, tbri: 0, rem: -1 }, udpn: { send: false, recv: true, sgrp: 1, rgrp: 1 }, lor: 0 }, copy(S), { ls: Object.assign({}, painted.size ? { pt: painted.size } : {}, S.ls && S.ls.sq && S.ls.sq.r.some(r => r.length > 1) ? { sq: Object.assign({ p: S.ls.sq.on ? seqPos : 0 }, copy(S.ls.sq)) } : {}) });
+	const stateOut = () => Object.assign({ transition: 7, bs: 0, pl: -1, ledmap: 0, nl: { on: false, dur: 60, mode: 1, tbri: 0, rem: -1 }, udpn: { send: false, recv: true, sgrp: 1, rgrp: 1 }, lor: 0 }, copy(S), { pt: undefined, ls: Object.assign({}, { pt: Object.assign({ n: paint.filter(v => v > 0).length }, ptOf()) }, S.ls && S.ls.sq && S.ls.sq.r.some(r => r.length > 1) ? { sq: Object.assign({ p: S.ls.sq.on ? seqPos : 0 }, copy(S.ls.sq)) } : {}) });
 	function infoOut() {
 		const used = Object.values(db.files).reduce((a, t) => a + (t ? t.length : 0), 60000);
 		return {

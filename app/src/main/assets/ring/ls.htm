@@ -135,6 +135,8 @@ canvas.live { display: block; width: 100%; height: 30px; background: #07080A; bo
 #pin .bar .row { display: flex; align-items: center; gap: 8px; }
 #pin .bar .row > div { flex: 1; min-width: 0; }
 #btnPaint { flex-shrink: 0; width: 44px; min-height: 44px; margin: -7px -4px -7px 0; }
+#paintVals { margin-top: 8px; }
+#pin.painting #grpRow, #pin.painting #lookBar { display: none; }
 #btnPaint[hidden], #paintRow[hidden] { display: none; }
 #btnPaint.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
 #pinCv.paint { touch-action: none; cursor: crosshair; }
@@ -371,6 +373,7 @@ button.icon svg { width: 22px; height: 22px; }
 		<div class="row"><div><canvas class="live" id="pinCv"></canvas><div id="pinRuler" hidden></div></div>
 			<button class="icon ghost" id="btnPaint" aria-label="Paint on the lights" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4c-5 2-9 6-11 9l2 2c3-2 7-6 9-11z"/><path d="M8 14c-3 0-3 3-5 5 3 1 7 0 7-3z"/></svg></button></div>
 		<div id="paintRow" hidden><button data-p="draw">Paint</button><button data-p="erase">Erase</button><button data-p="clear">Clear all</button></div>
+		<div id="paintVals" hidden></div>
 	</div>
 	<div id="grpRow" aria-label="Controls drive" hidden></div>
 	<div id="lookBar"></div>
@@ -481,7 +484,7 @@ function send(host, obj) {
 			const gp = q.gp || (q.gp = {}), m = gp[obj.ls.gp[0]] || (gp[obj.ls.gp[0]] = {});
 			for (let j = 1; j + 1 < obj.ls.gp.length; j += 2) m[obj.ls.gp[j]] = obj.ls.gp[j + 1];
 		}
-		else if (k === 'ls' && obj.ls && obj.ls.sq) q.top.ls = Object.assign({}, q.top.ls, { sq: Object.assign({}, q.top.ls && q.top.ls.sq, obj.ls.sq) });
+		else if (k === 'ls' && obj.ls && (obj.ls.sq || obj.ls.pt)) ['sq', 'pt'].forEach(b => { if (obj.ls[b]) q.top.ls = Object.assign({}, q.top.ls, { [b]: Object.assign({}, q.top.ls && q.top.ls[b], obj.ls[b]) }); });
 		else q.top[k] = obj[k];
 	}
 	pump(c);
@@ -511,7 +514,7 @@ function pump(c) {
 function applyState(c, s) {
 	const old = c.state;
 	c.state = LSUI.noTemp(s);
-	if (old && old.ls && c.q && c.q.top.ls && c.q.top.ls.sq) c.state.ls = old.ls; // a newer sequence is on its way
+	if (old && old.ls && c.q && c.q.top.ls && (c.q.top.ls.sq || c.q.top.ls.pt)) c.state.ls = old.ls; // a newer sequence or paint setting is on its way
 	else c.seqAt = performance.now();
 	if (tab === 'tLights') updLights();
 	lookSoon();
@@ -596,7 +599,7 @@ function updPin() {
 	pin.classList.toggle('off', !show);
 	if (!show) { if (pinLive) { pinLive.stop(); pinLive = null; } return; }
 	const can = !!(c.info && c.info.ls && c.info.ls.pt) && LSUI.get().live !== false;
-	if (!can) painting = '';
+	if (!can || (pinLive && pinLive.host !== cur)) painting = '';
 	// while painting it is large, and the pieces are rings when the sequence shows them so
 	const rings = painting && c.state ? seqRings(c) : null, key = cur + (painting ? JSON.stringify([rings]) : '');
 	if (!pinLive || pinLive.key !== key) {
@@ -609,10 +612,28 @@ function updPin() {
 	gId('btnPaint').hidden = !can;
 	gId('btnPaint').classList.toggle('on', !!painting);
 	gId('pinCv').classList.toggle('paint', !!painting);
-	gId('paintRow').hidden = !painting;
+	gId('paintRow').hidden = gId('paintVals').hidden = !painting;
+	pin.classList.toggle('painting', !!painting);
 	gId('paintRow').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.p === painting));
 	updGroups();
 	updLook();
+}
+// Fade and Spread of the paint, kept by the controller
+function drawPaintVals() {
+	const box = gId('paintVals'), pt = () => ctl[cur].state.ls.pt;
+	const put = (k, v) => { pt()[k] = Math.round(v * 1000) / 1000; send(cur, { ls: { pt: { [k]: pt()[k] } } }); note(); };
+	const say = el('div', 'mut'), note = () => { say.textContent = pt().fa > 0 ? 'Spread lets paint drift outward as it fades.' : 'Fade 0: paint stays until you erase it.'; };
+	box.innerHTML = '';
+	box.append(valueRow({ label: 'Fade s', lo: 0, hi: 10, digits: 1, bend: 2 }, () => pt().fa, v => put('fa', v)),
+		valueRow({ label: 'Spread %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().sp, v => put('sp', v)));
+	if (seqRings(ctl[cur])) {
+		const lp = el('label', 'line', '<span class="grow">Closed rings<span class="mut" style="display:block">Paint flows on where a ring starts and ends</span></span><span class="sw"><input type="checkbox"><span></span></span>'), sw = lp.querySelector('input');
+		sw.checked = !!pt().lp;
+		sw.onchange = () => put('lp', +sw.checked);
+		box.appendChild(lp);
+	}
+	box.appendChild(say);
+	note();
 }
 // the previz behind the page, of the selected controller
 function updBack() {
@@ -3706,7 +3727,7 @@ async function init() {
 
 function bindUi() {
 	document.querySelectorAll('nav button').forEach(b => b.onclick = () => b.dataset.go ? location.href = b.dataset.go : showTab(b.dataset.tab));
-	gId('btnPaint').onclick = () => { painting = painting ? '' : 'draw'; updPin(); };
+	gId('btnPaint').onclick = () => { painting = painting ? '' : 'draw'; if (painting) drawPaintVals(); updPin(); };
 	gId('paintRow').onclick = e => {
 		const p = e.target.dataset.p;
 		if (p === 'clear') { LSLive.clearPaint(cur); painting = 'draw'; } else if (p) painting = p;
