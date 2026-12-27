@@ -11,7 +11,7 @@
 	       slower, dealt anew for every hit
 	  ho   how much of its last beat a block stays lit, 0..1
 	  am   how bright the layers in it are between beats, 0..1
-	  bl   what a block does with what the layer plays (BLENDS): 0 Replace covers it, 1 Overlay lies over it
+	  bl   what a block does with what the layer plays (BLENDS): 0 Replace covers it, 1 Over lies on it
 	       see-through, 2 Add, 3 Lighten (the brighter one) and 4 Multiply; those use the layer at full brightness
 	  bs   how strong the color is in 1 to 4, 0..1
 	  sr   flashes per beat of a Strobe block
@@ -47,7 +47,7 @@
 	const gradOf = c => c >= GRAD ? c & 255 : -1; // the palette id of a color that is a gradient, else -1
 	const colorOf = c => c === LAYER || (c >= GRAD && c <= GRAD + 255) ? c : c & 0xFFFFFF;
 	const KINDS = ['Solid', 'Strobe', 'Own effect', 'Dark', 'Wipe', 'Comet', 'Fireball', 'Sparkle'];
-	const BLENDS = ['Replace', 'Overlay', 'Add', 'Lighten', 'Multiply'];
+	const BLENDS = ['Replace', 'Over', 'Add', 'Lighten', 'Multiply'];
 	const WAYS = ['Forward', 'Backward', 'From middle', 'To middle'];
 	const hasColor = k => k !== OWN && k !== DARK, hasWay = k => k >= WIPE && k <= FIRE;
 	// [lowest, highest, default] of each setting
