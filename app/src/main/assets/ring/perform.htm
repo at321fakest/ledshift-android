@@ -715,16 +715,16 @@ function snapWait(w, t, value) {
 	return value && ms <= SNAP_LEAD ? ms + g * 60000 / b.bpm - SNAP_LEAD : Math.max(0, ms - SNAP_LEAD);
 }
 const armed = (w, on) => { const el = wEl(w); if (el) el.classList.toggle('armed', on); };
-function press(w, go, up) {
-	if (!snapOf(w)) { go(); return; }
+// t: when the finger came, a little ago (SWIPE_WAIT)
+function press(w, go, up, t) {
 	const now = performance.now(), s = snaps[w.id] || (snaps[w.id] = {});
 	if (s.down) {
-		if (up) { s.t = now; s.held = null; } // still the same note, held again
+		if (up) { s.t = t; s.held = null; } // still the same note, held again
 		else { clearTimeout(s.down); s.down = 0; armed(w, false); }
 		return;
 	}
-	const wait = snapWait(w, now);
-	s.t = now; s.at = now + wait; s.held = null;
+	const wait = Math.max(0, snapWait(w, t) - (now - t));
+	s.t = t; s.at = now + wait; s.held = null;
 	const run = () => {
 		s.down = 0; armed(w, false);
 		if (s.up) { clearTimeout(s.up); s.up = 0; s.end(); } // the last note ends where this one starts
@@ -736,12 +736,12 @@ function press(w, go, up) {
 function lift(w, up) {
 	const s = snaps[w.id];
 	if (!up) return;
-	if (!snapOf(w) || !s) { up(); return; }
+	if (!s) { up(); return; }
 	const now = performance.now();
 	if (s.held == null) s.held = now - s.t;
 	if (s.down) return; // run() comes back here
-	const b = beatAt(now);
-	let end = s.at + s.held;
+	const g = snapOf(w), b = g && beatAt(now);
+	let end = s.at + (g ? s.held : Math.min(s.held, SWIPE_WAIT)); // a quick tap is not cut short by the wait before it
 	if (b && s.held >= snapOf(w) * 60000 / b.bpm) end += snapWait(w, end);
 	s.end = up;
 	if (end - now > 1) s.up = setTimeout(() => { s.up = 0; up(); }, end - now); else up();
@@ -1421,15 +1421,15 @@ function ghost(p, side) {
 }
 /*
 	A sideways swipe turns the page: on the top bar, the row of pages, a tall slider (that one waits to see
-	which way the finger goes, playDown()), and the board where no control is played: beside and below them, on
-	empty ones, and while editing on all but the selected one. Buttons play at once, so they cannot be swiped.
+	which way the finger goes, playDown()), a button (the same, buttonDown()), and the board where no control is
+	played: beside and below them, on empty ones, and while editing on all but the selected one.
 */
 const SWIPE_PX = 60;
 function bindSwipe(area) {
 	let s = null;
 	area.addEventListener('pointerdown', e => {
 		const el = e.target.closest('.w');
-		if (!file || !e.isPrimary || (el && !(editing ? !el.classList.contains('sel') : el.classList.contains('empty') || el.classList.contains('vert')))) return;
+		if (!file || !e.isPrimary || (el && !(editing ? !el.classList.contains('sel') : el.classList.contains('empty') || el.classList.contains('vert') || el.classList.contains('btn')))) return;
 		s = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, on: false, el, side: 0 };
 	});
 	area.addEventListener('pointermove', e => {
@@ -1437,7 +1437,9 @@ function bindSwipe(area) {
 		s.dx = e.clientX - s.x;
 		if (!s.on) {
 			if (s.el && s.el._live) { s = null; return; } // the slider has it
-			if (Math.abs(s.dx) < 12 || Math.abs(s.dx) < 1.5 * Math.abs(e.clientY - s.y)) return;
+			const held = !editing && s.el && s.el._played; // a key that plays: a finger that shifts a little stays on it
+			if (held && !canGo(page + (s.dx < 0 ? 1 : -1))) return;
+			if (Math.abs(s.dx) < (held ? 40 : 12) || Math.abs(s.dx) < 1.5 * Math.abs(e.clientY - s.y)) return;
 			s.on = true;
 			if (!editing && s.el && s.el.onpointercancel) s.el.onpointercancel(e); // the slider lets go, unmoved
 			try { area.setPointerCapture(e.pointerId); } catch (err) {}
@@ -1566,11 +1568,45 @@ function upOf(w) {
 	const a = w.action && ACTIONS[w.action];
 	return a ? a.up && (w.action !== 'set' || w.momentary) ? () => a.up(w) : null : !w.action && w.mode === 'key' ? () => fadeTo(w, 0) : null;
 }
+/*
+	A swipe that starts on a button turns the page (bindSwipe) and does not play it. So what is held (a key,
+	Solid color) starts once the finger has stayed for SWIPE_WAIT ms or has left sooner, and all else when it
+	leaves. Tap BPM counts at once: there every ms matters. el._played: it plays, only a long slide ends it.
+*/
+const SWIPE_WAIT = 80;
+function buttonDown(w, el, e) {
+	const t = performance.now(), up = upOf(w);
+	let timer = 0;
+	const play = () => {
+		clearTimeout(timer);
+		if (el._played) return;
+		el._played = true;
+		press(w, () => {
+			if (w.action) (ACTIONS[w.action] || ACTIONS.power).down(w, e);
+			else if (w.mode === 'key') fadeTo(w, 1);
+			else { lit[w.id] = !lit[w.id] || w.maps.every(m => m.a === 'look'); fadeTo(w, lit[w.id] ? 1 : 0); }
+		}, up, Math.max(t, performance.now() - 1.5 * SWIPE_WAIT));
+	};
+	el._live = el._played = false;
+	el.classList.add('down');
+	if (w.action === 'seqtap') play(); else if (up) timer = setTimeout(play, SWIPE_WAIT);
+	el.onpointerup = el.onpointercancel = el.onlostpointercapture = ev => {
+		if (ev && ev.pointerId != null && ev.pointerId !== e.pointerId) return; // another finger
+		el.onpointerup = el.onpointercancel = el.onlostpointercapture = null;
+		clearTimeout(timer);
+		wGrab[w.id] = false;
+		el.classList.remove('down');
+		if (ev && ev.type === 'pointerup') play(); // else a swipe took over, or the page went away
+		if (el._played) lift(w, up);
+		drawW(w);
+	};
+}
 function playDown(w, el, e) {
 	if (w.type === 'preview') return; // paintOn()
 	e.preventDefault();
 	el.setPointerCapture(e.pointerId);
 	wGrab[w.id] = true;
+	if (w.type === 'button') { buttonDown(w, el, e); return; }
 	const r = el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, n0 = wv[w.id] ?? 0;
 	const vert = w.type === 'slider' && w.h > w.w;
 	el._live = !vert; // a tall slider first sees whether the finger goes up and down, or sideways to another page (bindSwipe)
@@ -1584,24 +1620,13 @@ function playDown(w, el, e) {
 			setPadW(w, (ev.clientX - r.left) / r.width, 1 - (ev.clientY - r.top) / r.height);
 		}
 	};
-	if (w.type === 'button') {
-		el.classList.add('down');
-		press(w, () => {
-			if (w.action) (ACTIONS[w.action] || ACTIONS.power).down(w, e);
-			else if (w.mode === 'key') fadeTo(w, 1);
-			else { lit[w.id] = !lit[w.id] || w.maps.every(m => m.a === 'look'); fadeTo(w, lit[w.id] ? 1 : 0); }
-		}, upOf(w));
-	} else if (w.type !== 'knob') move(e);
+	if (w.type !== 'knob') move(e);
 	el.onpointermove = move;
 	el.onpointerup = el.onpointercancel = el.onlostpointercapture = ev => {
 		if (ev && ev.pointerId != null && ev.pointerId !== e.pointerId) return; // another finger
 		el.onpointermove = el.onpointerup = el.onpointercancel = el.onlostpointercapture = null;
 		if (!el._live && ev && ev.type === 'pointerup') { el._live = true; move(ev); } // a tap sets it, too
 		wGrab[w.id] = false;
-		if (w.type === 'button') {
-			el.classList.remove('down');
-			lift(w, upOf(w));
-		}
 		if (w.type === 'pad' && w.spring) springBack(w);
 		drawW(w);
 	};
