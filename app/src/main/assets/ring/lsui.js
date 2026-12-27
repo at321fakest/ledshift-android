@@ -20,7 +20,7 @@
 		ember: { n: 'Ember', bg: '#0E0B0A', bar: '#120E0C', s1: '#1A1513', s2: '#241D1A', line: '#3A2E28', tx: '#EFE6E1', mut: '#A8978E' }
 	};
 	const ACCENTS = { amber: '#FFB547', coral: '#FF7A5C', magenta: '#FF4FA3', violet: '#A98BFF', cyan: '#3CCBFF', lime: '#A6E35D', white: '#EDEDED' };
-	const DEFAULTS = { theme: 'graphite', accent: 'amber', pix: 'dot', glow: 1, live: true, bg: 0, bgView: 'flat', logo: 'fade', logoMove: 6, gchip: 'pill', corners: 'round', border: 'auto', text: 'theme', font: 'system', hideFx: [], hidePal: [], fxType: {} };
+	const DEFAULTS = { theme: 'graphite', accent: 'amber', pix: 'dot', glow: 1, live: true, bg: 0, bgView: 'flat', logo: 'whitegrad', logoMove: 6, gchip: 'pill', corners: 'round', border: 'auto', text: 'theme', font: 'system', hideFx: [], hidePal: [], fxType: {} };
 	// corners of cards, buttons and fields: as each page draws them, small, or square
 	const CORNERS = { round: 'Rounded', soft: 'Soft', square: 'Square' };
 	// card borders: auto = the accent (or its gradient), softened; or always one of these
@@ -36,8 +36,8 @@
 		serif: { n: 'Serif', f: '"Noto Serif", Georgia, serif' },
 		wide: { n: 'Wide', f: 'system-ui, sans-serif', ls: '.06em' }
 	};
-	// logo: white fading into a gradient part way through, LED in white and SHIFT in the accent, SHIFT in a gradient, all gradient, or all white
-	const LOGOS = { fade: 'White into gradient', accent: 'White + accent', whitegrad: 'White + gradient', grad: 'Gradient', white: 'White' };
+	// logo: LED in white and SHIFT in a gradient or in the accent, all gradient, or all white
+	const LOGOS = { whitegrad: 'White + gradient', accent: 'White + accent', grad: 'Gradient', white: 'White' };
 	// how gradient choices are drawn in Settings: outlined pill with the gradient as a line on its bottom edge,
 	// thin strip over the name, swatch over the name, one per row, tiles, wide strip, or the whole button
 	const GCHIPS = { pill: 'Pill', strip: 'Strip', swatch: 'Swatch', list: 'List', tile: 'Tiles', wide: 'Wide', full: 'Filled' };
@@ -49,18 +49,16 @@
 		ice: { n: 'Ice', stops: [[0, '#E8F6FF'], [128, '#7FD4FF'], [255, '#5B7CFF']] },
 		neon: { n: 'Neon', stops: [[0, '#00F5D4'], [128, '#9B5DE5'], [255, '#F15BB5']] }
 	};
-	// white (or the text color) for the first part of the word, then the gradient
-	function fadeCss(tx, stops) { return 'linear-gradient(90deg,' + tx + ' 0%,' + tx + ' 38%,' + stops.map(([p, c]) => c + ' ' + (55 + p / 255 * 45).toFixed(1) + '%').join(',') + ')'; }
 	function gradCss(stops, deg) { return 'linear-gradient(' + (deg || 90) + 'deg,' + stops.map(([p, c]) => c + ' ' + (p / 2.55).toFixed(1) + '%').join(',') + ')'; }
 	/*
 		The logo's gradient flowing through SHIFT (keyframes ls-logo, not with reduced motion): there and
-		back again, twice as wide as the word, so the loop has no seam. from: SHIFT starts in that color. The app's
+		back again, twice as wide as the word, so the loop has no seam. The app's
 		start screen (launcher.html) has a copy.
 	*/
 	const LOGO_MOVES = { 0: 'Still', 12: 'Slow', 6: 'Normal', 3: 'Fast' }; // seconds for a round
-	function flowCss(stops, secs, from) {
+	function flowCss(stops, secs) {
 		const loop = stops.map(([p, c]) => c + ' ' + (p / 5.1).toFixed(1) + '%').concat(stops.slice().reverse().map(([p, c]) => c + ' ' + (100 - p / 5.1).toFixed(1) + '%'));
-		return `background:${from ? `linear-gradient(90deg,${from} 4%,transparent 34%) 0 0/100% 100%,` : ''}linear-gradient(90deg,${loop.join(',')}) 0 0/200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:ls-logo ${secs}s linear infinite`;
+		return `background:linear-gradient(90deg,${loop.join(',')}) 0 0/200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:ls-logo ${secs}s linear infinite`;
 	}
 	// gradient the logo uses: its own pick, else the gradient accent, else Hologram
 	function logoGrad(s) { return (s.logoGrad && s.logoGrad.stops) || (s.accent === 'grad' && s.grad && s.grad.stops) || LOGO_GRADS.hologram.stops; }
@@ -70,11 +68,9 @@
 		const clip = g => `background:${g};-webkit-background-clip:text;background-clip:text;color:transparent`;
 		const g = gradCss(logoGrad(s)), secs = +s.logoMove;
 		if (secs && s.logo === 'whitegrad') return [`color:${t.tx}`, flowCss(logoGrad(s), secs), ''];
-		if (secs && s.logo === 'fade') return [`color:${t.tx}`, flowCss(logoGrad(s), secs, t.tx), ''];
 		if (secs && s.logo === 'grad') return ['color:transparent', 'color:transparent', flowCss(logoGrad(s), secs)];
 		if (s.logo === 'white') return [`color:${t.tx}`, `color:${t.tx}`, ''];
 		if (s.logo === 'whitegrad') return [`color:${t.tx}`, clip(g), ''];
-		if (s.logo === 'fade') return ['color:transparent', 'color:transparent', clip(fadeCss(t.tx, logoGrad(s)))];
 		if (s.logo === 'grad') return ['color:transparent', 'color:transparent', clip(g)]; // one gradient across the whole word
 		return [`color:${t.tx}`, `color:${acc}`, ''];
 	}
@@ -85,11 +81,13 @@
 		try { s = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
 		// the map editor kept the pixel style on its own before settings existed
 		if (!s.pix) { try { const p = localStorage.getItem('lsmap-pix'); if (p) s.pix = p; else delete s.pix; } catch (e) {} }
-		return Object.assign({}, DEFAULTS, holoLogo(s));
+		s = Object.assign({}, DEFAULTS, holoLogo(s));
+		if (s.logo === 'fade') s.logo = 'whitegrad'; // a style of earlier versions, white half way into the S
+		return s;
 	}
 	// settings from before the logo moved: it starts in Hologram, whatever still one was picked (launcher.html does the same)
 	function holoLogo(s) {
-		return s.logoMove != null ? s : Object.assign({}, s, { logoGrad: LOGO_GRADS.hologram, logo: !s.logo || s.logo === 'accent' || s.logo === 'white' ? 'fade' : s.logo });
+		return s.logoMove != null ? s : Object.assign({}, s, { logoGrad: LOGO_GRADS.hologram, logo: !s.logo || s.logo === 'accent' || s.logo === 'white' ? 'whitegrad' : s.logo });
 	}
 
 	function apply(s) {
@@ -530,6 +528,6 @@ ${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; p
 	}
 
 	apply();
-	root.LSUI = { STEPS, isSteps, stepsOf, spread, tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, LOGO_MOVES, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, fadeCss, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, pickedGroups, selectMsg, groupButton };
+	root.LSUI = { STEPS, isSteps, stepsOf, spread, tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, LOGO_MOVES, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, pickedGroups, selectMsg, groupButton };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

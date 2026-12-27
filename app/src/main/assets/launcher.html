@@ -159,8 +159,9 @@ const HOLOGRAM = [[0, '#FF6EC7'], [51, '#7B68EE'], [102, '#00CED1'], [153, '#98F
 const gradCss = (stops, deg) => 'linear-gradient(' + (deg || 90) + 'deg,' + stops.map(([p, c]) => c + ' ' + (p / 2.55).toFixed(1) + '%').join(',') + ')';
 function lookGet() { try { return JSON.parse(localStorage.getItem(LOOK_KEY)) || null; } catch (e) { return null; } }
 function applyLook(s) {
-	s = s || { logo: 'fade' }; // before any controller has sent a look: white fading into Hologram
-	if (s.logoMove == null) s = Object.assign({}, s, { logoGrad: { stops: HOLOGRAM }, logo: !s.logo || s.logo === 'accent' || s.logo === 'white' ? 'fade' : s.logo }); // from before it moved (holoLogo() in lsui.js)
+	s = s || { logo: 'whitegrad' }; // before any controller has sent a look: Hologram
+	if (s.logoMove == null) s = Object.assign({}, s, { logoGrad: { stops: HOLOGRAM }, logo: !s.logo || s.logo === 'accent' || s.logo === 'white' ? 'whitegrad' : s.logo }); // from before it moved (holoLogo() in lsui.js)
+	const logo = s.logo === 'fade' ? 'whitegrad' : s.logo; // fade: a style of earlier versions
 	const st = document.documentElement.style, t = THEMES[s.theme];
 	if (t) { st.setProperty('--bg', t.bg); st.setProperty('--s1', t.s1); st.setProperty('--s2', t.s1); st.setProperty('--s3', t.s2); st.setProperty('--s4', t.line); st.setProperty('--tx', t.tx); st.setProperty('--mut', t.mut); }
 	const grad = s.accent === 'grad' && s.grad && Array.isArray(s.grad.stops) && s.grad.stops.length > 1 ? s.grad.stops : null;
@@ -181,14 +182,13 @@ function applyLook(s) {
 	document.body.style.fontFamily = fo ? fo[0] : '';
 	document.body.style.fontWeight = fo && fo[1] ? fo[1] : '';
 	document.body.style.letterSpacing = fo && fo[2] ? fo[2] : '';
-	// logo: white fading into a gradient, white + accent, white + gradient, all gradient or all white
+	// logo: white + gradient, white + accent, all gradient or all white
 	const lg = (s.logoGrad && s.logoGrad.stops) || grad || HOLOGRAM, b = $('brand'), clip = 'background:' + gradCss(lg) + ';-webkit-background-clip:text;background-clip:text;color:transparent';
 	const tx = t ? t.tx : '#e8e8e8';
-	const fade = 'background:linear-gradient(90deg,' + tx + ' 0%,' + tx + ' 38%,' + lg.map(([p, c]) => c + ' ' + (55 + p / 255 * 45).toFixed(1) + '%').join(',') + ');-webkit-background-clip:text;background-clip:text;color:transparent';
 	// the gradient flowing through SHIFT, there and back so that the loop has no seam (flowCss() in lsui.js)
 	const secs = s.logoMove == null ? 6 : +s.logoMove, loop = lg.map(([p, c]) => c + ' ' + (p / 5.1).toFixed(1) + '%').concat(lg.slice().reverse().map(([p, c]) => c + ' ' + (100 - p / 5.1).toFixed(1) + '%'));
-	const flow = from => `background:${from ? `linear-gradient(90deg,${from} 4%,transparent 34%) 0 0/100% 100%,` : ''}linear-gradient(90deg,${loop.join(',')}) 0 0/200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:ls-logo ${secs}s linear infinite`;
-	const parts = secs && s.logo === 'fade' ? ['color:' + tx, flow(tx), ''] : secs && s.logo === 'whitegrad' ? ['color:' + tx, flow(), ''] : secs && s.logo === 'grad' ? ['color:transparent', 'color:transparent', flow()] : s.logo === 'fade' ? ['color:transparent', 'color:transparent', fade] : s.logo === 'white' ? ['color:' + tx, 'color:' + tx, ''] : s.logo === 'whitegrad' ? ['color:' + tx, clip, ''] : s.logo === 'grad' ? ['color:transparent', 'color:transparent', clip] : ['color:' + tx, 'color:' + acc, ''];
+	const flow = `background:linear-gradient(90deg,${loop.join(',')}) 0 0/200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:ls-logo ${secs}s linear infinite`;
+	const parts = logo === 'whitegrad' ? ['color:' + tx, secs ? flow : clip, ''] : logo === 'grad' ? ['color:transparent', 'color:transparent', secs ? flow : clip] : logo === 'white' ? ['color:' + tx, 'color:' + tx, ''] : ['color:' + tx, 'color:' + acc, ''];
 	b.style.cssText = parts[2]; b.firstChild.style.cssText = parts[0]; b.lastChild.style.cssText = parts[1];
 }
 const lookTried = new Set();

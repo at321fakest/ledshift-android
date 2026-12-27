@@ -3877,7 +3877,7 @@ function updSettings() {
 	const [sa, sb, sw] = LSUI.logoStyle(ui), logo = lg.querySelector('.logo');
 	logo.style.cssText = sw; logo.firstChild.style.cssText = sa; logo.lastChild.style.cssText = sb;
 	lg.appendChild(chipRow(Object.keys(LSUI.LOGOS).map(k => [k, LSUI.LOGOS[k]]), ui.logo, v => keep({ logo: v })));
-	if (ui.logo === 'whitegrad' || ui.logo === 'grad' || ui.logo === 'fade') {
+	if (ui.logo === 'whitegrad' || ui.logo === 'grad') {
 		lg.appendChild(el('h2', '', 'Color flow'));
 		lg.appendChild(chipRow([0, 12, 6, 3].map(k => [k, LSUI.LOGO_MOVES[k]]), +ui.logoMove, v => keep({ logoMove: +v })));
 		lg.appendChild(el('h2', '', 'Logo gradient'));
