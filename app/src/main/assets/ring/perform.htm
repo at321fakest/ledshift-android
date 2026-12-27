@@ -143,7 +143,7 @@ header { touch-action: none; }
 .ghost { position: absolute; top: 0; width: 100%; height: 100%; pointer-events: none; }
 .blank { display: grid; justify-items: center; gap: 12px; padding: 80px 0; color: var(--mut); text-align: center; }
 #dock .line input { flex: 1; min-width: 0; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); padding: 0 12px; font-size: 16px; color: var(--tx); }
-#dock .line > .cap, .snap > .cap { flex: none; align-self: center; color: var(--mut); font-size: 13px; }
+#dock .line > .cap { flex: none; align-self: center; color: var(--mut); font-size: 13px; }
 .plist p { margin: 0; color: var(--mut); font-size: 13px; }
 #dock { display: none; flex-shrink: 0; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--bar); border-top: 1px solid var(--line); }
 body.editing #dock { display: flex; }
@@ -151,8 +151,8 @@ body.editing #dock { display: flex; }
 #dock .top b { flex-grow: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #dock .top button { min-height: 40px; padding: 0 12px; }
 #dock .top button:disabled { opacity: .4; }
-#dock .line, .snap { display: flex; gap: 6px; }
-#dock .line > button, .snap > button { flex: 1 1 0; min-width: 0; padding: 0 4px; font-size: 13px; }
+#dock .line { display: flex; gap: 6px; }
+#dock .line > button { flex: 1 1 0; min-width: 0; padding: 0 4px; font-size: 13px; }
 #dock .mv { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; text-align: left; width: 100%; }
 #dock .mv > span { color: var(--mut); font-size: 13px; }
 #dock .mv > b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -164,6 +164,9 @@ body.editing #dock { display: flex; }
 .fades .unit { width: 48px; height: 68px; padding: 0; font-size: 12px; }
 .fades input[type=color] { width: 48px; height: 68px; padding: 3px; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); }
 #dock .step { flex: 1 1 0; display: flex; align-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--s1); font-size: 13px; }
+#dock .step.pk { padding-left: 12px; overflow: hidden; }
+#dock .step.pk span { flex-grow: 0; }
+#dock .pk select { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 6px; border: 0; background: var(--s1); color: var(--tx); font-size: 14px; text-align: right; text-align-last: right; }
 #dock .step button { border: 0; background: none; width: 44px; padding: 0; font-size: 20px; }
 #dock .step button:disabled { opacity: .3; }
 #dock .step span { flex-grow: 1; text-align: center; color: var(--mut); white-space: nowrap; }
@@ -764,23 +767,18 @@ function snapStop() {
 	});
 	document.querySelectorAll('.armed').forEach(el => el.classList.remove('armed'));
 }
-// the row of grids to choose from
-function snapRow(w, before) {
-	const d = mk('div', 'line snap');
-	d.appendChild(mk('span', 'cap', 'Snap'));
-	SNAPS.forEach(([v, n]) => {
-		const b = mk('button', v === (+w.q || 0) ? 'on' : '', n);
-		b.setAttribute('aria-label', v ? 'Snap to ' + n + (v > 1 ? ' beats' : ' beat') : 'No snap');
-		b.onclick = () => {
-			before();
-			if (v) w.q = v; else delete w.q;
-			saveBoard(false);
-			d.replaceWith(snapRow(w, before));
-			if (v && !beatAt(performance.now())) toast('There is no tempo yet: add a Tap BPM button, or start a sequence');
-		};
-		d.appendChild(b);
-	});
-	return d;
+// a dropdown for the grid of w; before() runs ahead of a change
+function snapPick(w, before) {
+	const s = mk('select');
+	SNAPS.forEach(([v, n]) => s.add(new Option(n + (v ? v > 1 ? ' beats' : ' beat' : ''), v)));
+	s.value = +w.q || 0;
+	s.onchange = () => {
+		before();
+		if (+s.value) w.q = +s.value; else delete w.q;
+		saveBoard(false);
+		if (w.q && !beatAt(performance.now())) toast('There is no tempo yet: add a Tap BPM button, or start a sequence');
+	};
+	return s;
 }
 // a look brings its own steps: values moved here and not kept yet are dropped, as in Layers
 function playLook(c, id) {
@@ -1920,7 +1918,7 @@ function fadeRow(w, edit) {
 	});
 	return d;
 }
-const KINDS = [['slider', 'Slider'], ['knob', 'Knob'], ['pad', 'XY'], ['toggle', 'Toggle'], ['key', 'Key']];
+const KINDS = { toggle: 'Toggle', key: 'Piano key', action: 'Action', slider: 'Slider', knob: 'Knob', pad: 'XY pad' };
 const mapsLabel = list => !list || !list.length ? '' : (list[0].l === '*' ? '' : list[0].l + ' › ') + list[0].n + (list.length > 1 ? ' +' + (list.length - 1) : '');
 function drawDock() {
 	gId('btnUndo').disabled = !undo.length;
@@ -1945,7 +1943,7 @@ function drawDock() {
 		}
 		return;
 	}
-	const act = ACTIONS[w.action], kind = act && act.held ? 'key' : LSPlay.kindOf(w); // held ones are played like a key
+	const act = ACTIONS[w.action];
 	top.appendChild(mk('b', '', w.label || TYPES[w.type]));
 	btn(top, 'Copy', () => copyW(w));
 	btn(top, 'Remove', () => removeW(w));
@@ -1958,15 +1956,6 @@ function drawDock() {
 	else if (w.action) moves('Does', 'maps', (w.part ? partName(w.part) + ' › ' : '') + (act || ACTIONS.power).n);
 	else if (w.type !== 'preview') moves('Moves', 'maps', mapsLabel(w.maps));
 	if (hasFades(w)) d.appendChild(fadeRow(w, () => { mark(); gId('btnUndo').disabled = false; }));
-	if (w.type !== 'preview') {
-		const kinds = line('line');
-		KINDS.forEach(([k, n]) => btn(kinds, n, () => {
-			if (k === kind) return;
-			change(() => LSPlay.retype(board, w, k));
-			if (LSPlay.isEmpty(w)) connectW(w, closeForm);
-		}, k === kind ? 'on' : ''));
-	}
-	if (w.type !== 'preview' && w.action !== 'seqtap') d.appendChild(snapRow(w, () => { mark(); gId('btnUndo').disabled = false; }));
 	const size = line('line');
 	[['w', 'Wide', COLS], ['h', 'High', 12]].forEach(([k, n, max]) => {
 		const s = size.appendChild(mk('div', 'step')), by = v => change(() => { LSPlay.move(board, w, { [k]: w[k] + v }); LSPlay.tidy(board); });
@@ -1974,11 +1963,15 @@ function drawDock() {
 		s.appendChild(mk('span', '', n + ' ' + w[k]));
 		btn(s, '+', () => by(1), '', 'More ' + n.toLowerCase()).disabled = w[k] >= max;
 	});
-	const go = line('line');
-	go.appendChild(mk('span', 'cap', 'Page'));
-	pagesAll().forEach((p, i) => btn(go, pageName(p, i), () => { if (i !== page) toPage(w, i); }, i === page ? 'on' : ''));
-	btn(go, '+ New', () => toPage(w, -1));
-	btn(size, 'More…', () => { mark(); openWidget(w); }).style.flex = '0 0 72px';
+	const last = line('line'), pick = (name, s) => { const l = mk('label', 'step pk'); l.append(mk('span', '', name), s); last.appendChild(l); };
+	if (w.type !== 'preview' && w.action !== 'seqtap') pick('Snap', snapPick(w, () => { mark(); gId('btnUndo').disabled = false; }));
+	const go = mk('select');
+	pagesAll().forEach((p, i) => go.add(new Option(pageName(p, i), i)));
+	go.add(new Option('New page', -1));
+	go.value = page;
+	go.onchange = () => toPage(w, +go.value);
+	pick('Page', go);
+	btn(last, 'More…', () => { mark(); openWidget(w); }).style.flex = '0 0 72px';
 }
 
 const hostLabel = h => (conns[h] && conns[h].info && conns[h].info.name ? conns[h].info.name + ' · ' : '') + h;
@@ -2072,19 +2065,15 @@ function openWidget(w) {
 	};
 	const tick = (label, on, set) => { const cb = mk('input'); cb.type = 'checkbox'; cb.checked = !!on; cb.onchange = () => { set(cb.checked); changed(true); }; row(label, cb).style.gridTemplateColumns = '1fr auto'; };
 	row('Label', inp(w.label, v => w.label = v));
-	if (w.type === 'button') {
-		const chips = mk('div', 'chips'), now = w.action ? 'action' : w.mode || 'toggle';
-		[['toggle', 'Toggle'], ['key', 'Piano key'], ['action', 'Action']].forEach(([k, n]) => {
-			const b = mk('button', k === now ? 'on' : '', n);
-			b.onclick = () => {
-				w.mode = k;
-				if (k === 'action') { w.action = w.action || 'flash'; delete w.maps; if (!w.label) w.label = ACTIONS[w.action].n; } else { delete w.action; w.maps = w.maps || []; }
-				changed();
-			};
-			chips.appendChild(b);
-		});
-		f.appendChild(chips);
-		f.appendChild(mk('p', '', { toggle: 'Tap for on, tap again for off.', key: 'On while you hold it.', action: 'Does one thing, such as Flash or Next effect.' }[now]));
+	if (w.type !== 'preview') {
+		const now = LSPlay.kindOf(w);
+		row('Kind', sel(KINDS, now, k => {
+			if (k !== 'action') { LSPlay.retype(board, w, k); return; }
+			LSPlay.retype(board, w, 'toggle');
+			w.mode = k; w.action = 'flash'; delete w.maps;
+			if (!w.label) w.label = ACTIONS.flash.n;
+		}));
+		if (w.type === 'button') f.appendChild(mk('p', '', { toggle: 'Tap for on, tap again for off.', key: 'On while you hold it.', action: 'Does one thing, such as Flash or Next effect.' }[now]));
 	}
 	if (w.action) {
 		const aOpts = {}, tOpts = {}, a = ACTIONS[w.action] || ACTIONS.power;
@@ -2113,8 +2102,8 @@ function openWidget(w) {
 		if (hasFades(w)) f.appendChild(fadeRow(w, () => {}));
 	}
 	if (w.type !== 'preview' && w.action !== 'seqtap') {
-		f.appendChild(snapRow(w, () => {}));
-		f.appendChild(mk('p', '', 'Snap: waits for the next of these beats.'));
+		row('Snap', snapPick(w, () => {}));
+		f.appendChild(mk('p', '', 'With Snap it waits for the next beat of that size.'));
 	}
 	const ok = mk('button', 'on', 'Done');
 	ok.onclick = closeForm;
