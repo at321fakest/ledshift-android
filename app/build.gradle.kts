@@ -11,8 +11,8 @@ android {
 		applicationId = "app.ledshift"
 		minSdk = 26
 		targetSdk = 35
-		versionCode = 54
-		versionName = "0.5.38"
+		versionCode = 55
+		versionName = "0.5.39"
 	}
 
 	buildTypes {
@@ -30,4 +30,10 @@ android {
 	kotlinOptions {
 		jvmTarget = "17"
 	}
+}
+
+// the installer tests run on the computer, without a phone
+dependencies {
+	testImplementation("junit:junit:4.13.2")
+	testImplementation("org.json:json:20240303")
 }

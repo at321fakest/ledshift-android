@@ -33,6 +33,7 @@ class MainActivity : Activity() {
 	private lateinit var web: WebView
 	private lateinit var finder: DeviceFinder
 	private lateinit var updater: Updater
+	private lateinit var firmware: FirmwareInstaller
 	@Volatile private var onLauncher = true
 	private var clearHistoryOnLoad = false
 	private var fileCallback: ValueCallback<Array<Uri>>? = null
@@ -82,6 +83,10 @@ class MainActivity : Activity() {
 		)
 		updater = Updater(this) { j -> toLauncher("lsUpdate", j.toString()) }
 		updater.onInstallIntent(intent)
+		firmware = FirmwareInstaller(cacheDir) { j ->
+			toLauncher("lsFirmware", j.toString())
+			runOnUiThread { keepScreenOn(firmware.busy) }
+		}
 
 		if (Build.VERSION.SDK_INT >= 33) {
 			onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }
@@ -99,6 +104,7 @@ class MainActivity : Activity() {
 	override fun onBackPressed() = goBack()
 
 	private fun goBack() = when {
+		firmware.busy -> {} // the page shows how far it is
 		web.canGoBack() -> web.goBack()
 		!onLauncher -> showLauncher()
 		else -> finish()
@@ -176,6 +182,12 @@ class MainActivity : Activity() {
 
 		@JavascriptInterface fun checkUpdate() { if (onLauncher) updater.check() }
 		@JavascriptInterface fun installUpdate() { if (onLauncher) updater.install() }
+
+		/** LEDshift firmware for controllers: is there any, and putting it on one. Answers go to lsFirmware(). */
+		@JavascriptInterface fun checkFirmware() { if (onLauncher) firmware.check() }
+		@JavascriptInterface fun installFirmware(host: String, force: Boolean) {
+			if (onLauncher && HOST_RE.matches(host) && isLocalHost(host.substringBefore(':'))) firmware.install(host, force)
+		}
 
 		@JavascriptInterface fun probe(host: String) {
 			if (onLauncher && HOST_RE.matches(host)) finder.probe(host)

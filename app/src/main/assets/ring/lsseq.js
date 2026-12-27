@@ -11,6 +11,8 @@
 	       slower, dealt anew for every hit
 	  ho   how much of its last beat a block stays lit, 0..1
 	  am   how bright the layers in it are between beats, 0..1
+	  bl   what a block does with what the layer plays (BLENDS): 0 Replace covers it, 1 Overlay, 2 Add,
+	       3 Lighten and 4 Multiply mix its color with the layer at full brightness
 	  sr   flashes per beat of a Strobe block
 	  rn   1: every block plays on a layer picked at random, each time anew; r then only says when and how
 	  nr   1: with rn, no layer comes again until all of them have had a turn
@@ -44,10 +46,11 @@
 	const gradOf = c => c >= GRAD ? c & 255 : -1; // the palette id of a color that is a gradient, else -1
 	const colorOf = c => c === LAYER || (c >= GRAD && c <= GRAD + 255) ? c : c & 0xFFFFFF;
 	const KINDS = ['Solid', 'Strobe', 'Own effect', 'Dark', 'Wipe', 'Comet', 'Fireball', 'Sparkle'];
+	const BLENDS = ['Replace', 'Overlay', 'Add', 'Lighten', 'Multiply'];
 	const WAYS = ['Forward', 'Backward', 'From middle', 'To middle'];
 	const hasColor = k => k !== OWN && k !== DARK, hasWay = k => k >= WIPE && k <= FIRE;
 	// [lowest, highest, default] of each setting
-	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], am: [0, 1, 1], sr: [1, 8, 4], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1] };
+	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], am: [0, 1, 1], sr: [1, 8, 4], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1], bl: [0, 4, 0] };
 	const num = (v, [lo, hi, def]) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
 	const clone = b => b.map(q => Object.assign({}, q));
 
@@ -57,7 +60,7 @@
 		const s = { on: !!q.on, rows: [] };
 		if (typeof q.ld === 'string' && /^(\*|[\w.-]+(:\d+)?)$/.test(q.ld) && q.ld.length < 40) s.ld = q.ld;
 		Object.keys(RANGE).forEach(k => { s[k] = num(q[k], RANGE[k]); });
-		s.n = Math.round(s.n); s.sr = Math.round(s.sr); s.rn = Math.round(s.rn); s.nr = Math.round(s.nr);
+		s.n = Math.round(s.n); s.sr = Math.round(s.sr); s.rn = Math.round(s.rn); s.nr = Math.round(s.nr); s.bl = Math.round(s.bl);
 		(Array.isArray(q.r) ? q.r : []).slice(0, MAX_ROWS).forEach(r => {
 			if (!Array.isArray(r)) return;
 			const b = [];
@@ -207,10 +210,10 @@
 		}
 		return out;
 	}
-	// what those blocks do to LED i of n: it becomes LED × a + b, b = [r, g, b] in 0..255
+	// what those blocks do to LED i of n: it becomes LED × a + b, b = [r, g, b] in 0..255 times m, how much of it is covered with color (see onto())
 	function led(s, st, i, n) {
 		const rates = st.some(q => q.fade > 0) ? [...Array(RATES).keys()].map(r => rateOf(s, r)) : null;
-		let a = s.am, b = [0, 0, 0];
+		let a = s.am, b = [0, 0, 0], all = 0;
 		st.forEach(q => {
 			const u = (i + 0.5) / n;
 			let m = q.fade > 0 ? Math.max(0, 1 - q.fade * rates[Math.floor(hash(i, q.hit) * RATES)]) : q.e, c = q.c, place = u;
@@ -238,15 +241,24 @@
 			if (m <= 0) return;
 			if (q.g) c = q.g(place);
 			a = a * (1 - m) + (q.own ? m : 0);
+			all = all * (1 - m) + (q.own ? 0 : m);
 			b = b.map((w, k) => w * (1 - m) + c[k] * m);
 		});
-		return { a, b };
+		return { a, b, m: all };
+	}
+	// the color [r, g, b] of an LED that plays v, with g = led() on it
+	function onto(s, g, v) {
+		if (!s.bl || g.m <= 0) return v.map((x, k) => Math.min(255, x * g.a + g.b[k]));
+		return v.map((x, k) => {
+			const c = g.b[k] / g.m, f = s.bl === 1 ? (x < 127.5 ? 2 * x * c / 255 : 255 - 2 * (255 - x) * (255 - c) / 255) : s.bl === 2 ? Math.min(255, x + c) : s.bl === 3 ? Math.max(x, c) : x * c / 255;
+			return Math.min(255, x * g.a + f * g.m);
+		});
 	}
 	/*
 		The same for a whole layer without moving blocks and gradients.
 	*/
 	function gain(s, blocks, pos) {
-		return blocks.length ? led(s, stages(s, blocks, pos), 0, 1) : { a: 1, b: [0, 0, 0] };
+		return blocks.length ? led(s, stages(s, blocks, pos), 0, 1) : { a: 1, b: [0, 0, 0], m: 0 };
 	}
 
 	// ---------- editing: every one gives a new list ----------
@@ -392,6 +404,6 @@
 		if (r.ok) kept[base] = text;
 	}
 
-	return { ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, snap, when, TAP_MIN, keep };
+	return { BLENDS, onto, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, snap, when, TAP_MIN, keep };
 });
 // AI: end

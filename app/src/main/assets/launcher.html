@@ -84,6 +84,9 @@ html.ls-soft .sw span, html.ls-soft .sw span::after { border-radius: 15px !impor
 #sheet h3 { margin: 0; font-size: 18px; }
 #sheet .go { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #sheet button { min-height: 46px; }
+.pbar { height: 8px; border-radius: 4px; background: var(--s4); overflow: hidden; }
+.pbar i { display: block; height: 100%; width: 0; background: var(--acg, var(--ac)) fixed; transition: width .2s; }
+#sheet .main { background: var(--acg, var(--ac)) fixed; color: #140c02; border-color: transparent; font-weight: 600; }
 #sheet .bad { color: var(--bad); background: none; }
 .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; margin-left: 6px; }
 .bars i { width: 3px; background: var(--s4); }
@@ -306,6 +309,7 @@ function syncAll() {
 function metaText(d, isLive) {
 	if (!isLive) return scanning ? '' : 'not found';
 	const c = live[d.host];
+	if (canFlash(d) && d.ls) return 'update ready';
 	return c && c.on === false ? 'off' : d.leds ? d.leds + ' LEDs' : '';
 }
 function syncRow(host) {
@@ -321,7 +325,11 @@ function openSheet(d) {
 	const meta = el('div', 'mut', [d.host, d.ver, d.leds ? d.leds + ' LEDs' : '', d.ls ? 'LEDshift' : 'stock WLED'].filter(Boolean).join(' · '));
 	if (isLive && d.signal >= 0) meta.appendChild(bars(d.signal));
 	card.appendChild(meta);
-	if (!d.ls) card.appendChild(el('div', 'note', 'Stock WLED. Flash LEDshift firmware to get the LEDshift screens.'));
+	if (isLive && canFlash(d)) {
+		const b = el('button', d.ls ? '' : 'main', d.ls ? 'Update firmware to ' + fwNew : 'Install LEDshift');
+		b.onclick = () => openFlash(d);
+		card.appendChild(b);
+	} else if (!d.ls) card.appendChild(el('div', 'note', 'Stock WLED. ' + (d.unfit || (fwNew ? 'LEDshift can be installed while it is online.' : 'It has no LEDshift screens.'))));
 	const go = el('div', 'go');
 	(d.ls ? [['Layers', '/ls'], ['Play', '/perform'], ['Nodes', '/nodes'], ['Map', '/map'], ['WLED classic', '/']] : [['Open WLED', '/']]).forEach(([n, p], i) => {
 		const b = el('button', i === 0 ? 'pri' : '', n);
@@ -340,6 +348,59 @@ function openSheet(d) {
 	card.appendChild(close);
 	sh.hidden = false;
 }
+
+/*
+	LEDshift firmware over WiFi (FirmwareInstaller.kt). fwNew: the version that can be installed, '' = none
+	is published. The sheet stays open, and cannot be closed, until the controller is back.
+*/
+let fwNew = '', flash = null; // flash: {d, line, bar, box} while the sheet shows an install
+const newer = (a, b) => { const x = a.split('.'), y = String(b || '0').split('.'); for (let i = 0; i < 3; i++) { const q = (parseInt(x[i]) || 0) - (parseInt(y[i]) || 0); if (q) return q > 0; } return false; };
+const canFlash = d => !!fwNew && !d.unfit && (!d.ls || newer(fwNew, d.fw));
+function openFlash(d) {
+	const card = $('sheet').firstChild, start = el('button', 'main', d.ls ? 'Update' : 'Install'), cancel = el('button', '', 'Cancel');
+	card.textContent = '';
+	card.appendChild(el('h3', '', (d.ls ? 'Update ' : 'Install LEDshift on ') + (d.name || d.host)));
+	card.appendChild(el('div', 'note', 'LEDshift ' + fwNew + ' goes on it over WiFi. It takes about a minute, and the lights go out meanwhile. Its WiFi, LED settings and presets stay, and its layers are put back.'));
+	card.appendChild(el('div', 'note', 'Keep it powered and this screen open until it is done.'));
+	start.onclick = () => runFlash(d, false);
+	cancel.onclick = () => { $('sheet').hidden = true; };
+	card.append(start, cancel);
+	$('sheet').hidden = false;
+}
+function runFlash(d, force) {
+	const card = $('sheet').firstChild, line = el('div', '', 'Checking the controller…'), bar = el('div', 'pbar'), box = el('div', 'go');
+	card.textContent = '';
+	card.appendChild(el('h3', '', d.name || d.host));
+	bar.appendChild(el('i'));
+	card.append(line, bar, box);
+	flash = { d, line, bar: bar.firstChild, box, busy: true };
+	const c = live[d.host];
+	if (c && c.ws) { try { c.ws.close(); } catch (e) {} c.ws = null; } // it needs its memory now
+	app.installFirmware(d.host, force);
+}
+// Called by the app: is there firmware, and how an install goes.
+window.lsFirmware = s => {
+	if (s.state === 'available') { if (fwNew !== s.version) { fwNew = s.version; render(); } return; }
+	if (!flash || s.host !== flash.d.host) return;
+	const { d, line, bar, box } = flash, pct = s.pct || 0, say = (t, w) => { line.textContent = t; bar.style.width = w + '%'; };
+	if (s.state === 'downloading') say('Downloading… ' + pct + '%', pct * 0.3);
+	else if (s.state === 'sending') say('Sending to the controller… ' + pct + '%', 30 + pct * 0.5);
+	else if (s.state === 'restarting') say('Restarting. Do not unplug it.', 85);
+	else if (s.state === 'done' || s.state === 'error') {
+		const ok = s.state === 'done', done = el('button', ok ? 'main' : '', ok ? 'Done' : 'Close');
+		flash.busy = false;
+		say(ok ? 'LEDshift ' + s.version + ' is on it. ' + s.msg : s.msg, ok ? 100 : 0);
+		bar.parentNode.hidden = !ok;
+		done.onclick = () => { $('sheet').hidden = true; flash = null; scan(); };
+		if (s.force) {
+			line.textContent += ' Its board fits LEDshift, so it can be installed anyway. Only do this if you could reach it with a USB cable should it not start.';
+			const any = el('button', 'bad', 'Install anyway');
+			any.onclick = () => runFlash(d, true);
+			box.appendChild(any);
+		}
+		box.appendChild(done);
+	}
+};
 
 function render() {
 	const list = $('list');
@@ -475,7 +536,7 @@ $('look').onclick = () => {
 $('allOn').onchange = e => liveHosts().forEach(h => { if (live[h]) live[h].on = e.target.checked; sendState(h, { on: e.target.checked }); syncRow(h); });
 $('allBri').oninput = e => liveHosts().forEach(h => sendState(h, { on: true, bri: +e.target.value }));
 $('addBtn').onclick = () => { $('addBox').hidden = !$('addBox').hidden; if (!$('addBox').hidden) $('addr').focus(); };
-$('sheet').onclick = e => { if (e.target === $('sheet')) $('sheet').hidden = true; };
+$('sheet').onclick = e => { if (e.target === $('sheet') && !(flash && flash.busy)) { $('sheet').hidden = true; flash = null; } };
 document.addEventListener('visibilitychange', () => { if (document.hidden) closeLive(); else liveHosts().forEach(openLive); });
 $('updBtn').onclick = () => { if (app) app.installUpdate(); };
 $('add').onsubmit = ev => {
@@ -495,6 +556,7 @@ if (app) $('ver').textContent = 'LEDshift app ' + app.version();
 render();
 scan();
 if (app) app.checkUpdate();
+if (app && app.checkFirmware) app.checkFirmware();
 </script>
 </body>
 </html>

@@ -175,6 +175,8 @@ class DeviceFinder(
 					.put("leds", j.optJSONObject("leds")?.optInt("count") ?: 0)
 					.put("signal", j.optJSONObject("wifi")?.optInt("signal", -1) ?: -1)
 					.put("ls", j.optJSONObject("u")?.has("LEDshift") == true)
+					.put("fw", j.optJSONObject("ls")?.optString("fw") ?: "") // LEDshift's own version, from 0.6.0 on
+					.put("unfit", FirmwareInstaller.unfit(j) ?: "")   // why it cannot get LEDshift firmware
 			}
 		} finally { c.disconnect() }
 	} catch (_: Exception) { null }
