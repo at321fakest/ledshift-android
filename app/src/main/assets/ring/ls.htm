@@ -137,9 +137,9 @@ canvas.live { display: block; width: 100%; height: 30px; background: #07080A; bo
 #btnPaint { flex-shrink: 0; width: 44px; min-height: 44px; margin: -7px -4px -7px 0; }
 #paintVals { margin-top: 8px; }
 .ptcols { display: grid; grid-template-columns: 3fr 1fr; gap: 6px; margin-bottom: 8px; }
-.ptmodes { display: grid; grid-template-columns: 1fr 1fr 1.6fr; gap: 6px; margin-bottom: 8px; }
-.ptcols button, .ptmodes button { min-height: 44px; font-size: 13px; }
-.ptmodes button.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+#paintVals .pick { margin-bottom: 8px; }
+#paintVals .pick select { height: 44px; }
+.ptcols button { min-height: 44px; font-size: 13px; }
 .ptcols button.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--acc); }
 .ptgrad span { color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 #pin.painting { max-height: calc(100vh - 140px); overflow-y: auto; }
@@ -440,7 +440,8 @@ const SWATCHES = ['#FF2A00', '#FF8A00', '#FFC864', '#FFF4E5', '#00E0B0', '#00A8F
 let hosts = [], ctl = {}, cur = '', curSeg = 0, colSlot = 0, pickCb = null, hsv = { h: 30, s: 1, v: 1 }, tab = 'tLayers';
 let fxNames = [], palNames = [], palPrev = {}, cfgTimers = null, presets = {};
 let lsMap = null; // the map kept on the home controller, if any
-let paintGrad = -1, paintWh = 0.3; // the gradient last used for paint, and how long it was white before
+let paintGrad = -1, paintWh = 0.3, paintFa = 2; // the gradient last used for paint, how long it was white before, and the fade outside Ripple
+const RIPPLE_FA = 0.6; // ripples start with a short fade, or they run into each other
 let painting = ''; // painting on that preview: '', 'draw' or 'erase'
 let pinLive = null; // live preview of the selected controller, pinned under the header
 let fxMeta = [], fxData = null, fxSeg = 0, cueFx = -1, fxMode = 'colour', fxMake = null, fxAny = false, fxCat = 'All', fxTimer = 0, fxFrame = 0, cueLive = null, fxSeen = new Set(), fxObs = null, rec = null;
@@ -628,38 +629,43 @@ function updPin() {
 }
 const canPaint = c => !!(c && c.info && c.info.ls && c.info.ls.pt && c.state && c.state.ls && c.state.ls.pt) && LSUI.get().live !== false;
 // a finger paints on the pinned preview and on the layers' strips at any time; the brush makes it large and has the settings
-const paintOpts = more => Object.assign({ when: () => canPaint(ctl[cur]), erase: () => painting === 'erase', white: () => LSLive.whitePaint(ctl[cur].state.ls.pt) }, more);
+const paintOpts = more => Object.assign({ when: () => canPaint(ctl[cur]), erase: () => painting === 'erase', white: () => LSLive.whitePaint(ctl[cur].state.ls.pt), ripple: () => LSLive.ripples(ctl[cur].state.ls.pt) }, more);
 // Size of the brush, kept by this phone; colors, Fade and Spread of the paint, kept by the controller
 function drawPaintVals() {
 	const box = gId('paintVals'), pt = () => ctl[cur].state.ls.pt;
 	const put = (k, v) => { pt()[k] = Math.round(v * 1000) / 1000; send(cur, { ls: { pt: { [k]: pt()[k] } } }); note(); };
-	const say = el('div', 'mut'), note = () => { say.textContent = !(pt().fa > 0) ? 'Fade 0: paint stays until you erase it.' + (pt().pa >= 0 && pt().wh > 0 ? ' It stays white, too: the gradient comes as paint fades.' : '') : pt().pa >= 0 ? (pt().wh > 0 ? 'A touch is white, then runs through the gradient as it fades and spreads.' : `Fresh paint starts at the ${pt().rv ? 'left' : 'right'} end of the gradient and fades toward the ${pt().rv ? 'right' : 'left'} end.`) + (pt().cy > 0 ? ' The gradient keeps moving.' : '') : 'Spread lets paint drift outward as it fades.'; };
+	const say = el('div', 'mut'), note = () => { say.textContent = pt().rp ? 'A tap sends out rings, a moving or holding finger keeps sending them. A short Fade keeps them thin.' : !(pt().fa > 0) ? 'Fade 0: paint stays until you erase it.' + (pt().pa >= 0 && pt().wh > 0 ? ' It stays white, too: the gradient comes as paint fades.' : '') : pt().pa >= 0 ? (pt().wh > 0 ? 'A touch is white, then runs through the gradient as it fades and spreads.' : `Fresh paint starts at the ${pt().rv ? 'left' : 'right'} end of the gradient and fades toward the ${pt().rv ? 'right' : 'left'} end.`) + (pt().cy > 0 ? ' The gradient keeps moving.' : '') : 'Spread lets paint drift outward as it fades.'; if (LSLive.blast()) say.textContent += ' Double tap for an explosion.'; };
 	box.innerHTML = '';
-	const id = pt().pa, both = id >= 0 && pt().wh > 0;
+	const id = pt().pa, rip = !!pt().rp, both = !rip && id >= 0 && pt().wh > 0;
 	if (id >= 0) paintGrad = id;
 	if (both) paintWh = pt().wh;
-	const pick = (i, wh) => { put('pa', i); if (i >= 0 && wh !== pt().wh) put('wh', wh); drawPaintVals(); };
+	const flat = () => { if (pt().rp) { put('rp', 0); put('fa', paintFa); } }; // out of Ripple
+	const pick = (i, wh) => { flat(); put('pa', i); if (i >= 0 && wh !== pt().wh) put('wh', wh); drawPaintVals(); };
 	const choose = wh => i => { palUsed(palNames[i]); pick(i, wh); };
 	const openGrad = wh => openPalPick(looks(ctl[cur], '')[0], { pal: paintGrad, only: true, set: choose(wh) });
-	const modes = el('div', 'ptmodes');
-	// a gradient mode without a gradient so far asks for one
-	[['White', id < 0, () => pick(-1)], ['Gradient', id >= 0 && !both, () => paintGrad < 0 ? openGrad(0) : pick(paintGrad, 0)], ['White + gradient', both, () => paintGrad < 0 ? openGrad(paintWh) : pick(paintGrad, paintWh)]].forEach(([n, on, go]) => {
-		const b = el('button', on ? 'on' : '', n);
-		b.setAttribute('aria-pressed', on);
-		b.onclick = go;
-		modes.appendChild(b);
-	});
+	// [name, whether it is on, what choosing it does]; a gradient mode without a gradient so far asks for one
+	const MODES = [['White', !rip && id < 0, () => pick(-1)], ['Gradient', !rip && id >= 0 && !both, () => paintGrad < 0 ? openGrad(0) : pick(paintGrad, 0)], ['White + gradient', both, () => paintGrad < 0 ? openGrad(paintWh) : pick(paintGrad, paintWh)],
+		['Ripple', rip, () => { paintFa = pt().fa; put('fa', RIPPLE_FA); put('rp', 1); drawPaintVals(); }]];
+	const now = MODES.findIndex(m => m[1]), modes = el('label', 'pick', `<span>Mode</span><select>${MODES.map((m, i) => `<option value="${i}"${i === now ? ' selected' : ''}>${m[0]}</option>`).join('')}</select>`), sel = modes.querySelector('select');
+	sel.onchange = () => { const m = MODES[sel.value]; sel.value = now; m[2](); }; // back until it is so: the gradient list can be closed without a choice
 	box.appendChild(modes);
 	const cols = el('div', 'ptcols'), gb = el('button', 'ptgrad', '<span>Gradient ▾</span>'), flip = el('button', pt().rv ? 'on' : '', 'Flip');
 	gb.style.background = palGradient(paintGrad) || 'linear-gradient(90deg, #f44, #fd4, #4f8, #48f, #c4f)';
-	gb.onclick = () => openGrad(pt().wh);
+	gb.onclick = () => rip ? openPalPick(looks(ctl[cur], '')[0], { pal: paintGrad, only: true, set: i => { palUsed(palNames[i]); put('pa', i); drawPaintVals(); } }) : openGrad(pt().wh);
 	flip.onclick = () => { put('rv', pt().rv ? 0 : 1); drawPaintVals(); };
 	cols.append(gb, flip);
-	if (id >= 0) box.append(cols, valueRow({ label: 'Cycle /s', lo: 0, hi: 2, digits: 2, bend: 2 }, () => pt().cy, v => put('cy', v)));
-	if (both) box.append(valueRow({ label: 'White %', lo: 1, hi: 100, unit: 100, digits: 0 }, () => pt().wh, v => { put('wh', v); paintWh = pt().wh; }),
+	if (rip) box.append(valueRow({ label: 'Rings', lo: 1, hi: 8, digits: 0 }, () => pt().rn, v => put('rn', v)),
+		valueRow({ label: 'Speed', lo: 0.1, hi: 3, digits: 2, bend: 2 }, () => pt().rs, v => put('rs', v)),
+		valueRow({ label: 'Reach %', lo: 5, hi: 100, unit: 100, digits: 0 }, () => pt().rr, v => put('rr', v)));
+	if (id >= 0 || rip) box.append(cols);
+	if (id >= 0) box.append(valueRow({ label: 'Cycle /s', lo: 0, hi: 2, digits: 2, bend: 2 }, () => pt().cy, v => put('cy', v)));
+	if (both || (rip && id >= 0)) box.append(valueRow({ label: 'White %', lo: rip ? 0 : 1, hi: 100, unit: 100, digits: 0 }, () => pt().wh, v => { put('wh', v); if (v > 0) paintWh = pt().wh; }),
 		valueRow({ label: 'Falloff %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().wf, v => put('wf', v)));
-	box.append(valueRow({ label: 'Size', lo: LSLive.BRUSH[0], hi: LSLive.BRUSH[1], digits: 0 }, () => LSLive.brush(), v => { LSLive.brush(v); if (pinLive && pinLive.showBrush) pinLive.showBrush(); }),
-		valueRow({ label: 'Fade s', lo: 0, hi: 10, digits: 1, bend: 2 }, () => pt().fa, v => put('fa', v)),
+	if (!rip) box.append(valueRow({ label: 'Size', lo: LSLive.BRUSH[0], hi: LSLive.BRUSH[1], digits: 0 }, () => LSLive.brush(), v => { LSLive.brush(v); if (pinLive && pinLive.showBrush) pinLive.showBrush(); }));
+	box.append(valueRow({ label: 'Blast %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => LSLive.blast(), v => { LSLive.blast(v); note(); }),
+		valueRow({ label: 'Fade s', lo: rip ? 0.1 : 0, hi: 10, digits: 1, bend: 2 }, () => pt().fa, v => put('fa', v)),
+		valueRow({ label: 'Decay %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().de, v => put('de', v)),
+		valueRow({ label: 'Variance %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().va, v => put('va', v)),
 		valueRow({ label: 'Spread %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().sp, v => put('sp', v)));
 	if (seqRings(ctl[cur])) {
 		const lp = el('label', 'line', '<span class="grow">Closed rings<span class="mut" style="display:block">Paint flows on where a ring starts and ends</span></span><span class="sw"><input type="checkbox"><span></span></span>'), sw = lp.querySelector('input');

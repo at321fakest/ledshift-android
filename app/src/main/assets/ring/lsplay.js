@@ -34,6 +34,11 @@
 		// painting on a live preview (LSLive.paint): pt is its setting
 		ptfa: { n: 'Paint fade', lo: 0, hi: 10, unit: 1, digits: 1, all: true, pt: 'fa' },
 		ptsp: { n: 'Paint spread', lo: 0, hi: 1, unit: 100, digits: 0, all: true, pt: 'sp' },
+		ptde: { n: 'Paint decay', lo: 0, hi: 1, unit: 100, digits: 0, all: true, pt: 'de' },
+		ptva: { n: 'Paint variance', lo: 0, hi: 1, unit: 100, digits: 0, all: true, pt: 'va' },
+		ptrn: { n: 'Ripple rings', lo: 1, hi: 8, unit: 1, digits: 0, all: true, pt: 'rn' },
+		ptrs: { n: 'Ripple speed', lo: 0.1, hi: 3, unit: 1, digits: 2, all: true, pt: 'rs' },
+		ptrr: { n: 'Ripple reach', lo: 0.05, hi: 1, unit: 100, digits: 0, all: true, pt: 'rr' },
 		ptcy: { n: 'Paint cycle speed', lo: 0, hi: 2, unit: 1, digits: 2, all: true, pt: 'cy' },
 		ptwh: { n: 'Paint white', lo: 0, hi: 1, unit: 100, digits: 0, all: true, pt: 'wh' },
 		ptwf: { n: 'Paint white falloff', lo: 0, hi: 1, unit: 100, digits: 0, all: true, pt: 'wf' },

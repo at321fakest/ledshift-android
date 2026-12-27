@@ -1371,8 +1371,12 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 					let left = loop ? paint[to - 1] || 0 : first;
 					for (let i = from; i < to; i++) { const here = paint[i] || 0, right = i + 1 < to ? paint[i + 1] || 0 : loop ? first : here; paint[i] = here + (left + right - 2 * here) * k; left = here; }
 				});
-				const part = Math.min(1, dt / ptOf().fa), keep = Math.exp(-3 * part), less = part * 3 / (Math.exp(3) - 1);
-				paint.forEach((v, i) => { paint[i] = Math.max(0, v * keep - less); });
+				const bend = ptOf().de * 6, even = bend > 0.05 ? bend / (Math.exp(bend) - 1) : 1;
+				paint.forEach((v, i) => {
+					if (paintRate[i] == null) paintRate[i] = Math.random();
+					const part = Math.min(1, dt / ptOf().fa * Math.pow(2, ptOf().va * (4 * paintRate[i] - 2)));
+					paint[i] = Math.max(0, v * Math.exp(-bend * part) - part * even);
+				});
 			}
 			const lut = ptOf().pa >= 0 && lutOf(ptOf().pa), rest = 1 / (Math.exp(3) - 1);
 			leds.forEach((c, i) => {
@@ -1384,7 +1388,7 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 		if (!S.on) leds.forEach(c => c.fill(0));
 		return leds;
 	}
-	const ptOf = () => Object.assign({ fa: 2, sp: 0.3, lp: 1, pa: -1, rv: 0, wh: 0, wf: 0.5, cy: 0.25 }, S.pt); // how the paint fades
+	const ptOf = () => Object.assign({ fa: 2, sp: 0.3, lp: 1, pa: -1, rv: 0, de: 0.5, va: 0, wh: 0, wf: 0.5, cy: 0.25, rp: 0, rn: 3, rs: 0.8, rr: 1 }, S.pt); // how the paint fades
 	let ptPhase = 0; // where the gradient of the paint is, 0 to 2 (there and back)
 	// paint of that age (0 fresh, 1 gone): white first, then the moving gradient
 	function paintColor(lut, old) {
@@ -1394,6 +1398,7 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 		if (at > 1) at = 2 - at;
 		return lut[Math.floor((rv ? at : 1 - at) * 255)].map(v => v + (255 - v) * w);
 	}
+	const paintRate = []; // how fast each LED fades, 0 to 1, drawn anew whenever it is painted
 	const paint = []; // how white each LED is painted, 0 to 1
 	function frameBytes() {
 		const px = render(), b = new Uint8Array(2 + px.length * 3), k = S.bri / 255;
@@ -1482,11 +1487,13 @@ self.TESTRING_SEED = {"v":1,"ver":"17.0.0-devV5","effects":["Solid","Blink","Bre
 			}
 			if (o.ls.pt) {
 				S.pt = Object.assign({}, ptOf());
-				[['fa', 10], ['sp', 1], ['wh', 1], ['wf', 1], ['cy', 2]].forEach(([k, hi]) => { if (isFinite(o.ls.pt[k])) S.pt[k] = Math.max(0, Math.min(hi, +o.ls.pt[k])); });
-				['lp', 'rv'].forEach(k => { if (o.ls.pt[k] != null) S.pt[k] = o.ls.pt[k] ? 1 : 0; });
+				[['fa', 10], ['sp', 1], ['de', 1], ['va', 1], ['rn', 8], ['rs', 3], ['rr', 1], ['wh', 1], ['wf', 1], ['cy', 2]].forEach(([k, hi]) => { if (isFinite(o.ls.pt[k])) S.pt[k] = Math.max(0, Math.min(hi, +o.ls.pt[k])); });
+				['lp', 'rv', 'rp'].forEach(k => { if (o.ls.pt[k] != null) S.pt[k] = o.ls.pt[k] ? 1 : 0; });
 				if (o.ls.pt.pa != null) S.pt.pa = Math.max(-1, Math.min(255, o.ls.pt.pa | 0));
 				if (o.ls.pt.clr) paint.length = 0;
-				['off', 'on'].forEach(k => { const r = o.ls.pt[k] || []; for (let j = 0; j + 1 < r.length; j += 2) for (let i = r[j]; i < Math.min(ledCount(), r[j] + r[j + 1]); i++) paint[i] = k === 'on' ? 1 : 0; });
+				['off', 'on'].forEach(k => { const r = o.ls.pt[k] || []; for (let j = 0; j + 1 < r.length; j += 2) for (let i = r[j]; i < Math.min(ledCount(), r[j] + r[j + 1]); i++) { paint[i] = k === 'on' ? 1 : 0; if (paint[i]) paintRate[i] = Math.random(); } });
+				const to = o.ls.pt.to || [];
+				for (let j = 0; j + 2 < to.length; j += 3) for (let i = to[j]; i < Math.min(ledCount(), to[j] + to[j + 1]); i++) if (!(paint[i] >= to[j + 2] / 100)) { paint[i] = to[j + 2] / 100; paintRate[i] = Math.random(); }
 				for (let i = 0; i < paint.length; i++) paint[i] = paint[i] || 0; // no holes
 			}
 			if (o.ls.reload) Object.keys(programs).forEach(k => delete programs[k]);

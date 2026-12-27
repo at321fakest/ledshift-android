@@ -24,6 +24,7 @@
 	const PAINT_MS = 40;   // smallest gap between two paint messages
 	const HOLD_MS = 80;    // how often a finger that holds still paints again
 	const PAINT_RUNS = 60; // LED runs per message: WLED drops WebSocket messages above 1428 bytes
+	const DOUBLE_MS = 320, DOUBLE_PX = 30; // two taps this close make an explosion
 	const DOT_PX = 8; // smallest gap between dots of a strip preview
 
 	function urlFor(host, path) { return !host || host === location.host ? path : 'http://' + host + path; }
@@ -259,6 +260,13 @@
 		if (!size) { try { size = +localStorage.getItem('ls-brush'); } catch (e) {} size = size || BRUSH[2]; }
 		return size;
 	}
+	// how far an explosion reaches, 0 (none) to 1 (all across the preview), kept likewise; blast(v) sets it
+	let far = -1;
+	function blast(v) {
+		if (v != null) { far = Math.max(0, Math.min(1, v)); try { localStorage.setItem('ls-blast', far); } catch (e) {} }
+		if (far < 0) { let s = null; try { s = localStorage.getItem('ls-blast'); } catch (e) {} far = s != null && isFinite(s) ? +s : 0.6; }
+		return far;
+	}
 	// what it covers on sub: at least the gap between two LEDs, so a stroke along them has no holes
 	function reach(sub) { return Math.max(brush(), (sub.gap || 0) * 0.6); }
 	/*
@@ -267,9 +275,12 @@
 		numbered as in the live stream. Strokes are collected and go out over the preview's own
 		connection; a message the controller was too busy to take ({"error":3}) is sent again.
 	*/
+	// on: true, false or how strong at least (0 to 1), which adds to the paint that is there
 	function wet(c, logical, on, white) {
+		const was = c.wet.get(logical), part = typeof on === 'number';
+		if (part && (was === true || was >= on)) return;
 		c.wet.set(logical, on);
-		if (on && white) c.hot.set(logical, Date.now() + 250); else c.hot.delete(logical);
+		if (part) { /* the stream shows it */ } else if (on && white) c.hot.set(logical, Date.now() + 250); else c.hot.delete(logical);
 		c.painted = on || c.painted;
 		if (!c.timer) c.timer = setTimeout(() => { c.timer = 0; sendPaint(c); }, PAINT_MS);
 	}
@@ -279,12 +290,12 @@
 		if (c.clear) pt.clr = 1;
 		let runs = 0, key = '', end = -1;
 		for (const i of keys) {
-			const k = c.wet.get(i) ? 'on' : 'off';
-			if (k === key && i === end) pt[k][pt[k].length - 1]++;
+			const v = c.wet.get(i), part = typeof v === 'number', k = part ? 'to' : v ? 'on' : 'off', id = part ? k + v : k;
+			if (id === key && i === end) pt[k][pt[k].length - (part ? 2 : 1)]++;
 			else {
 				if (runs++ >= PAINT_RUNS) break;
-				(pt[k] || (pt[k] = [])).push(i, 1);
-				key = k;
+				(pt[k] || (pt[k] = [])).push(...(part ? [i, 1, Math.round(v * 100)] : [i, 1]));
+				key = id;
 			}
 			end = i + 1;
 			px.set(i, c.wet.get(i));
@@ -301,20 +312,84 @@
 		const all = new Map(), late = c.wet, cleared = c.clear;
 		c.sent.forEach(m => { if (m.clear) { all.clear(); c.clear = true; } m.px.forEach((on, i) => all.set(i, on)); });
 		if (cleared) all.clear();
-		late.forEach((on, i) => all.set(i, on));
+		late.forEach((on, i) => { if (!(typeof on === 'number' && (all.get(i) === true || all.get(i) >= on))) all.set(i, on); });
 		c.wet = all; c.sent = [];
 		if (!c.timer) c.timer = setTimeout(() => { c.timer = 0; sendPaint(c); }, PAINT_MS);
 	}
 	// is fresh paint white with these settings (state.ls.pt)?
 	function whitePaint(pt) { return !(pt.pa >= 0) || pt.wh > 0; }
 	/*
+		An explosion from the point at (px) of the preview sub: a front runs outward, fast at first, and
+		paints (on) or erases the LEDs it passes; the paint's own fade makes the trail. Past half way
+		fewer and fewer LEDs catch, like sparks. It goes by where the dots are on the preview, so it
+		jumps from ring to ring. The LEDs are chosen here, so it outlives the preview it began on.
+	*/
+	function explode(sub, at, on, white) {
+		const c = conns[sub.host], lay = sub.lay;
+		if (!c || !lay || !sub.at || !blast()) return;
+		const { leds, wide } = around(c, sub, at), R = Math.max(reach(sub), blast() * wide);
+		const todo = leds.map(([d, i]) => [d / R, i]).filter(([d]) => d <= 1 && Math.random() <= 1.8 - 1.6 * d).reverse(); // the nearest last, taken from the end
+		const t0 = performance.now(), T = 250 + 650 * blast();
+		const step = () => {
+			const t = Math.min(1, (performance.now() - t0) / T), front = 1 - (1 - t) * (1 - t);
+			while (todo.length && todo[todo.length - 1][0] <= front) wet(c, todo.pop()[1], on, white);
+			schedule();
+			if (todo.length) setTimeout(step, PAINT_MS);
+		};
+		step();
+	}
+	// the LEDs of the preview sub by their distance from the point at (px), nearest first: [[px, LED], ...], and its size
+	function around(c, sub, at) {
+		const strip = sub.lay.kind === 'strip', out = [], box = [1e9, -1e9, 1e9, -1e9];
+		sub.lay.pts.forEach(p => {
+			const [x, y] = sub.at(p), d = Math.hypot(x - at[0], strip ? 0 : y - at[1]);
+			box[0] = Math.min(box[0], x); box[1] = Math.max(box[1], x);
+			if (!strip) { box[2] = Math.min(box[2], y); box[3] = Math.max(box[3], y); }
+			(p.phs || [p.ph]).forEach(ph => { const i = c.inv ? c.inv.get(ph) : ph; if (i >= 0) out.push([d, i]); });
+		});
+		return { leds: out.sort((a, b) => a[0] - b[0]), wide: Math.max(1, box[1] - box[0], box[3] - box[2]) };
+	}
+	// the ripple mode's settings (state.ls.pt), or null: n rings, s previews crossed per second, r reach
+	function ripples(pt) { return pt.rp ? { n: Math.max(1, Math.round(pt.rn)), s: Math.max(0.1, pt.rs), r: Math.max(0.05, pt.rr) } : null; }
+	const RING_GAP = 0.18, RINGS_MOST = 40; // between two rings of a ripple, in preview widths; and fronts at once
+	/*
+		n rings running outward from at on the preview sub, each weaker than the one before and weaker
+		the farther it gets. Like an explosion they go by where the dots are. Only the crest is painted;
+		the paint's fade makes what trails behind it.
+	*/
+	function ripple(sub, at, n, q) {
+		const c = conns[sub.host];
+		if (!c || !sub.lay || !sub.at) return;
+		const { leds, wide } = around(c, sub, at), R = q.r * wide, now = performance.now();
+		c.rings = c.rings || [];
+		for (let k = 0; k < n && c.rings.length < RINGS_MOST; k++) c.rings.push({ leds, next: 0, R, v: q.s * wide / 1000, t0: now + k * RING_GAP / q.s * 1000, top: 1 - 0.6 * k / n });
+		if (c.ringing) return;
+		c.ringing = true;
+		const step = () => {
+			const t = performance.now();
+			c.rings = c.rings.filter(g => {
+				const front = (t - g.t0) * g.v;
+				for (; g.next < g.leds.length && g.leds[g.next][0] <= Math.min(front, g.R); g.next++) {
+					const s = Math.ceil(10 * g.top * (1 - 0.9 * g.leds[g.next][0] / g.R)) / 10; // in tenths, so neighbors share a run
+					wet(c, g.leds[g.next][1], s, false);
+				}
+				return front < g.R && g.next < g.leds.length;
+			});
+			c.ringing = c.rings.length > 0;
+			if (c.ringing) setTimeout(step, PAINT_MS);
+		};
+		step();
+	}
+	/*
 		Lets a finger paint on the preview sub. opts.when() says whether it may now, opts.erase() whether
 		it takes paint away, opts.white() whether paint is white (else it shows once the stream has it),
 		opts.scroll that the page scrolls under it: only a tap or a sideways stroke paints. opts.done() is called after a stroke. A finger held still keeps its LEDs
-		white while the paint around them fades. Ends with sub.stop().
+		white while the paint around them fades. A double tap makes an explosion. With
+		opts.ripple() (see ripples()) a touch sends out ripples instead: a tap a few rings, a finger that moves or holds one after another. Ends with sub.stop().
 	*/
 	function paint(sub, opts) {
-		const cv = sub.canvas, last = {}; // pointer id -> where it was
+		const cv = sub.canvas, last = {}, from = {}; // pointer id -> where it was, and where and when it began
+		let tapped = null; // the tap before, {at, t}, while a second one would make it a double tap
 		let held = 0, shown = 0, wait = null; // wait: a touch that may still turn out to be a scroll
 		if (opts.scroll) cv.style.touchAction = 'pan-y';
 		sub.painting = () => Object.keys(last).length > 0;
@@ -324,7 +399,16 @@
 		sub.showBrush = () => { clearTimeout(shown); shown = setTimeout(() => { shown = 0; schedule(); }, 900); schedule(); };
 		const spot = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 		// all dots within reach of the line from a to b; a tap next to them takes the nearest one
+		let rang = null; // the last ripple, {at, t}
+		const ring = (p, n, q) => { rang = { at: p, t: performance.now() + (n - 1) * RING_GAP / q.s * 1000 }; ripple(sub, p, n, q); };
 		const stroke = (a, b, tap) => {
+			const q = !opts.erase() && opts.ripple && opts.ripple();
+			if (q) {
+				const ms = rang ? performance.now() - rang.t : 1e9;
+				if (ms > RING_GAP / q.s * 1000 || (ms > 90 && Math.hypot(b[0] - rang.at[0], b[1] - rang.at[1]) > 24)) ring(b, 1, q);
+				schedule();
+				return;
+			}
 			const c = conns[sub.host], lay = sub.lay;
 			if (!c || !lay || !sub.at) return;
 			const strip = lay.kind === 'strip', within = reach(sub), dx = b[0] - a[0], dy = strip ? 0 : b[1] - a[1], len2 = dx * dx + dy * dy;
@@ -349,17 +433,28 @@
 			try { cv.setPointerCapture(e.pointerId); } catch (x) {}
 			last[e.pointerId] = at;
 			last[e.pointerId].tap = true;
-			stroke(last[e.pointerId], last[e.pointerId], true);
+			from[e.pointerId] = { at, t: performance.now(), still: true };
+			if (tapped && performance.now() - tapped.t < DOUBLE_MS && Math.hypot(at[0] - tapped.at[0], at[1] - tapped.at[1]) < DOUBLE_PX) {
+				from[e.pointerId].still = false; // a third tap starts over
+				explode(sub, at, !opts.erase(), !opts.white || opts.white());
+			}
+			tapped = null;
+			const q = !opts.erase() && opts.ripple && opts.ripple();
+			if (q) ring(at, q.n, q);
+			else stroke(at, at, true);
 			if (!held) held = setInterval(() => Object.values(last).forEach(p => stroke(p, p, p.tap)), HOLD_MS);
 		};
 		const move = e => {
 			if (wait && wait.id === e.pointerId && Math.abs(spot(e)[0] - wait.at[0]) > 6) start(e, wait.at);
 			if (!last[e.pointerId]) return;
 			const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
-			(list.length ? list : [e]).forEach(q => { const p = spot(q); stroke(last[e.pointerId], p); last[e.pointerId] = p; });
+			(list.length ? list : [e]).forEach(q => { const p = spot(q); stroke(last[e.pointerId], p); last[e.pointerId] = p; const f = from[e.pointerId]; if (Math.hypot(p[0] - f.at[0], p[1] - f.at[1]) > 10) f.still = false; });
 		};
 		const up = e => {
 			if (wait && wait.id === e.pointerId) { if (e.type === 'pointerup') start(e, wait.at); else wait = null; }
+			const f = from[e.pointerId];
+			delete from[e.pointerId];
+			if (f && f.still && e.type === 'pointerup' && performance.now() - f.t < DOUBLE_MS) tapped = { at: f.at, t: performance.now() };
 			if (last[e.pointerId]) { delete last[e.pointerId]; if (!Object.keys(last).length) { clearInterval(held); held = 0; } schedule(); if (opts.done) opts.done(); }
 		};
 		const all = { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up };
@@ -408,6 +503,6 @@
 	});
 	window.addEventListener('resize', schedule);
 
-	root.LSLive = { attach, background, paint, whitePaint, brush, BRUSH, clearPaint, painted, setMap, redraw: schedule };
+	root.LSLive = { attach, background, paint, whitePaint, ripples, brush, BRUSH, blast, clearPaint, painted, setMap, redraw: schedule };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end
