@@ -284,8 +284,10 @@ function connect(host) {
 		let d; try { d = JSON.parse(e.data); } catch (err) { return; }
 		if (d.info) c.info = d.info;
 		if (d.state && d.state.seg) {
-			c.top = d.state.seg.reduce((m, g) => Math.max(m, g.id), 0);
+			const all = d.state.seg;
 			c.segs = LSUI.noTemp(d.state).seg;
+			c.top = c.segs.reduce((m, g) => Math.max(m, g.id), 0);
+			sweep(c, all);
 			c.state = d.state;
 			c.seqAt = performance.now();
 			readSteps(c);
@@ -545,6 +547,7 @@ async function keepRec(c, rec) {
 }
 // the preset that keeps the layers across restarts (home.htm makes it)
 async function saveLayouts() {
+	if (Object.keys(holds).length) { layoutTimer = setTimeout(saveLayouts, LAYOUT_MS); return; } // not with a held color in it
 	const list = [...layoutHosts];
 	layoutHosts.clear();
 	for (const h of list) {
@@ -881,7 +884,8 @@ function stepFx(w, d) {
 	sendW(w, { seg: { fx: next } });
 }
 // the next free segment id on a controller: above every segment it reported and every hold sent since
-function nextId(c) { return Math.max(c.top == null ? 0 : c.top, ...(c.held || [])) + 1; }
+// (c.held: sections being made)
+function nextId(c) { return Math.max(c.top || 0, ...(c.held || []), ...(c.temps || []).filter(g => !(c.ended && c.ended.has(g.n))).map(g => g.id), ...heldOn(c).map(p => p.id)) + 1; }
 
 /*
 	Solid color, Strobe color and Blackout put a temporary segment (LSUI.TEMP) over the LEDs they act on: it is drawn
@@ -889,6 +893,62 @@ function nextId(c) { return Math.max(c.top == null ? 0 : c.top, ...(c.held || []
 	release. Its opacity rises over Attack (w.in) and falls over Decay (w.out) seconds after the key is
 	let go. A quick tap still rises all the way; a key hit again while it falls rises from there. A deleted segment's slot is reused by the next one, so holds do not use up segments.
 */
+/*
+	A controller can give segments new numbers when others go away, and reuses numbers, so a number alone
+	can miss: the light would then stay on. So every hold has a name of its own (HOLD_NAME + a count), by
+	which it is found in the state before each message, and what is still there after it ended is
+	deleted again (sweep), also what an earlier visit to this page left behind.
+	A hold is {at, v, up, run, list: [{host, parts: [{n: its name, id}]}]}; c.temps: the held segments in the last
+	state, of every phone; c.ended: name -> when it was let go.
+*/
+let holdNo = 0;
+const HOLD_NAME = (() => {
+	let d = '';
+	try { d = localStorage.getItem('ls-dev') || ''; } catch (e) {}
+	if (!d) { d = Math.random().toString(36).slice(2, 7); try { localStorage.setItem('ls-dev', d); } catch (e) {} }
+	return LSUI.TEMP + ' ' + d + ' ';
+})(), HOLD_RUN = HOLD_NAME + Date.now().toString(36) + '.';
+const SWEEP_MS = 60, CHECK_MS = 500, FOREIGN_MS = 60000; // an answer may be this old; when a release is checked; how long another phone may hold
+const heldOn = c => [].concat(...Object.values(holds).map(h => [].concat(...h.list.filter(x => x.host === c.host).map(x => x.parts))));
+// the numbers the segments of one hold have now
+function holdIds(x) {
+	const c = conns[x.host];
+	x.parts.forEach(p => { const g = ((c && c.temps) || []).find(q => q.n === p.n); if (g) p.id = g.id; });
+	return x.parts.map(p => p.id);
+}
+// all = the segments of a state c just sent: deletes the held ones that nobody holds
+function sweep(c, all) {
+	const now = Date.now(), live = heldOn(c), first = !c.temps, seen = c.seen || (c.seen = {});
+	c.temps = all.filter(LSUI.isTemp).map(g => ({ id: g.id, n: g.n }));
+	c.ended = c.ended || new Map();
+	c.ended.forEach((t, n) => { if (now - t > 10000 && !c.temps.some(g => g.n === n)) c.ended.delete(n); });
+	const lost = c.temps.filter(g => {
+		if (live.some(p => p.n === g.n)) return false;
+		if (g.n.indexOf(HOLD_NAME) === 0) return now - (c.ended.get(g.n) || 0) > SWEEP_MS;
+		if (g.n === LSUI.TEMP) return first; // from before holds had names
+		return now - (seen[g.n] || (seen[g.n] = now)) > FOREIGN_MS;
+	}).filter(g => !live.some(p => p.id === g.id)); // an old answer: that number is in use again
+	if (lost.length) { sendTo(c, { tt: 0, seg: lost.map(g => ({ id: g.id, stop: 0 })) }); checkSoon(c); }
+	return lost.length;
+}
+// asks the controller itself, as a message can be lost when it is busy
+function checkSoon(c, tries = 8) {
+	clearTimeout(c.check);
+	c.check = setTimeout(async () => {
+		let again = true;
+		try {
+			const s = await fetchJson(c.host, '/json/state', { cache: 'no-store' });
+			sweep(c, s.seg);
+			again = c.temps.some(g => c.ended.has(g.n));
+		} catch (e) {}
+		if (again && tries > 1) checkSoon(c, tries - 1);
+	}, CHECK_MS);
+}
+// lets go of everything a finger is on: before the controls are drawn anew, and when the page goes out of sight
+function letGo(now) {
+	(board ? board.widgets : []).forEach(w => { const el = wEl(w); if (wGrab[w.id] && el && el.onpointerup) el.onpointerup(); });
+	if (now) Object.keys(holds).forEach(id => holdEnd(holds[id], { id }, true));
+}
 const HOLD_MIN = 120; // ms a hold stays at least, so a quick tap still shows
 const holds = {};
 function holdRects(c, w) {
@@ -902,7 +962,7 @@ function holdRects(c, w) {
 // one step of a hold's opacity; WLED reads 0 as off, so 1 is the lowest
 function holdLevel(h, w, v) {
 	h.v = v; level[w.id] = v;
-	h.list.forEach(([host, ids]) => send({ tt: 0, seg: ids.map(id => ({ id, bri: Math.max(1, Math.round(v * 255)) })) }, host));
+	h.list.forEach(x => send({ tt: 0, seg: holdIds(x).map(id => ({ id, bri: Math.max(1, Math.round(v * 255)) })) }, x.host));
 	drawW(w);
 }
 function holdRamp(h, w, to, secs, then) {
@@ -929,7 +989,7 @@ function holdDown(w, rgb, fxOf) {
 	const was = holds[w.id];
 	if (was && was.list.length) { // hit again while it falls
 		was.up = false; was.at = Date.now();
-		was.list.forEach(([host, ids]) => send({ tt: 0, seg: ids.map(id => ({ id, col: [rgb, [0, 0, 0], [0, 0, 0]] })) }, host));
+		was.list.forEach(x => send({ tt: 0, seg: holdIds(x).map(id => ({ id, col: [rgb, [0, 0, 0], [0, 0, 0]] })) }, x.host));
 		holdRamp(was, w, 1, +w.in || 0, () => { if (was.up) holdFall(was, w); });
 		return;
 	}
@@ -937,17 +997,17 @@ function holdDown(w, rgb, fxOf) {
 	(w.host ? [w.host] : hosts).forEach(host => {
 		const c = conns[host];
 		if (!c || !c.info) return;
-		const max = (c.info.leds && c.info.leds.maxseg) || 32, ids = [];
+		const max = (c.info.leds && c.info.leds.maxseg) || 32, parts = [];
 		let id = nextId(c);
 		const fx = fxOf ? fxOf(c) : {};
 		const seg = holdRects(c, w).filter(() => id < max).map(r => {
-			ids.push(id);
-			return Object.assign({ id: id++, n: LSUI.TEMP, start: r.start, stop: r.stop, startY: r.startY || 0, stopY: r.stopY || 1, fx: 0, col: [rgb, [0, 0, 0], [0, 0, 0]], bri: soft ? 1 : 255, on: true,
+			const n = HOLD_RUN + (holdNo++).toString(36);
+			parts.push({ n, id });
+			return Object.assign({ id: id++, n, start: r.start, stop: r.stop, startY: r.startY || 0, stopY: r.stopY || 1, fx: 0, col: [rgb, [0, 0, 0], [0, 0, 0]], bri: soft ? 1 : 255, on: true,
 				sel: false, bm: 0, rev: false, mi: false, rY: false, mY: false, tp: false, grp: 1, spc: 0, of: 0, frz: false }, fx);
 		});
 		if (!seg.length) return;
-		c.held = (c.held || []).concat(ids);
-		h.list.push([host, ids]);
+		h.list.push({ host, parts });
 		send({ tt: 0, seg }, host);
 	});
 	holds[w.id] = h;
@@ -969,10 +1029,14 @@ function holdEnd(h, w, now) {
 	if (holds[w.id] !== h) return;
 	delete holds[w.id];
 	level[w.id] = 0;
-	h.list.forEach(([host, ids]) => {
-		const c = conns[host], msg = { tt: 0, seg: ids.map(id => ({ id, stop: 0 })) };
-		if (c) c.held = (c.held || []).filter(i => !ids.includes(i));
-		if (now && c && c.ws && c.ws.readyState === 1) c.ws.send(JSON.stringify(msg)); else send(msg, host);
+	h.list.forEach(x => {
+		const c = conns[x.host];
+		if (!c) return;
+		c.ended = c.ended || new Map();
+		x.parts.forEach(p => c.ended.set(p.n, Date.now()));
+		sendTo(c, { tt: 0, seg: holdIds(x).map(id => ({ id, stop: 0 })) });
+		if (now) { clearTimeout(c.timer); c.timer = 0; c.last = 0; flush(c); } // with what still waits, in order
+		checkSoon(c);
 	});
 	drawW(w);
 }
@@ -1093,6 +1157,7 @@ function place(el, w, g) {
 	el.style.height = w.h * g.rh + (w.h - 1) * GAP + 'px';
 }
 function renderBoard() {
+	letGo();
 	previews.forEach(p => p.stop()); previews = [];
 	if (!board) return;
 	const box = gId('boardIn'), g = geom();
@@ -1177,7 +1242,7 @@ const canGo = i => i >= 0 && (i < pagesAll().length || (i === pagesAll().length 
 // turns to page i; dx: how far a swipe has moved the board already
 function goPage(i, dx) {
 	if (i === page || !canGo(i)) { slide(0, true); return; }
-	board.widgets.forEach(w => { const el = wEl(w); if (wGrab[w.id] && el && el.onpointerup) el.onpointerup(); }); // nothing stays held on a page that is gone
+	letGo(); // nothing stays held on a page that is gone
 	const was = board, dir = i > page ? 1 : -1, W = gId('boardIn').clientWidth + GAP;
 	if (i === pagesAll().length) { if (editing) mark(); newPage(); } else setPage(i);
 	dropBlank();
@@ -1374,8 +1439,9 @@ function playDown(w, el, e) {
 		else { lit[w.id] = !lit[w.id] || w.maps.every(m => m.a === 'look'); fadeTo(w, lit[w.id] ? 1 : 0); }
 	} else if (w.type !== 'knob') move(e);
 	el.onpointermove = move;
-	el.onpointerup = el.onpointercancel = ev => {
-		el.onpointermove = el.onpointerup = el.onpointercancel = null;
+	el.onpointerup = el.onpointercancel = el.onlostpointercapture = ev => {
+		if (ev && ev.pointerId != null && ev.pointerId !== e.pointerId) return; // another finger
+		el.onpointermove = el.onpointerup = el.onpointercancel = el.onlostpointercapture = null;
 		if (!el._live && ev && ev.type === 'pointerup') { el._live = true; move(ev); } // a tap sets it, too
 		wGrab[w.id] = false;
 		if (w.type === 'button') {
@@ -1918,8 +1984,10 @@ function bindBoard() {
 	gId('btnUndo').onclick = undoOne;
 	[gId('board'), gId('pages'), document.querySelector('header')].forEach(bindSwipe);
 	gId('board').addEventListener('click', e => { if (editing && selId && (e.target.id === 'board' || e.target.id === 'boardIn')) select(null); });
+	document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(true); });
+	window.addEventListener('blur', () => letGo());
 	window.addEventListener('pagehide', () => {
-		Object.keys(holds).forEach(id => holdEnd(holds[id], { id }, true)); // no color stays behind
+		letGo(true); // no color stays behind
 		if (boardTimer) saveBoard(true);
 	});
 	gId('wsheet').onclick = e => { if (e.target.id === 'wsheet') closeForm(); };

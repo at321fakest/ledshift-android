@@ -219,7 +219,7 @@ canvas.ls-back { position: fixed; z-index: -1; left: 0; right: 0; top: 50%; widt
 	// A held Flash or Blackout in Perform is a temporary segment with this name over the LEDs it
 	// lights; the UIs leave it out of their lists (noTemp on each state they receive).
 	const TEMP = 'ls-hold';
-	const isTemp = g => !!g && g.n === TEMP;
+	const isTemp = g => !!g && String(g.n || '').indexOf(TEMP) === 0; // a Play key adds a name of its own to it
 	function noTemp(s) { if (s && Array.isArray(s.seg)) s.seg = s.seg.filter(g => !isTemp(g)); return s; }
 	// group names of a controller's segments; empty when it has only one segment
 	function groupsOf(segs) {

@@ -528,10 +528,20 @@ function applyState(c, s) {
 	if (tab === 'tLights') updLights();
 	lookSoon();
 }
+// a color a key on Play held when that page was closed is still on the lights: it goes the first time this page hears of it
+function dropHolds(c, segs) {
+	if (c.swept) return;
+	c.swept = true;
+	let dev = '';
+	try { dev = localStorage.getItem('ls-dev') || ''; } catch (e) {}
+	const lost = segs.filter(g => g.n === LSUI.TEMP || (dev && String(g.n).indexOf(LSUI.TEMP + ' ' + dev + ' ') === 0));
+	if (lost.length) postJson(c.host, '/json/state', { tt: 0, seg: lost.map(g => ({ id: g.id, stop: 0 })) }).catch(() => {});
+}
 async function refresh(host) {
 	const c = ctl[host];
 	try {
 		const d = await fetchJson(host, '/json/si');
+		dropHolds(c, d.state.seg);
 		c.ok = true; c.state = LSUI.noTemp(d.state); c.info = d.info; c.seqAt = performance.now();
 	} catch (e) { c.ok = false; }
 }
