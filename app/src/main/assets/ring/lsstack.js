@@ -237,6 +237,13 @@
 		if (!n || depth > 32) return false;
 		return COLOR_NODES.includes(n.type) || (n.type === 'mul' && ['a', 'b'].some(p => { const l = linkTo(g, id, p); return !!l && givesColour(g, l[0], depth + 1); }));
 	}
+	/*
+		The gradients a node graph draws with, as WLED palette ids, -1 = the layer's own. A Gradient
+		colorizer uses the Gradient plugged into it, else its own choice.
+	*/
+	const plugged = (g, n) => { const l = linkTo(g, n.id, 'gradient'), q = l && g.nodes.find(x => x.id === l[0]); return q && q.type === 'grad' ? q : n; };
+	const palOf = (g, n) => { const p = plugged(g, n).params.pal; return p >= 0 ? p : -1; };
+	const nodePals = g => g.nodes.filter(n => n.type === 'palette' || n.type === 'gradient').map(n => palOf(g, n));
 	const outOf = g => { const o = g.nodes.find(n => n.type === 'out'); return o && linkTo(g, o.id, 'color'); };
 	// why graph g cannot be a step, or ''
 	function nodeTrouble(g) {
@@ -520,10 +527,11 @@
 					return mul(node('mix', { a: 1, b: hue, t: sat }), bright);
 				});
 			} else if (n.type === 'palette') {
-				const v = mul(inp(n, 'v', 1), dim), speed = inp(n, 'speed', 0), offset = inp(n, 'offset', 0), pal = { pal: n.params.pal >= 0 ? n.params.pal : -1 };
-				let i = mul(linkTo(g, n.id, 'i') ? inp(n, 'i', 0) : px, inp(n, 'repeat', 1));
+				const v = mul(inp(n, 'v', 1), dim), speed = inp(n, 'speed', 0), offset = inp(n, 'offset', 0), pal = { pal: palOf(g, n) }, mirror = n.params.mirror === 1;
+				let i = mul(mul(linkTo(g, n.id, 'i') ? inp(n, 'i', 0) : px, mirror ? 1 : JUST_UNDER_ONE), inp(n, 'repeat', 1));
 				if (offset !== 0) i = node('add', { a: i, b: offset });
 				if (speed !== 0) i = node('add', { a: i, b: node('time', { rate: speed }, {}, 't') });
+				if (mirror) i = mul(node('tri', { x: i }), JUST_UNDER_ONE);
 				if (alone) { colour = node('palette', { i, v }, pal, 'color'); return; }
 				const id = node('gradient', { i }, pal)[0], bright = c01(v);
 				rgb = ['r', 'g', 'b'].map(ch => mul([id, ch], bright));
@@ -585,6 +593,6 @@
 		return { graph: { v: 1, name: name || 'Stack', nodes, links }, controls, beats };
 	}
 
-	return { VERSION, TYPES, DRIVERS, ON_BEAT, ON_SOUND, ON_BUTTON, driverUses, newDriver, driverOf, setDriver, BLENDS, COLOUR_BLENDS, STROBES, IN_BPM, CURVES, CURVE_MAX, JOINS, cleanCurve, curveAt, newStep, newNode, nodeTrouble, MAP_CIRCLE, ctls, newStack, isVal, isCol, canGroup, coloured, label, combine, ungroup, clean, order, canAdd, uses, setMode, summary, build };
+	return { VERSION, TYPES, DRIVERS, ON_BEAT, ON_SOUND, ON_BUTTON, driverUses, newDriver, driverOf, setDriver, BLENDS, COLOUR_BLENDS, STROBES, IN_BPM, CURVES, CURVE_MAX, JOINS, cleanCurve, curveAt, newStep, newNode, nodeTrouble, nodePals, MAP_CIRCLE, ctls, newStack, isVal, isCol, canGroup, coloured, label, combine, ungroup, clean, order, canAdd, uses, setMode, summary, build };
 });
 // AI: end

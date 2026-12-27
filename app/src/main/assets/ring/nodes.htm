@@ -34,12 +34,15 @@ label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color:
 label > input:not([type=range]), label > select { width: 100%; }
 h2 { margin: 0 0 8px; font-size: 10px; font-weight: 600; color: var(--mut); text-transform: uppercase; letter-spacing: 1px; }
 [hidden] { display: none !important; }
-header { height: 48px; flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--cb); background: var(--bg); overflow-x: auto; scrollbar-width: none; }
-header button:not(.pri), header select { border-color: var(--cb); }
-header > *, header select { flex-shrink: 0; }
+header { height: 48px; flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--cb); background: var(--bg); }
+header button { flex-shrink: 0; white-space: nowrap; }
+header button:not(.pri) { border-color: var(--cb); }
+header .ico { width: 36px; padding: 0; border-color: transparent !important; display: flex; align-items: center; justify-content: center; }
+header .ico svg { width: 20px; height: 20px; }
 header .brand { font-weight: 700; letter-spacing: .5px; color: var(--acc); padding-right: 6px; }
 header .brand b { color: var(--tx); font-weight: 700; }
-header .name { width: 170px; font-weight: 600; background: transparent; border-color: transparent; }
+header .name { flex: 0 1 auto; field-sizing: content; min-width: 60px; max-width: 260px; width: 170px; font-weight: 600; background: transparent; border-color: transparent; padding: 0 0 0 4px; text-overflow: ellipsis; }
+@supports (field-sizing: content) { header .name { width: auto; } }
 header .name:focus { border-color: var(--line); }
 .sp { flex-grow: 1; }
 .mut { color: var(--mut); font-size: 11px; }
@@ -53,6 +56,12 @@ main { flex-grow: 1; display: flex; min-height: 0; }
 #menu .grp { margin-bottom: 14px; }
 #menu .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 4px; }
 #menu .items button { min-height: 40px; padding: 0 4px 0 8px; font-size: 12px; line-height: 1.15; text-align: left; overflow-wrap: anywhere; }
+#menu .acts { display: flex; flex-direction: column; gap: 2px; }
+#menu .acts button { min-height: 44px; padding: 0 10px; border: 1px solid transparent; text-align: left; display: flex; align-items: center; gap: 12px; }
+#menu .acts button.on { border-color: var(--acc); }
+#menu .acts button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#menu .acts small { margin-left: auto; color: var(--mut); font-size: 11px; white-space: nowrap; }
+#menu .acts hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
 #menuShade { position: fixed; inset: 0; z-index: 20; }
 #mapAs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
 #mapAs button { min-height: 30px; padding: 0; font-size: 12px; }
@@ -95,7 +104,7 @@ main { flex-grow: 1; display: flex; min-height: 0; }
 .node .pt.bot { position: absolute; left: 0; right: 0; bottom: 0; }
 .node .pt .dot { position: absolute; top: -5px; }
 .node .pt.bot .dot { top: auto; bottom: -5px; }
-.node .pt .lb { position: absolute; top: 6px; line-height: 10px; transform: translateX(-50%); max-width: 36px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; color: rgba(232,234,240,.6); pointer-events: none; }
+.node .pt .lb { position: absolute; top: 6px; line-height: 10px; transform: translateX(-50%); max-width: 38px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9px; color: rgba(232,234,240,.6); pointer-events: none; }
 .node .pt.bot .lb { top: auto; bottom: 6px; }
 .node.v canvas.pv { margin: 4px auto; }
 .palpick { display: grid; grid-template-columns: 1fr 64px 14px; align-items: center; gap: 8px; text-align: left; padding: 6px 8px; }
@@ -127,9 +136,8 @@ body.lent #tabs { display: none; }
 @media (max-width: 900px) { #lib { width: 150px; } #side { width: 240px; } }
 /* phone: the canvas gets the whole width; library and settings are sheets, the map preview floats */
 @media (max-width: 700px) {
-	header .brand, #cost { display: none; }
-	header .name { width: 110px; }
-	header button { white-space: nowrap; }
+	header .brand { display: none; }
+	header .name { font-size: 15px; }
 	#lib { display: none; }
 	#menu { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; max-height: 60vh; border-width: 1px 0 0; border-radius: 16px 16px 0 0; }
 	#menuShade { background: rgba(0,0,0,.35); }
@@ -148,16 +156,11 @@ body.lent #tabs { display: none; }
 <header>
 	<span class="brand">LED<b>SHIFT</b></span>
 	<input class="name" id="gName" aria-label="Graph name" spellcheck="false">
-	<label style="flex-direction:row;align-items:center;gap:6px">Slot <select id="slot" style="width:70px"></select></label>
+	<button id="btnGraphs" class="ico" aria-label="Your graphs" title="Your graphs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9l6 6 6-6"/></svg></button>
 	<div class="sp"></div>
-	<span class="mut" id="cost"></span>
-	<button id="btnFlow" title="Which way nodes flow"></button>
-	<button id="btnTidy" title="Arrange the nodes in order">Tidy</button>
-	<button id="btnNew">New</button>
-	<button id="btnFile">Import / export</button>
-	<button id="btnSave">Save to controllers</button>
-	<button id="btnRun" class="pri">Run</button>
+	<button id="btnMore" class="ico" aria-label="More" title="More"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>
 	<button id="btnCancel" hidden>Cancel</button>
+	<button id="btnRun" class="pri">Run</button>
 	<button id="btnUse" class="pri" hidden>Save &amp; use</button>
 </header>
 <main>
@@ -185,6 +188,7 @@ body.lent #tabs { display: none; }
 			<b>Graph</b>
 			<div class="pr" style="grid-template-columns:70px 1fr 1fr">Resolution<input type="number" id="resX" min="1" max="1024" step="1" placeholder="X auto" aria-label="Resolution X"><input type="number" id="resY" min="1" max="1024" step="1" placeholder="Y auto" aria-label="Resolution Y"></div>
 			<p class="mut" id="resNote" style="margin:0"></p>
+			<p class="mut" id="cost" style="margin:0"></p>
 		</div>
 	</aside>
 </main>
@@ -210,6 +214,7 @@ const homeHost = onDevice ? location.host : '';
 const GROUP_COLOR = { Inputs: '#cc8833', Generate: '#d4b02a', Math: '#44aa55', Warp: '#3399cc', Color: '#8855cc', Output: '#a6e22e' };
 // generators read the LED position on an unconnected x or y
 const posIn = (t, name) => (t.group === 'Generate' && (name === 'x' || name === 'y')) || ((t.type === 'palette' || t.type === 'gradient') && name === 'i');
+const portName = (t, name) => (t.names && t.names[name]) || name; // what a port is called on screen
 const INT_OPTS = ['octaves', 'repeat', 'seed'];
 const NODE_W = 160, HEAD = 24, ROW = 20, PAD_TOP = 4, PAD_BOT = 6, CHAMFER = 8, BRACKET = 16;
 const PV_W = 152, PV_FPS = 12, FB_FPS = 40;   // node thumbnails; feedback steps like a controller (~40 fps)
@@ -270,7 +275,6 @@ function fitView() {
 	pan = { k, x: Math.round((r.width - (x1 - x0) * k) / 2 - x0 * k), y: Math.round(top - y0 * k) };
 	applyPan();
 }
-function flowLabel() { gId('btnFlow').textContent = vert ? '↓ Flow' : '→ Flow'; }
 let G, slot = 1, sel = null, pan = { x: 40, y: 30, k: 1 }, drag = null, compiled = { code: [], errors: [], ops: 0 };
 /*
 	Opened from the effect gallery (?new=slot&host=…&ret=…): a fresh graph on a free slot, with
@@ -341,19 +345,13 @@ async function init() {
 	// the gallery's controller first: its /lsgindex.json names the graph the gallery lists
 	const from = (handoff && handoff.host) || (stepWork && stepWork.from);
 	if (from) hosts = [from].concat(hosts.filter(h => h !== from));
-	flowLabel();
-	const sel = gId('slot');
-	for (let i = 1; i <= 31; i++) sel.add(new Option(i, i));
-	sel.onchange = () => openSlot(+sel.value);
 	buildLibrary();
 	bindUi();
 	loadPals();
 	if (handoff || stepWork) {
 		document.body.classList.add('lent');
 		gId('btnUse').hidden = gId('btnCancel').hidden = false;
-		gId('btnSave').hidden = gId('btnRun').hidden = gId('btnNew').hidden = gId('btnFile').hidden = true;
-		gId('slot').parentElement.hidden = true; // the gallery chose a free slot
-		gId('gName').after(gId('btnUse'), gId('btnCancel')); // within reach on a phone
+		gId('btnRun').hidden = gId('btnGraphs').hidden = true; // the gallery chose a free slot
 		if (stepWork) openStep(); else await openSlot(handoff.slot, true);
 		toast(stepWork ? 'Build your node, name it at the top, then Save & use' : 'Build your effect, name it at the top, then Save & use');
 	} else await openSlot(1);
@@ -408,7 +406,6 @@ function localGraphs() { try { return JSON.parse(localStorage.getItem('lsgraphs'
 
 async function openSlot(n, fresh) {
 	slot = n;
-	gId('slot').value = n;
 	let g = null;
 	if (fresh) g = LSGraph.newGraph('My effect ' + n);
 	else if (homeHost) { try { g = await fetchJson(homeHost, `/lsg${n}.src.json`); } catch (e) {} }
@@ -456,7 +453,7 @@ function recompile() {
 		if (!t || n.pv === false) return;
 		const ports = t.out.length ? (t.out[0] === 'x' && t.out[1] === 'y' ? ['x', 'y'] : [t.out[0]]) : [null];
 		const progs = ports.map(p => LSGraph.compile(G, { id: n.id, port: p }));
-		if (progs.every(p => !p.errors.length && !LSGraph.verify(p.code))) { probes[n.id] = progs.map(p => p.code); probes[n.id].pal = progs[0].pal; }
+		if (progs.every(p => !p.errors.length && !LSGraph.verify(p.code))) { probes[n.id] = progs.map(p => p.code); probes[n.id].pal = progs[0].pal; probes[n.id].across = n.type === 'grad'; }
 	});
 	pvLast = 0; fbField = null; fState = LSGraph.newFrameState(); fLast = 0;
 	const ms = compiled.ops * Math.max(leds.length, 1) * 0.125e-3; // ~0.125 µs per op on a 240 MHz ESP32
@@ -473,13 +470,21 @@ function changed(persist = true) {
 	renderProps();
 	if (persist && !stepWork) {
 		clearTimeout(saveTimer);
-		saveTimer = setTimeout(() => {
-			const all = localGraphs();
-			G.saved = Date.now();
-			all[slot] = G;
-			try { localStorage.setItem('lsgraphs', JSON.stringify(all)); } catch (e) {}
-		}, 400);
+		saveTimer = setTimeout(() => { G.saved = Date.now(); saveTimer = 0; storeGraph(); }, 400);
 	}
+}
+function storeGraph() {
+	const all = localGraphs();
+	all[slot] = G;
+	try { localStorage.setItem('lsgraphs', JSON.stringify(all)); } catch (e) {}
+}
+// before another graph opens: writes a change that is still waiting
+function keepGraph() {
+	if (!saveTimer) return;
+	clearTimeout(saveTimer);
+	saveTimer = 0;
+	G.saved = Date.now();
+	storeGraph();
 }
 
 // ---------- graph view ----------
@@ -518,7 +523,7 @@ function renderNodes() {
 		t.in.forEach(([name, d]) => {
 			const linked = linkInto(n.id, name);
 			const v = n.params && typeof n.params[name] === 'number' ? n.params[name] : d;
-			ins += `<div class="p in"><span class="dot" data-in="${n.id}:${name}" title="${linked ? 'Click to disconnect' : 'Drop a wire here'}"></span>${name}${linked ? '' : ` <span class="v">${posIn(t, name) ? 'pos' : fmt(v)}</span>`}</div>`;
+			ins += `<div class="p in"><span class="dot" data-in="${n.id}:${name}" title="${linked ? 'Click to disconnect' : 'Drop a wire here'}"></span>${portName(t, name)}${linked || name === 'gradient' ? '' : ` <span class="v">${posIn(t, name) ? 'pos' : fmt(v)}</span>`}</div>`;
 		});
 		t.out.forEach(name => { outs += `<div class="p out">${name}<span class="dot" data-out="${n.id}:${name}" title="Drag to an input"></span></div>`; });
 		const pv = n.pv !== false;
@@ -543,8 +548,8 @@ function vertNode(n, t, col, pvH) {
 	const ports = (list, isOut) => list.map((name, i) => {
 		const x = w * (i + 0.5) / list.length, linked = !isOut && linkInto(n.id, name);
 		const v = n.params && typeof n.params[name] === 'number' ? n.params[name] : (t.in.find(p => p[0] === name) || [])[1];
-		const tip = isOut ? 'Drag to an input' : linked ? 'Click to disconnect' : `${name} = ${posIn(t, name) ? 'LED position' : fmt(v)} · drop a wire here`;
-		return `<span class="dot" data-${isOut ? 'out' : 'in'}="${n.id}:${name}" title="${tip}" style="left:${x - 5}px"></span><span class="lb" style="left:${x}px">${name}</span>`;
+		const tip = isOut ? 'Drag to an input' : linked ? 'Click to disconnect' : `${portName(t, name)}${name === 'gradient' ? '' : ' = ' + (posIn(t, name) ? 'LED position' : fmt(v))} · drop a wire here`;
+		return `<span class="dot" data-${isOut ? 'out' : 'in'}="${n.id}:${name}" title="${tip}" style="left:${x - 5}px"></span><span class="lb" style="left:${x}px">${portName(t, name)}</span>`;
 	}).join('');
 	return `<div class="node v${n.id === sel ? ' sel' : ''}" data-node="${n.id}" style="left:${n.vx}px;top:${n.vy}px;width:${w}px;height:${hgt}px;--fam:${col}">
 		<div class="slab"></div>
@@ -607,11 +612,12 @@ function inputFor(t, port, colour, free = () => true) {
 	const names = t.in.map(p => p[0]).filter(free);
 	if (colour) return names.find(p => p === 'color') || (t.type === 'mul' && names[0]) || '';
 	if (names.includes(port)) return port;
-	return names.includes(MAIN_IN[t.type]) ? MAIN_IN[t.type] : names.find(p => p !== 'color') || (t.type === 'out' && names[0]) || '';
+	if (port === 'gradient') return '';
+	return names.includes(MAIN_IN[t.type]) ? MAIN_IN[t.type] : names.find(p => p !== 'color' && p !== 'gradient') || (t.type === 'out' && names[0]) || '';
 }
 // the output of node type t that feeds input port, or ''; only Pixel out, Feedback and Multiply take a color
 function outputFor(t, port, type) {
-	if (!t.out.length || (t.out[0] === 'color' && port !== 'color' && type !== 'mul')) return '';
+	if (!t.out.length || (t.out[0] === 'gradient') !== (port === 'gradient') || (t.out[0] === 'color' && port !== 'color' && type !== 'mul')) return '';
 	return t.out.includes(port) ? port : t.out[0];
 }
 // one wire per input
@@ -646,8 +652,8 @@ function openMenu(at, wire, e) {
 	menu = { at, wire, t: performance.now() };
 	const m = gId('menu'), w = wire && nodeById(wire.id), colour = !!w && wire.isOut && givesColour(wire.id);
 	const fits = !w ? null : wire.isOut ? t => !!inputFor(t, wire.port, colour) : t => !!outputFor(t, wire.port, w.type);
-	const first = w && wire.port === 'color' ? 'Color' : '';
-	m.innerHTML = `<div class="top"><div class="mut">${w ? (wire.isOut ? 'Connect ' : 'Feed ') + esc(nodeName(w)) + ' · ' + esc(wire.port) + (wire.isOut ? ' to a new node' : ' from a new node') : 'Add a node'}</div><input type="search" placeholder="Search" aria-label="Search nodes" autocomplete="off"></div><div class="list"></div>`;
+	const first = w && (wire.port === 'color' || wire.port === 'gradient' && wire.isOut) ? 'Color' : '';
+	m.innerHTML = `<div class="top"><div class="mut">${w ? (wire.isOut ? 'Connect ' : 'Feed ') + esc(nodeName(w)) + ' · ' + esc(portName(LSGraph.TYPES[w.type], wire.port)) + (wire.isOut ? ' to a new node' : ' from a new node') : 'Add a node'}</div><input type="search" placeholder="Search" aria-label="Search nodes" autocomplete="off"></div><div class="list"></div>`;
 	const list = m.querySelector('.list'), find = m.querySelector('input');
 	const draw = () => {
 		const q = find.value.trim().toLowerCase();
@@ -670,6 +676,62 @@ function closeMenu() {
 	menu = null;
 	gId('menu').hidden = gId('menuShade').hidden = true;
 	renderWires();
+}
+// a list of actions in the same place, below button at; pick(the data-do that was tapped)
+function openActs(html, at, pick) {
+	menu = { t: -1e9, pick };
+	const m = gId('menu'), r = at.getBoundingClientRect();
+	m.innerHTML = `<div class="acts">${html}</div>`;
+	m.hidden = gId('menuShade').hidden = false;
+	m.scrollTop = 0;
+	if (!phone()) { m.style.left = Math.max(8, Math.min(innerWidth - 308, r.left)) + 'px'; m.style.top = r.bottom + 4 + 'px'; }
+}
+/*
+	The graphs there are, by name: those kept in this browser and those on the first controller. A
+	graph lives in one of 31 slots, whose number the LEDshift Graph effect plays (Custom 3).
+*/
+const SLOTS = 31;
+let slotNames = {}; // from the first controller's /lsgindex.json
+const isSlot = i => i >= 1 && i <= SLOTS;
+async function loadSlotNames() { if (hosts[0]) try { slotNames = (await fetchJson(hosts[0], '/lsgindex.json')).slots || {}; } catch (e) {} }
+async function openGraphs() {
+	await loadSlotNames();
+	const names = Object.assign({}, slotNames), mine = localGraphs();
+	Object.keys(mine).forEach(i => { names[i] = (mine[i] && mine[i].name) || names[i]; });
+	names[slot] = G.name;
+	const used = Object.keys(names).map(Number).filter(isSlot).sort((a, b) => a - b);
+	const own = used.filter(i => i === slot || mine[i] || !/ stack$/.test(names[i])); // "... stack": the program of a layer's steps, changed in Layers
+	openActs('<button data-do="new"><span>+ New graph</span></button><hr>' + own.map(i => `<button data-do="${i}"${i === slot ? ' class="on"' : ''}><span>${esc(names[i])}</span><small>${i}</small></button>`).join(''), gId('btnGraphs'), async a => {
+		if (a !== 'new') { if (+a !== slot) { keepGraph(); await openSlot(+a); } return; }
+		let free = 1;
+		while (used.includes(free)) free++;
+		if (!isSlot(free)) { toast(`All ${SLOTS} places are taken: open a graph you no longer need and choose Start over`, true); return; }
+		keepGraph();
+		await openSlot(free, true);
+		G.name = 'Graph ' + free;
+		changed();
+	});
+}
+function openMore() {
+	const lent = !!(handoff || stepWork), row = (k, name, note) => `<button data-do="${k}"><span>${name}</span>${note ? `<small>${note}</small>` : ''}</button>`;
+	openActs((lent ? '' : row('save', 'Save to controllers', 'without running it') + '<hr>') + row('tidy', 'Tidy up the nodes') + row('flow', 'Direction', vert ? 'top to bottom' : 'left to right')
+		+ (lent ? '' : '<hr>' + row('export', 'Export as a file') + row('import', 'Import a file', 'replaces this graph') + row('clear', 'Start over', 'replaces this graph')), gId('btnMore'), a => {
+		if (a === 'save') saveToControllers(false);
+		else if (a === 'tidy') { layout(); changed(); fitView(); }
+		else if (a === 'flow') {
+			vert = !vert;
+			localStorage.setItem('ls-nodes-flow', vert ? 'v' : 'h');
+			ensureLayout();
+			renderNodes();
+			fitView();
+		} else if (a === 'export') {
+			const f = cE('a');
+			f.href = URL.createObjectURL(new Blob([JSON.stringify(G, null, 1)], { type: 'application/json' }));
+			f.download = `lsgraph-${G.name.replace(/[^\w-]+/g, '_')}.json`;
+			f.click();
+		} else if (a === 'import') gId('importFile').click();
+		else if (a === 'clear' && confirm(`Replace "${G.name}" with a new graph?`)) { G = LSGraph.newGraph('Graph ' + slot); sel = null; layoutLeds(); ensureLayout(); changed(); fitView(); }
+	});
 }
 // what a node is called: a Control has a name of its own
 const nodeName = n => (n.type === 'param' && n.n) || LSGraph.TYPES[n.type].label;
@@ -715,7 +777,7 @@ function renderProps() {
 	}
 	const t = LSGraph.TYPES[n.type];
 	h += `<b>${esc(t.label)}</b>${t.help ? `<p class="mut" style="margin:0">${esc(t.help)}</p>` : ''}`;
-	if (n.type === 'palette' || n.type === 'gradient') h += palPicker(n);
+	if (n.type === 'grad' || n.type === 'gradient' || (n.type === 'palette' && !linkInto(n.id, 'gradient'))) h += palPicker(n);
 	const own = n.type === 'param' ? { value: ctlRange(n) } : null; // a Control names its slider and sets its ends
 	if (own) {
 		h += `<div class="pr">name<input type="text" id="ctlName" maxlength="24" placeholder="Control" value="${esc(n.n || '')}" style="grid-column:span 2"></div>`;
@@ -726,12 +788,12 @@ function renderProps() {
 		h += `<div class="pr">${name}<select data-param="${name}" style="grid-column:span 2">${opts.map((o, i) => `<option value="${i}"${i === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></div>`;
 	});
 	t.in.forEach(([name, d]) => {
-		if (linkInto(n.id, name)) { h += `<div class="pr">${name}<span style="grid-column:span 2;color:${GROUP_COLOR[t.group]}">connected</span></div>`; return; }
-		if (name === 'color') return;
-		if (posIn(t, name)) { h += `<div class="pr">${name}<span class="mut" style="grid-column:span 2">LED position</span></div>`; return; }
+		if (linkInto(n.id, name)) { h += `<div class="pr">${portName(t, name)}<span style="grid-column:span 2;color:${GROUP_COLOR[t.group]}">connected</span></div>`; return; }
+		if (name === 'color' || name === 'gradient') return;
+		if (posIn(t, name)) { h += `<div class="pr">${portName(t, name)}<span class="mut" style="grid-column:span 2">LED position</span></div>`; return; }
 		const v = n.params && typeof n.params[name] === 'number' ? n.params[name] : d;
 		const r = (t.ranges && t.ranges[name]) || [Math.min(0, v), Math.max(1, v)];
-		h += `<div class="pr">${name}<input type="range" min="${r[0]}" max="${r[1]}" step="${(r[1] - r[0]) / 200}" value="${v}" data-param="${name}" data-live="1"><input type="number" step="0.01" data-param="${name}" value="${v}"></div>`;
+		h += `<div class="pr">${portName(t, name)}<input type="range" min="${r[0]}" max="${r[1]}" step="${(r[1] - r[0]) / 200}" value="${v}" data-param="${name}" data-live="1"><input type="number" step="0.01" data-param="${name}" value="${v}"></div>`;
 	});
 	// settings fixed when the graph compiles: sliders, no port
 	t.opts.forEach(([name, d]) => {
@@ -743,11 +805,11 @@ function renderProps() {
 	p.innerHTML = h;
 }
 
-// ---------- gradients for the Palette node ----------
+// ---------- gradients for the Gradient, Gradient colorizer and Gradient channels nodes ----------
 /*
 	The first controller's palettes: names from /json/palettes (custom ones, IDs 200, 199, ...,
 	from /lspalnames.json) and color stops from /json/palx. Only real gradients (stops) can be a
-	Palette node's fixed choice; palettes 1-5 are made from the segment's colors.
+	node's fixed choice; palettes 1-5 are made from the segment's colors.
 */
 let pals = [], palOpen = false;
 const palStops = {}, palFns = {};
@@ -791,12 +853,12 @@ function palFn(id) {
 // for LSGraph.run: color of the graph's gradient id, or of the one a Gradient channels node names (own)
 // in a step the segment palette is known: the layer's gradient
 const palRun = id => (i, v, own) => { const f = palFn(own >= 0 ? own : id == null && stepWork ? stepWork.pal : id); return f ? f(i, v) : LSGraph.hsv(i, 0.85, v); };
-// the Palette node's gradient picker: the choice, and the list while open
+// the gradient picker of a node: the choice, and the list while open
 function palPicker(n) {
-	const cur = n.params && n.params.pal >= 0 ? n.params.pal : -1, name = cur < 0 ? 'Segment palette' : (pals.find(p => p.id === cur) || { n: 'Palette ' + cur }).n;
+	const cur = n.params && n.params.pal >= 0 ? n.params.pal : -1, name = cur < 0 ? 'Layer\'s gradient' : (pals.find(p => p.id === cur) || { n: 'Palette ' + cur }).n;
 	let h = `<div class="pr" style="grid-template-columns:70px 1fr">gradient<button class="palpick" data-palopen="1"><span>${esc(name)}</span><i style="background:${cur < 0 ? 'var(--line)' : palCss(cur)}"></i>${palOpen ? '▴' : '▾'}</button></div>`;
 	if (palOpen) {
-		h += `<div class="pallist"><button data-pal="-1"${cur < 0 ? ' class="on"' : ''}><span>Segment palette</span><small>follows the Colors page and presets</small></button>`;
+		h += `<div class="pallist"><button data-pal="-1"${cur < 0 ? ' class="on"' : ''}><span>Layer's gradient</span><small>changes with the layer</small></button>`;
 		pals.forEach(p => { h += `<button data-pal="${p.id}"${p.id === cur ? ' class="on"' : ''}><span>${esc(p.n)}</span><i style="background:${palCss(p.id)}"></i></button>`; });
 		if (!pals.length) h += `<p class="mut" style="margin:4px 0">${hosts.length ? 'Loading gradients…' : 'Open this page from a controller to list its gradients.'}</p>`;
 		h += '</div>';
@@ -860,6 +922,7 @@ function drawNodePreviews(env) {
 			if (res) [env.u, env.v] = LSGraph.canvasUV(res, (x + 0.5) / gw, (y + 0.5) / gh);
 			else { const b = leds.box, span = Math.max(b.w, b.h); env.u = ((x + 0.5) * b.w / gw) / span; env.v = ((y + 0.5) * b.h / gh) / span; }
 			env.i = (y * gw + x) / (gw * gh - 1);
+			if (code.across) env.u = x / gw; // a Gradient: all of it, whatever the shape of the map
 			if (stepWork) env.i = stepWork.map ? (Math.atan2(env.u - 0.5, 0.5 - env.v) / (2 * Math.PI) + 1) % 1 : env.u; // how far along the layer
 			const c = LSGraph.run(code[0], env, palRun(code.pal)), o = (y * gw + x) * 4;
 			if (code.length > 1) { // x on the left half, y on the right one, each the whole canvas in gray
@@ -972,8 +1035,8 @@ function bindUi() {
 	};
 	gId('resX').onchange = gId('resY').onchange = setRes;
 	gId('gName').onchange = e => { G.name = e.target.value.trim() || 'Untitled'; changed(); };
-	gId('btnNew').onclick = () => { if (confirm('Replace this slot with a new graph?')) { G = LSGraph.newGraph('Graph ' + slot); sel = null; layoutLeds(); ensureLayout(); changed(); fitView(); } };
-	gId('btnSave').onclick = () => saveToControllers(false);
+	gId('btnGraphs').onclick = openGraphs;
+	gId('btnMore').onclick = openMore;
 	gId('btnRun').onclick = run;
 	gId('btnCancel').onclick = () => { if (stepWork) localStorage.removeItem(STEP_KEY); location.href = (handoff || stepWork).ret; };
 	gId('btnUse').onclick = async () => {
@@ -987,14 +1050,6 @@ function bindUi() {
 		if (p) { p.slot = slot; p.saved = true; localStorage.setItem('ls-newgraph', JSON.stringify(p)); }
 		location.href = handoff.ret;
 	};
-	gId('btnFile').onclick = () => {
-		if (confirm('OK: export this graph as a file.\nCancel: import a graph file into this slot.')) {
-			const a = cE('a');
-			a.href = URL.createObjectURL(new Blob([JSON.stringify(G, null, 1)], { type: 'application/json' }));
-			a.download = `lsgraph-${G.name.replace(/[^\w-]+/g, '_')}.json`;
-			a.click();
-		} else gId('importFile').click();
-	};
 	gId('importFile').onchange = e => {
 		const f = e.target.files[0];
 		if (f) f.text().then(t => { const g = JSON.parse(t); if (!g.nodes || !g.links) throw new Error('not a graph'); G = g; sel = null; ensureLayout(); changed(); }).catch(err => toast('Import failed: ' + err.message, true));
@@ -1005,6 +1060,7 @@ function bindUi() {
 	const calm = () => !menu || performance.now() - menu.t < MENU_CALM;
 	gId('menu').onclick = e => {
 		const b = e.target.closest('[data-add]'), m = menu;
+		if (m && m.pick) { const a = e.target.closest('[data-do]'); if (a) { closeMenu(); m.pick(a.dataset.do); } return; }
 		if (!b || calm()) return;
 		closeMenu();
 		addNode(b.dataset.add, m.at, m.wire);
@@ -1012,15 +1068,6 @@ function bindUi() {
 	gId('menuShade').onclick = () => { if (!calm()) closeMenu(); };
 	gId('tabs').onclick = e => { const b = e.target.closest('[data-go]'); if (b) location.href = b.dataset.go; };
 	gId('sideBar').onclick = () => gId('side').classList.toggle('open');
-	gId('btnFlow').onclick = () => {
-		vert = !vert;
-		localStorage.setItem('ls-nodes-flow', vert ? 'v' : 'h');
-		flowLabel();
-		ensureLayout();
-		renderNodes();
-		fitView();
-	};
-	gId('btnTidy').onclick = () => { layout(); changed(); fitView(); };
 	gId('sim').oninput = e => {
 		const k = e.target.dataset.sim;
 		if (!k) return;

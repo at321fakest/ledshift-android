@@ -2435,8 +2435,8 @@ function stepSwatch(step, g) {
 	if (step.t === 'trail') return 'linear-gradient(90deg,#000,#fff 90%,#000 90%)';
 	if (step.t === 'node' && !LSStack.coloured(step)) return 'linear-gradient(90deg,#000,#fff,#000)';
 	if (step.t === 'node') {
-		const q = step.graph.nodes.find(n => n.type === 'palette' || n.type === 'gradient');
-		return q ? palCssFor(q.params.pal >= 0 ? q.params.pal : g.pal, g) || 'var(--s1)' : 'linear-gradient(90deg,#f33,#fd3,#3e5,#3cf,#74f,#f3a)';
+		const q = LSStack.nodePals(step.graph);
+		return q.length ? palCssFor(q[0] >= 0 ? q[0] : g.pal, g) || 'var(--s1)' : 'linear-gradient(90deg,#f33,#fd3,#3e5,#3cf,#74f,#f3a)';
 	}
 	if (step.t === 'group') return stepSwatch(step.steps.find(LSStack.coloured) || step.steps[0], g);
 	const pal = step.pal >= 0 ? step.pal : g.pal, p = palPrev[pal];
@@ -2908,7 +2908,7 @@ function layerCard(L, open) {
 		<div class="pairbtns"><button data-a="fxs">Saved effects</button></div><div class="pairbtns"><button data-a="ren">Rename</button><button data-a="copy">Copy to…</button><button data-a="split">Split…</button></div>`);
 	let usesPal = L.steps.some(x => x.t === 'effect') || !L.steps.some(LSStack.coloured); // is anything drawn with the layer's gradient
 	eachColour(L.steps, x => { if (x.pal < 0) usesPal = true; });
-	eachNode(L.steps, x => { if (x.graph.nodes.some(n => (n.type === 'palette' || n.type === 'gradient') && !(n.params.pal >= 0))) usesPal = true; });
+	eachNode(L.steps, x => { if (LSStack.nodePals(x.graph).includes(-1)) usesPal = true; });
 	if (usesPal) foot.insertBefore(palButton(top.pal, g, () => openPalPick(g)), foot.firstChild);
 	const op = foot.querySelector('input');
 	op.value = top.bri;

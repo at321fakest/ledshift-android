@@ -372,8 +372,10 @@
 	def('hsv', 'Color', 'HSV', [['h', 0], ['s', 1], ['v', 1]], ['color'], null, 'Hue in turns (0 to 1 is one trip round the wheel).');
 	def('rgb', 'Color', 'RGB', [['r', 1], ['g', 1], ['b', 1]], ['color'], null);
 	def('belowcolor', 'Color', 'Color below', [['v', 1]], ['color'], null, 'Color of the layer under this one, at brightness v.');
-	def('palette', 'Color', 'Palette', [['i', 0], ['v', 1], ['repeat', 1], ['offset', 0], ['speed', 0]], ['color'], null,
-		'Color from a gradient at i, brightness v: the segment palette (set on the Colors page or by a preset) or a fixed gradient. Unconnected, i is the LED position across, so the whole gradient spans the canvas; repeat fits it that many times (below 1 stretches it), offset shifts it and speed scrolls it (cycles per second).');
+	// the ports i and v are shown as in and bright (T.palette.names): saved graphs know them by these names
+	def('palette', 'Color', 'Gradient colorizer', [['i', 0], ['gradient', 0], ['v', 1], ['repeat', 1], ['offset', 0], ['speed', 0]], ['color'], null,
+		'Looks a number up in a gradient: black (0) becomes its first color, white (1) its last. Connect a Noise generator, a Ramp or any other number to in, and a Gradient to gradient, or pick one here. Without in, the gradient runs across the LEDs. Mirror runs it there and back.');
+	def('grad', 'Generate', 'Gradient', [], ['gradient'], null, 'A gradient to plug into Gradient colorizer. One can feed several of them.');
 	def('ramp', 'Generate', 'Ramp', [['x', 0], ['y', 0], ['start', 0], ['end', 1], ['offset', 0], ['speed', 0]], ['out'], null,
 		'A 0 to 1 gradient across the map: horizontal, vertical, diagonal, radial from the center or angular around it. Speed moves it (cycles per second); loop mode wraps, holds at 1 or goes back and forth. x and y default to the LED position.');
 	def('noisegen', 'Generate', 'Noise generator', [['x', 0], ['y', 0], ['scale', 3], ['speed', 0.2], ['amplitude', 1], ['offset', 0.5]], ['out'], null,
@@ -384,6 +386,8 @@
 
 	// editor hints: dropdown params (stored as the option index) and slider ranges
 	T.feedback.select = { mode: FB_MODES };
+	T.palette.names = { i: 'in', v: 'bright' };
+	T.palette.select = { mirror: ['Off', 'On'] };
 	T.ramp.select = { direction: ['Horizontal', 'Vertical', 'Diagonal', 'Radial', 'Angular'], loop: ['Loop', 'Once (hold at 1)', 'Ping-pong'], invert: ['Off', 'On'] };
 	T.ramp.opts = [['repeat', 1], ['feather', 0], ['radialScale', 1]];
 	T.noisegen.select = { type: ['FBM', 'Smooth', 'Ridge', 'Billow'] };
@@ -429,6 +433,7 @@
 		per-node previews: numbers come out as gray (0 black, 1 white), colors as colors.
 	*/
 	const PROBE_REG = MAX_REGS - 1;
+	const JUST_UNDER_ONE = 0.9999; // a gradient wraps at 1: white stays its last color
 	function compile(g, probe) {
 		const errors = [];
 		const byId = {};
@@ -498,6 +503,8 @@
 			const v = n.params && n.params[name];
 			return typeof v === 'number' && isFinite(v) ? v : dflt;
 		}
+		// the gradient chosen in a node: a WLED palette id, null = the segment's palette
+		function palId(n) { const p = Math.round(param(n, 'pal', -1)); return p >= 0 && p <= 255 ? p : null; }
 		// x/y inputs of generators: the LED position unless something is connected
 		function pos(n, name) {
 			const src = linkTo[n.id + ':' + name];
@@ -528,7 +535,7 @@
 		/*
 			Color × number: a Multiply with a color on one input and a number on the other dims the
 			color (a mask). Colors are not values on the stack, so the number joins the color node's
-			brightness instead: v for HSV and Palette, each channel for RGB. Two colors cannot be multiplied.
+			brightness instead: v for HSV and Gradient colorizer, each channel for RGB. Two colors cannot be multiplied.
 		*/
 		const COLOR_TYPES = ['hsv', 'rgb', 'palette', 'belowcolor', 'feedback'];
 		function givesColour(id, depth = 0) {
@@ -563,6 +570,7 @@
 			visiting.add(id);
 			const t = T[n.type];
 			if (!t) errors.push('Unknown node ' + n.type);
+			else if (n.type === 'grad') { errors.push('Gradient goes into the gradient input of a Gradient colorizer'); code.push(OP.CONST, 0); }
 			else if (n.type === 'lfo') {
 				// wave(t * rate + phase)
 				code.push(OP.T); input(n, 'rate', 0.25); code.push(OP.MUL); input(n, 'phase', 0); code.push(OP.ADD, OP.WAVE);
@@ -687,6 +695,7 @@
 		if (probe) {
 			const pn = byId[probe.id], pt = pn && T[pn.type];
 			if (!pt) return { code: [], errors: ['no node'], ops: 0 };
+			if (pn.type === 'grad') return { code: [OP.U, OP.CONST, 1, OP.OUT_PAL, OP.END], errors, ops: 3, pal: palId(pn), frame: frameCode, params }; // from left to right
 			if (pt.group === 'Color' || pn.type === 'out' || (pn.type === 'mul' && givesColour(pn.id))) {
 				// preview a color node as if it fed Pixel out (feedback shows its input)
 				let c = pn.type === 'out' ? linkTo[pn.id + ':color'] : [pn.id, 'color'];
@@ -717,12 +726,14 @@
 		else if (cn.type === 'belowcolor') { input(cn, 'v', 1); dimBy(dims); code.push(OP.OUT_SRC); }
 		else if (cn.type === 'rgb') { ['r', 'g', 'b'].forEach(ch => { input(cn, ch, 1); dimBy(dims); }); code.push(OP.OUT_RGB); }
 		else if (cn.type === 'palette') {
-			// index = i * repeat + offset + time * speed (unconnected i: the LED's x); default steps are left out
-			const lk = name => !!linkTo[cn.id + ':' + name];
+			// index = i * repeat + offset + time * speed (unconnected i: the LED's x), there and back when mirrored; default steps are left out
+			const lk = name => !!linkTo[cn.id + ':' + name], mirror = Math.round(param(cn, 'mirror', 0)) === 1;
 			if (lk('i')) input(cn, 'i', 0); else code.push(OP.U);
+			if (!mirror) code.push(OP.CONST, JUST_UNDER_ONE, OP.MUL);
 			if (lk('repeat') || param(cn, 'repeat', 1) !== 1) { input(cn, 'repeat', 1); code.push(OP.MUL); }
 			if (lk('offset') || param(cn, 'offset', 0) !== 0) { input(cn, 'offset', 0); code.push(OP.ADD); }
 			if (lk('speed') || param(cn, 'speed', 0) !== 0) { code.push(OP.T); input(cn, 'speed', 0); code.push(OP.MUL, OP.ADD); }
+			if (mirror) code.push(OP.TRI, OP.CONST, JUST_UNDER_ONE, OP.MUL);
 			input(cn, 'v', 1);
 			dimBy(dims);
 			code.push(OP.OUT_PAL);
@@ -736,9 +747,14 @@
 		code.push(OP.END);
 		if (code.length > MAX_CODE) errors.push(`Graph is too big (${code.length} of ${MAX_CODE})`);
 		if (!probe) g.nodes.forEach(n => { if (n.type === 'feedback' && !hasFb) errors.push('Feedback must connect straight to Pixel out'); });
-		// a Palette node's fixed gradient (WLED palette id), null = the segment's palette
-		const pal = cn && cn.type === 'palette' ? Math.round(param(cn, 'pal', -1)) : -1;
-		return { code, errors, ops: countOps(code), feedback: hasFb, pal: pal >= 0 && pal <= 255 ? pal : null, frame: frameCode, params, frameK }; // frameK: node id -> its frame value
+		// the gradient the controller draws with (WLED palette id), null = the segment's palette
+		let from = cn && cn.type === 'palette' ? cn : null;
+		const plug = from && linkTo[from.id + ':gradient'];
+		if (plug) {
+			from = byId[plug[0]];
+			if (!from || from.type !== 'grad') { errors.push('The gradient input of a Gradient colorizer takes a Gradient'); from = null; }
+		}
+		return { code, errors, ops: countOps(code), feedback: hasFb, pal: from ? palId(from) : null, frame: frameCode, params, frameK }; // frameK: node id -> its frame value
 	}
 
 	function countOps(code) {
@@ -794,7 +810,7 @@
 		const m = Math.max(res.x, res.y);
 		return [(i % res.x + 0.5) / m, (Math.floor(i / res.x) % res.y + 0.5) / m];
 	}
-	// pal: the fixed gradient of the graph's Palette node (compile().pal), if any
+	// pal: the fixed gradient of the graph's Gradient colorizer (compile().pal), if any
 	// frame: compile().frame, the Trigger / Sound program run once per frame ("frame", before "code")
 	// params: compile().params, the defaults of the live controls ("params", before "code")
 	function programJson(g, code, pal, frame, params) {
