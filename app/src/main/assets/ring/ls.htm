@@ -707,7 +707,7 @@ function drawPaintVals() {
 	box.append(valueRow({ label: 'Blast %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => LSLive.blast(), v => { LSLive.blast(v); note(); }),
 		valueRow({ label: 'Fade s', lo: rip ? 0.1 : 0, hi: 10, digits: 1, bend: 2 }, () => pt().fa, v => put('fa', v)),
 		valueRow({ label: 'Decay %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().de, v => put('de', v)),
-		valueRow({ label: 'Variance %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().va, v => put('va', v)),
+		valueRow({ label: 'Var. decay %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().va, v => put('va', v)),
 		valueRow({ label: 'Spread %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().sp, v => put('sp', v)));
 	if (seqRings(ctl[cur])) {
 		const lp = el('label', 'line', '<span class="grow">Closed rings<span class="mut" style="display:block">Paint flows on where a ring starts and ends</span></span><span class="sw"><input type="checkbox"><span></span></span>'), sw = lp.querySelector('input');
@@ -3772,12 +3772,12 @@ function drawSeqBrush() {
 function drawSeqVals() {
 	const box = gId('seqVals'), used = (...ks) => ks.includes(seqBrush.k) || seq.rows.some(r => r.b.some(q => ks.includes(q.k)));
 	box.innerHTML = '';
-	[['bpm', 'BPM', 1, 0, 1], ['at', 'Attack s', 1, 2, 2], ['ho', 'Hold %', 100, 0, 1], ['de', 'Decay s', 1, 2, 2], ['va', 'Variance %', 100, 0, 1], ['am', 'Layers %', 100, 0, 1]].concat(used(LSSeq.COMET, LSSeq.FIRE) ? [['tl', 'Tail %', 100, 0, 1]] : [], used(LSSeq.STROBE) ? [['sr', 'Strobe / beat', 1, 0, 1]] : []).forEach(([k, label, unit, digits, bend]) => {
+	[['bpm', 'BPM', 1, 0, 1], ['at', 'Attack s', 1, 2, 2], ['ho', 'Hold %', 100, 0, 1], ['de', 'Decay s', 1, 2, 2], ['va', 'Var. decay %', 100, 0, 1], ['am', 'Layers %', 100, 0, 1]].concat(used(LSSeq.COMET, LSSeq.FIRE) ? [['tl', 'Tail %', 100, 0, 1]] : [], used(LSSeq.STROBE) ? [['sr', 'Strobe / beat', 1, 0, 1]] : []).forEach(([k, label, unit, digits, bend]) => {
 		const [lo, hi] = LSSeq.RANGE[k];
 		box.appendChild(valueRow({ label, lo: lo * unit, hi: hi * unit, unit, digits, bend }, () => seq[k], v => { seq[k] = v; seqSend([k]); if (k === 'bpm') drawSeqBpm(); }));
 	});
 	drawSeqBpm();
-	box.appendChild(el('div', 'mut', 'Layers: how bright their own effects are between beats. Variance: every LED decays at its own rate. A longer block makes a wipe or comet slower.'));
+	box.appendChild(el('div', 'mut', 'Layers: how bright their own effects are between beats. Var. decay: every LED decays at its own rate. A longer block makes a wipe or comet slower.'));
 }
 function drawSeqBpm() { gId('seqTap').querySelector('b').textContent = +seq.bpm.toFixed(1) + ' BPM'; }
 function seqTick() {
