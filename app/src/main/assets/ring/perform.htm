@@ -167,8 +167,6 @@ body.editing #dock { display: flex; }
 #dock .step.pk { padding-left: 12px; overflow: hidden; }
 #dock .step.pk span { flex-grow: 0; }
 #dock .pk select { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 6px; border: 0; background: var(--s1); color: var(--tx); font-size: 14px; text-align: right; text-align-last: right; }
-#dock .step button { border: 0; background: none; width: 44px; padding: 0; font-size: 20px; }
-#dock .step button:disabled { opacity: .3; }
 #dock .step span { flex-grow: 1; text-align: center; color: var(--mut); white-space: nowrap; }
 .plist button.now { border-color: var(--acc); }
 .mp .top b { cursor: pointer; }
@@ -1660,7 +1658,7 @@ function fadeTo(w, to) {
 // ---------- board: editing ----------
 /*
 	Edit: tap a control to select it, then drag it, pull its corner, or use the panel at the bottom
-	(#dock) for what it moves, its kind, its size, a copy or removing it. Only the selected control
+	(#dock) for what it moves, its snap and page, a copy or removing it. Only the selected control
 	can be dragged, so the board still scrolls under a finger. Undo takes back one change at a time.
 */
 let selId = null, undo = [];
@@ -1956,13 +1954,6 @@ function drawDock() {
 	else if (w.action) moves('Does', 'maps', (w.part ? partName(w.part) + ' › ' : '') + (act || ACTIONS.power).n);
 	else if (w.type !== 'preview') moves('Moves', 'maps', mapsLabel(w.maps));
 	if (hasFades(w)) d.appendChild(fadeRow(w, () => { mark(); gId('btnUndo').disabled = false; }));
-	const size = line('line');
-	[['w', 'Wide', COLS], ['h', 'High', 12]].forEach(([k, n, max]) => {
-		const s = size.appendChild(mk('div', 'step')), by = v => change(() => { LSPlay.move(board, w, { [k]: w[k] + v }); LSPlay.tidy(board); });
-		btn(s, '−', () => by(-1), '', 'Less ' + n.toLowerCase()).disabled = w[k] <= 1;
-		s.appendChild(mk('span', '', n + ' ' + w[k]));
-		btn(s, '+', () => by(1), '', 'More ' + n.toLowerCase()).disabled = w[k] >= max;
-	});
 	const last = line('line'), pick = (name, s) => { const l = mk('label', 'step pk'); l.append(mk('span', '', name), s); last.appendChild(l); };
 	if (w.type !== 'preview' && w.action !== 'seqtap') pick('Snap', snapPick(w, () => { mark(); gId('btnUndo').disabled = false; }));
 	const go = mk('select');
