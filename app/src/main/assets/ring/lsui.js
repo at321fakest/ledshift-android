@@ -562,7 +562,19 @@ ${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; p
 		return failed;
 	}
 
+	/*
+		Gradient id of one controller as another one numbers it, -1 = it has none like it. from, to: their names
+		by id. Your own ones (above 100) count up in the order they were made, and only match your own ones, as
+		they can be called like one of WLED's.
+	*/
+	function samePal(from, id, to) {
+		const n = from && from[id], own = id > 100;
+		if (!n || !to) return -1;
+		for (let i = own ? to.length - 1 : 0; own ? i > 100 : i <= 100 && i < to.length; own ? i-- : i++) if (to[i] === n) return i;
+		return -1;
+	}
+
 	apply();
-	root.LSUI = { isHost, loadHosts, saveHosts, STEPS, isSteps, stepsOf, spread, tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, LOGO_MOVES, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, pickedGroups, selectMsg, groupButton };
+	root.LSUI = { samePal, isHost, loadHosts, saveHosts, STEPS, isSteps, stepsOf, spread, tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, LOGO_MOVES, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, pickedGroups, selectMsg, groupButton };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

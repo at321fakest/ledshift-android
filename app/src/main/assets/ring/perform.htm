@@ -438,15 +438,17 @@ function applyState(s) {
 	boardSync();
 }
 // presets: the looks a button can play, the ones Next preset steps through, and per controller what was
-// saved in Layers: {seqs: [[id, name, sequence], ...], fx: [[id, name, parts], ...], graphs: [[slot, name], ...]}
+// saved in Layers: {seqs: [[id, name, sequence, lsa], ...], fx: [[id, name, parts], ...], graphs: [[slot, name], ...],
+// all: {id: {n, lsa, sq}}, all presets}. Looks and sequences of all linked controllers have the same lsa on each of them.
 const saved = {};
 async function loadSaved(h) {
-	const s = { seqs: [], fx: [], graphs: [] };
+	const s = { seqs: [], fx: [], graphs: [], all: {} };
 	try {
 		const ps = await fetchJson(h, '/presets.json', { cache: 'no-store' });
 		Object.keys(ps).forEach(k => {
 			const p = ps[k], kind = LSPlay.savedKind(p);
-			if (kind === 'seq' && p.ls && p.ls.sq) s.seqs.push([+k, p.n || 'Sequence ' + k, p.ls.sq]);
+			if (+k > 0 && p && Object.keys(p).length) s.all[k] = { n: p.n || '', lsa: p.lsa || 0, sq: !!(p.ls && p.ls.sq) };
+			if (kind === 'seq' && p.ls && p.ls.sq) s.seqs.push([+k, p.n || 'Sequence ' + k, p.ls.sq, p.lsa || 0]);
 			if (kind === 'lfx' && Array.isArray(p.seg)) s.fx.push([+k, p.n || 'Effect ' + k, p.seg]);
 		});
 	} catch (e) { return; }
@@ -592,12 +594,14 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { if 
 // settings of the controller itself: [where in state.ls, name] of a map's aim, or null
 const lsAim = m => { const a = LSPlay.AIMS[m.a] || {}; return a.sq ? ['sq', a.sq] : a.pt ? ['pt', a.pt] : null; };
 const seqOf = c => c.state && c.state.ls && c.state.ls.sq;
+// do these two run one sequence together
+function withMe(a, b) { const p = conns[a] && seqOf(conns[a]), q = conns[b] && seqOf(conns[b]); return !!(p && q && p.ld && q.ld); }
 function targets(m) {
 	const out = [], aim = LSPlay.AIMS[m.a];
-	(m.h ? [m.h] : hosts).forEach(h => {
+	(m.h && !(aim && aim.sq) ? [m.h] : hosts).forEach(h => {
 		const c = conns[h];
 		if (!c || !c.segs) return;
-		if (aim && aim.sq) { if (!LSSeq.isEmpty(seqOf(c))) out.push({ c }); return; }
+		if (aim && aim.sq) { if (h !== m.h && m.h && !withMe(h, m.h)) return; if (!LSSeq.isEmpty(seqOf(c))) out.push({ c }); return; }
 		if (aim && aim.pt) { if (c.state && c.state.ls && c.state.ls.pt) out.push({ c }); return; }
 		if (m.a === 'seq') { if (savedOf(m) && c.state && c.state.ls) out.push({ c }); return; }
 		if (m.a === 'lfx' && !savedOf(m)) return;
@@ -658,7 +662,7 @@ function writeMap(m, v) {
 			if (at[0] === 'sq') layoutSoon(h);
 			return;
 		}
-		if (m.a === 'look') { if (on) playLook(c, m.v); return; }
+		if (m.a === 'look') { if (on) playPreset(c, m.v); return; }
 		if (m.a === 'power') { c.state.on = on; if (h === hosts[0]) ui.on = on; sendTo(c, { on }); return; }
 		if (m.a === 'bri') { c.state.bri = Math.max(1, byte); sendTo(c, { bri: c.state.bri }); layoutSoon(h); return; }
 		let seg, ids = [g.id];
@@ -782,12 +786,24 @@ function snapPick(w, before) {
 	return s;
 }
 // a look brings its own steps: values moved here and not kept yet are dropped, as in Layers
-function playLook(c, id) {
+/*
+	Plays preset id of controller c. One that was saved for all linked controllers (lsa) plays on each, where it
+	has another number. every: also one that others have under the same name (Next preset, Play preset).
+*/
+function playPreset(c, id, every) {
+	const p = (saved[c.host] && saved[c.host].all[id]) || {};
+	hosts.forEach(h => {
+		const all = h === c.host || !saved[h] ? {} : saved[h].all;
+		const k = h === c.host ? id : +Object.keys(all).find(x => p.lsa ? all[x].lsa === p.lsa : every && p.n && all[x].n === p.n);
+		if (k && conns[h]) playLook(conns[h], k, h === c.host ? p.sq || lookSeq[id] : all[k].sq);
+	});
+}
+function playLook(c, id, hasSeq) {
 	Object.keys(recs).forEach(k => { if (k.startsWith(c.host + ':')) { dirty.delete(k); delete recs[k]; } });
 	c.gp = null;
 	Object.keys(over).forEach(k => { if (k.startsWith(c.host + '\t')) delete over[k]; });
 	keepOver();
-	sendTo(c, { on: true, ps: id, ls: { reload: true, sq: lookSeq[id] ? undefined : { on: 0 } } }); // reload: values moved in memory go back too; a look without a sequence stops it
+	sendTo(c, { on: true, ps: id, ls: { reload: true, sq: hasSeq ? undefined : { on: 0 } } }); // reload: values moved in memory go back too; a look without a sequence stops it
 }
 
 // ---------- saved sequences and layer effects ----------
@@ -807,6 +823,11 @@ function seqPlays(c, q) {
 }
 const PS_MS = 400; // a preset is applied after the answer to the message that asks for it
 function playSeq(m, on) {
+	const h0 = m.h || hosts[0], me = saved[h0] && saved[h0].seqs.find(x => x[0] === m.v);
+	if (me && me[3]) hosts.forEach(h => { const x = h !== h0 && saved[h] && saved[h].seqs.find(y => y[3] === me[3]); if (x) playSeqOn({ h, v: x[0], a: 'seq' }, on); }); // its parts on the others
+	playSeqOn(m, on);
+}
+function playSeqOn(m, on) {
 	const c = conns[m.h || hosts[0]], q = savedOf(m);
 	if (!c || !c.state) return;
 	if (!q) { toast('This sequence is no longer there', true); return; }
@@ -928,9 +949,9 @@ const ACTIONS = {
 		if (w.part) { const g = partSegs(conns[w.host || hosts[0]], w.part)[0]; sendW(w, { on: !(g && g.on) }); return; }
 		ui.on = !ui.on; send({ on: ui.on }, w.host); boardSync();
 	} },
-	preset: { n: 'Play preset', val: 'Preset #', down: w => send({ on: true, ps: +w.value || 1 }, w.host) },
+	preset: { n: 'Play preset', val: 'Preset #', down: w => playPreset(conns[w.host || hosts[0]], +w.value || 1, !w.host) },
 	graph: { n: 'Play graph', val: 'Graph slot', down: w => sendW(w, c => c.fx < 0 ? {} : { on: true, seg: { fx: c.fx, c3: +w.value || 0, o1: false, o2: false } }) },
-	nextps: { n: 'Next preset', down: w => psIds.length ? send({ on: true, ps: psIds[(psIds.indexOf(lastState ? lastState.ps : -1) + 1) % psIds.length] }, w.host) : toast('No presets saved', true) },
+	nextps: { n: 'Next preset', down: w => psIds.length ? playPreset(conns[hosts[0]], psIds[(psIds.indexOf(lastState ? lastState.ps : -1) + 1) % psIds.length], true) : toast('No presets saved', true) },
 	nextfx: { n: 'Next effect', down: w => stepFx(w, 1) },
 	prevfx: { n: 'Previous effect', down: w => stepFx(w, -1) },
 	randfx: { n: 'Random effect', down: w => stepFx(w, 0) },
@@ -2267,8 +2288,8 @@ function openPick(w, key, at, done, stay) {
 // built-in palettes come from /json/palettes; custom ones (IDs 200, 199, ...) are counted in
 // info.cpalcount and named in /lspalnames.json when the palettes came from LEDshift
 // your own gradients have other numbers on other controllers: gradient id of the first one as c numbers it (null: not there), and back
-function palOn(c, id) { if (!c.pals || c.host === hosts[0]) return id; const j = c.pals.indexOf(palNames[id]); return j >= 0 && palNames[id] ? j : id > 100 ? null : id; }
-function palFrom(c, id) { if (!c.pals || c.host === hosts[0]) return id; const j = c.pals[id] ? palNames.indexOf(c.pals[id]) : -1; return j >= 0 ? j : id; }
+function palOn(c, id) { if (!c.pals || c.host === hosts[0]) return id; const j = LSUI.samePal(palNames, id, c.pals); return j >= 0 ? j : id > 100 ? null : id; }
+function palFrom(c, id) { if (!c.pals || c.host === hosts[0]) return id; const j = LSUI.samePal(c.pals, id, palNames); return j >= 0 ? j : id; }
 async function namePals(h) {
 	const c = conns[h];
 	try {

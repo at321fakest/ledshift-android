@@ -18,6 +18,8 @@
 	  r    [[layer name, block, color, block, color, ...], ...], block = start + 256 * length + 131072 * kind
 	       (without u, from 0.5.0 and 0.5.1: [name, start, length, kind, color, ...] in whole beats)
 	  p    where it is, in beats (only in what the controller sends)
+	  ld   only in a sequence over several controllers, which run it in step: "*" on the one that leads, else
+	       that one's address. All have all rows; one of a layer that is elsewhere is called "@" (share(), gather())
 
 	  tl   length of a comet's tail, as a part of the layer
 
@@ -53,6 +55,7 @@
 	function read(q) {
 		q = q && typeof q === 'object' ? q : {};
 		const s = { on: !!q.on, rows: [] };
+		if (typeof q.ld === 'string' && /^(\*|[\w.-]+(:\d+)?)$/.test(q.ld) && q.ld.length < 40) s.ld = q.ld;
 		Object.keys(RANGE).forEach(k => { s[k] = num(q[k], RANGE[k]); });
 		s.n = Math.round(s.n); s.sr = Math.round(s.sr); s.rn = Math.round(s.rn); s.nr = Math.round(s.nr);
 		(Array.isArray(q.r) ? q.r : []).slice(0, MAX_ROWS).forEach(r => {
@@ -79,6 +82,7 @@
 		const q = { on: s.on ? 1 : 0 };
 		Object.keys(RANGE).forEach(k => { q[k] = round(s[k]); });
 		q.u = TICKS;
+		if (s.ld) q.ld = s.ld;
 		let left = MAX_BLOCKS;
 		q.r = s.rows.slice(0, MAX_ROWS).map(r => { const b = r.b.slice(0, left); left -= b.length; return [r.l].concat(...b.map(x => [x.s + 256 * x.len + 131072 * (x.k + 8 * (x.d || 0)), x.c])); });
 		return q;
@@ -89,6 +93,31 @@
 		const A = isEmpty(a) || !a.on, B = isEmpty(b) || !b.on;
 		const plain = q => { const s = read(q); if (!s.rn) { s.rows = s.rows.filter(r => r.b.length); s.nr = 0; } return JSON.stringify(write(s)); };
 		return A || B ? A && B : plain(a) === plain(b);
+	}
+
+	/*
+		A sequence over several controllers. In the pages its rows are called "host<tab>layer" (rowKey).
+		share() makes the SEQ of each host out of it; pal(host, color) gives a color as that host numbers its
+		gradients. lead: the host that leads, address: how the others reach it.
+		gather() puts it together again from the SEQs of the hosts, [[host, SEQ], ...], the first one's
+		settings; a row whose host is not among them stays "@".
+	*/
+	const ELSEWHERE = '@', rowKey = (h, l) => h + '\t' + l;
+	const rowHost = l => l.includes('\t') ? l.slice(0, l.indexOf('\t')) : '', rowName = l => l.slice(l.indexOf('\t') + 1);
+	function share(s, hosts, lead, address, pal) {
+		const out = {};
+		hosts.forEach(h => {
+			out[h] = write(Object.assign({}, s, { ld: h === lead ? '*' : address, rows: s.rows.map(r => ({ l: rowHost(r.l) === h ? rowName(r.l) : ELSEWHERE, b: r.b.map(q => pal && q.c >= GRAD ? Object.assign({}, q, { c: pal(h, q.c) }) : q) })) }));
+		});
+		return out;
+	}
+	function gather(list) {
+		const s = read(list[0][1]);
+		s.rows.forEach((r, i) => {
+			const own = list.find(([, q]) => q && q.ld && Array.isArray(q.r) && q.r.length === s.rows.length && q.r[i][0] !== ELSEWHERE);
+			if (own) r.l = rowKey(own[0], String(own[1].r[i][0]));
+		});
+		return s;
 	}
 
 	// 0..1 out of two whole numbers, the same on the controller
@@ -363,6 +392,6 @@
 		if (r.ok) kept[base] = text;
 	}
 
-	return { MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, snap, when, TAP_MIN, keep };
+	return { ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, snap, when, TAP_MIN, keep };
 });
 // AI: end

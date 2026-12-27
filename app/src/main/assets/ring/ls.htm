@@ -606,7 +606,7 @@ async function loadLists(host) {
 			Object.assign(palPrev, p.p);
 		}
 	} catch (e) {}
-	try { presets = await fetchJson(host, '/presets.json'); } catch (e) { presets = {}; }
+	try { presets = await fetchJson(host, '/presets.json', { cache: 'no-store' }); } catch (e) { presets = {}; }
 }
 
 // ---------- lights ----------
@@ -644,7 +644,6 @@ function updLights() {
 	gId('allOn').checked = hosts.some(h => ctl[h].state && ctl[h].state.on);
 	if (!gId('linkCard')) box.appendChild(linkCard());
 }
-const nameOf = h => (ctl[h] && ctl[h].info && ctl[h].info.name) || h;
 /*
 	Linking: other controllers to play together with this one (LSUI.loadHosts). The app hands over the
 	ones it found on the network (LSApp.known), a test controller knows the other test one (LSSim).
@@ -675,10 +674,11 @@ async function linkHost(h, btn) {
 	await refresh(h);
 	if (!ctl[h].ok) { delete ctl[h]; btn.disabled = false; btn.textContent = 'Link'; toast('No controller answered at ' + h, true); return; }
 	hosts = hosts.concat(h);
-	await hostsChanged([], nameOf(h) + ' is linked: its layers are under Layers');
+	loadHostPs(h).catch(() => {});
+	await hostsChanged([], hostName(h) + ' is linked: its layers are under Layers');
 }
 async function unlinkHost(h) {
-	if (!confirm(`Unlink ${nameOf(h)}? It keeps playing. Controls on Play that move it stay, but do nothing until it is linked again.`)) return;
+	if (!confirm(`Unlink ${hostName(h)}? It keeps playing. Controls on Play that move it stay, but do nothing until it is linked again.`)) return;
 	if (cur === h) await selectHost(homeHost || hosts.find(x => x !== h));
 	hosts = hosts.filter(x => x !== h);
 	await hostsChanged([h], 'Unlinked');
@@ -689,7 +689,7 @@ async function hostsChanged(gone, say) {
 	box.querySelectorAll('.card').forEach(c => { if (c._live) c._live.stop(); });
 	box.innerHTML = '';
 	showTab(tab);
-	toast(failed.length ? 'Not saved on ' + failed.map(nameOf).join(', ') : say, failed.length > 0);
+	toast(failed.length ? 'Not saved on ' + failed.map(hostName).join(', ') : say, failed.length > 0);
 }
 
 function ledCount(c) { return c.info && c.info.leds ? c.info.leds.count : 0; }
@@ -936,6 +936,27 @@ function pickGroup(names) {
 */
 const LOOK_KEY = 'ls-look', LOOK_WAIT_MS = 200;
 const LOOK_SEG = ['start', 'stop', 'startY', 'stopY', 'n', 'on', 'bri', 'grp', 'spc', 'of', 'rev', 'mi', 'rY', 'mY', 'tp', 'cct', 'fx', 'sx', 'ix', 'c1', 'c2', 'c3', 'o1', 'o2', 'o3', 'pal', 'col', 'si', 'm12', 'bm', 'tm'];
+/*
+	A look, or a sequence, of all linked controllers: every one of them keeps its own part, a preset with
+	the same "lsa" (seconds since 1970 when it was first saved; the preset numbers differ). hostPs: the presets
+	of the controllers that are not the current one.
+*/
+const hostPs = {}, hostPals = {}; // host -> presets; names of its gradients by number
+const psOf = h => h === cur ? presets : hostPs[h] || {};
+const newShare = () => Math.floor(Date.now() / 1000);
+const shareId = (h, lsa) => +Object.keys(psOf(h)).find(k => +k > 0 && psOf(h)[k] && psOf(h)[k].lsa === lsa) || 0;
+const others = () => hosts.filter(h => h !== cur && ctl[h] && ctl[h].ok && ctl[h].state);
+async function loadHostPs(h) { const p = await fetchJson(h, '/presets.json', { cache: 'no-store' }).catch(e => { if (/^HTTP 4/.test(e.message)) return {}; throw e; }); if (h !== cur) hostPs[h] = p; return p; }
+async function loadHostPals(h) {
+	const names = await fetchJson(h, '/json/palettes'), info = await fetchJson(h, '/json/info', { cache: 'no-store' });
+	let own = [];
+	if (info.cpalcount) try { own = (await fetchJson(h, '/lspalnames.json', { cache: 'no-store' })).names || []; } catch (e) {}
+	for (let j = 0; j < (info.cpalcount || 0); j++) names[200 - j] = own[j] || '';
+	hostPals[h] = names;
+}
+const freePs = all => { for (let id = 1; id < 250; id++) if (!all[id] || !Object.keys(all[id]).length) return id; throw new Error('all presets are in use'); };
+// which ones to look after once the page is up, and again when one is linked
+function loadOthers() { others().forEach(h => loadHostPs(h).then(updLook).catch(() => {})); }
 const seenPs = {}; // host -> the last "ps" (playing preset) seen in its state
 let lookOf = {}; // host -> preset id of the look it plays (or played before it was changed)
 try { lookOf = JSON.parse(localStorage.getItem(LOOK_KEY)) || {}; } catch (e) {}
@@ -965,20 +986,21 @@ function lookNow() {
 	let id = isLook(presets[lookOf[cur]]) ? lookOf[cur] : 0;
 	if (!pending && !(id && lookSame(presets[id], s))) { // another one that is playing exactly
 		const same = lookIds().find(k => lookSame(presets[k], s));
-		if (same) { id = same; lookSet(id); return { id, p: presets[id], edited: false }; }
+		if (same) { id = same; lookSet(id); }
 	}
-	return { id, p: id ? presets[id] : null, edited: !!id && (pending || !lookSame(presets[id], s)) };
+	const p = id ? presets[id] : null, far = p && p.lsa ? others().some(h => { const k = shareId(h, p.lsa); return k && !lookSame(hostPs[h][k], ctl[h].state); }) : false; // changed on another controller
+	return { id, p, edited: !!id && (pending || far || !lookSame(presets[id], s)) };
 }
 let lookTimer = 0;
 function lookSoon() { clearTimeout(lookTimer); lookTimer = setTimeout(updLook, LOOK_WAIT_MS); }
 function updLook() {
 	const bar = gId('lookBar'), c = ctl[cur];
 	if (!c || !c.state) return;
-	const { id, p, edited } = lookNow(), key = [cur, id, p && p.n, edited].join('|');
+	const { id, p, edited } = lookNow(), key = [cur, id, p && p.n, edited, p && p.lsa, hosts.length].join('|');
 	if (bar.dataset.key === key) return;
 	bar.dataset.key = key;
 	bar.innerHTML = '';
-	const b = el('button', 'lkname', `<span><b>${esc(p ? p.n || 'Preset ' + id : 'Not saved yet')}</b><span class="mut">${p ? (edited ? 'Changed, not saved' : 'Saved') : 'Save all layers as a look'}</span></span><span class="mut">▾</span>`);
+	const b = el('button', 'lkname', `<span><b>${esc(p ? p.n || 'Preset ' + id : 'Not saved yet')}</b><span class="mut">${p ? (edited ? 'Changed, not saved' : 'Saved') + (p.lsa && hosts.length > 1 ? ' · all controllers' : '') : 'Save all layers as a look'}</span></span><span class="mut">▾</span>`);
 	b.setAttribute('aria-label', 'Looks');
 	b.onclick = openLooks;
 	bar.appendChild(b);
@@ -995,7 +1017,7 @@ function lookPic(p) {
 function openLooks() {
 	const sh = gId('saveSheet'), card = sh.querySelector('.card'), now = lookNow();
 	const parts = Object.keys(presets).filter(k => +k > 0 && presets[k] && Object.keys(presets[k]).length && presets[k].n !== LSUI.LAYOUT_PS && !isLook(presets[k]) && !LSPlay.savedKind(presets[k]));
-	card.innerHTML = `<div class="line"><h2 class="grow">Looks on ${esc(hostName(cur))}</h2></div>`;
+	card.innerHTML = `<div class="line"><h2 class="grow">Looks${hosts.length > 1 ? '' : ' on ' + esc(hostName(cur))}</h2></div>`;
 	const add = el('button', now.id && !now.edited ? '' : 'pri', '+ Save as new');
 	add.onclick = openLookSave;
 	card.appendChild(add);
@@ -1007,7 +1029,11 @@ function openLooks() {
 		card.appendChild(r);
 	};
 	const ids = lookIds();
-	ids.forEach(id => row(id, `<b>${esc(presets[id].n || 'Preset ' + id)}</b>` + lookPic(presets[id]), () => { sh.hidden = true; playLook(id); }));
+	const line = id => row(id, `<b>${esc(presets[id].n || 'Preset ' + id)}</b>` + lookPic(presets[id]), () => { sh.hidden = true; playLook(id); }), many = hosts.length > 1, shared = ids.filter(id => many && presets[id].lsa), single = ids.filter(id => !shared.includes(id));
+	if (shared.length) card.appendChild(el('div', 'mut', 'All controllers'));
+	shared.forEach(line);
+	if (many && single.length) card.appendChild(el('div', 'mut', 'Only ' + esc(hostName(cur))));
+	single.forEach(line);
 	if (!ids.length) card.appendChild(el('div', 'mut', 'No looks yet. A look keeps every layer of this controller: steps, gradients, brightness, names and LED ranges.'));
 	if (parts.length) {
 		card.appendChild(el('div', 'mut', 'Older presets (they change only a part)'));
@@ -1031,6 +1057,7 @@ function openLookSave(id) {
 	const taken = x => Object.keys(presets).some(k => +k !== ren && presets[k] && presets[k].n === x);
 	while (taken('Look ' + n)) n++;
 	card.innerHTML = `<h2>${ren ? 'Rename the look' : 'Save all layers as a look'}</h2><input id="psName" maxlength="32" value="${esc(ren ? presets[ren].n || '' : 'Look ' + n)}">
+		${!ren && hosts.length > 1 ? `<label class="line"><span class="grow">On all linked controllers<span class="mut" style="display:block">Off: only ${esc(hostName(cur))}</span></span><span class="sw"><input type="checkbox" id="psAll" checked><span></span></span></label>` : ''}
 		<div class="line"><button style="flex:1" data-a="cancel">Cancel</button><button class="pri" style="flex:1" data-a="save">Save</button></div>`;
 	const name = gId('psName');
 	card.querySelector('[data-a=cancel]').onclick = () => sh.hidden = true;
@@ -1038,14 +1065,14 @@ function openLookSave(id) {
 		const v = name.value.trim();
 		if (!v || taken(v)) { toast(v ? 'There is already one called ' + v : 'Give it a name', true); return; }
 		e.target.disabled = true;
-		if (await saveLook(ren, v)) sh.hidden = true; else e.target.disabled = false;
+		if (await saveLook(ren, v, !!gId('psAll') && gId('psAll').checked)) sh.hidden = true; else e.target.disabled = false;
 	};
 	sh.hidden = false;
 	name.select();
 }
-// saves what the controller plays now over look id, or as a new one (id 0)
-async function saveLook(id, name) {
-	const host = cur, c = ctl[host];
+// saves what plays now over look id, or as a new one (id 0; wide: of all linked controllers)
+async function saveLook(id, name, wide) {
+	const host = cur, c = ctl[host], lsa = id ? presets[id].lsa || 0 : wide ? newShare() : 0;
 	try {
 		await stepsQueue;
 		if (!(await flushStacks(host))) return false;
@@ -1053,40 +1080,69 @@ async function saveLook(id, name) {
 		const s = LSUI.noTemp(await fetchJson(host, '/json/state', { cache: 'no-store' })), all = await fetchJson(host, '/presets.json', { cache: 'no-store' });
 		if (cur !== host) return false;
 		c.state = s;
-		if (!id) for (id = 1; all[id] && Object.keys(all[id]).length; id++) if (id >= 249) { toast('All presets are in use', true); return false; }
-		const seg = s.seg.map(g => { const o = { id: g.id }; LOOK_SEG.forEach(k => { if (g[k] !== undefined) o[k] = g[k]; }); if (!o.n) o.n = ''; return o; });
-		// layers of another look that this one does not have go away
-		const max = (c.info && c.info.leds && c.info.leds.maxseg) || 32;
-		for (let i = 0; i < max; i++) if (!seg.some(x => x.id === i)) seg.push({ id: i, stop: 0 });
+		if (!id) id = freePs(all);
 		const lsv = looks(c, '').map(g => { const L = layerOf(g); let pal = (L.m || g).pal; if (L.steps.length) { const own = []; eachColour(L.steps, x => own.push(x.pal)); if (own.length && own[0] >= 0) pal = own[0]; } return [g.stop - g.start, pal]; });
-		await postJson(host, '/json/state', { psave: id, n: name, o: true, lsp: ['look'], lsv, on: true, bri: s.bri, seg, ls: hasSeq(c) ? { sq: seqOf(s) } : undefined });
+		await postJson(host, '/json/state', lookBody(c, s, id, name, lsv, lsa));
 		await new Promise(r => setTimeout(r, 300)); // presets.json is written right away for API presets
 		presets = await fetchJson(host, '/presets.json', { cache: 'no-store' });
 		if (!isLook(presets[id])) throw new Error('the controller did not keep it');
 		lookSet(id);
+		const failed = [];
+		if (lsa) await Promise.all(hosts.filter(h => h !== host).map(async h => {
+			try {
+				const c2 = ctl[h];
+				if (!c2.ok || !(await flushStacks(h))) throw 0;
+				const st = LSUI.noTemp(await fetchJson(h, '/json/state', { cache: 'no-store' })), ps = await loadHostPs(h), to = shareId(h, lsa) || freePs(ps);
+				c2.state = st; c2.seqAt = performance.now();
+				await postJson(h, '/json/state', lookBody(c2, st, to, name, looks(c2, '').map(g => [g.stop - g.start, (LSUI.maskOf(g, st.seg) || g).pal]), lsa));
+				await new Promise(r => setTimeout(r, 300));
+				if (!isLook((await loadHostPs(h))[to])) throw 0;
+				lookOf[h] = to;
+			} catch (e) { failed.push(hostName(h)); }
+		}));
 		updLook();
-		toast('Saved ' + name);
+		toast(failed.length ? `Saved ${name}, but not on ${failed.join(', ')}` : 'Saved ' + name, failed.length > 0);
 		return true;
 	} catch (e) { toast('Save failed: ' + e.message, true); return false; }
 }
-// plays look id on the whole controller, dropping changes that were not saved
+// the preset that keeps what controller c plays (its state s) as a look; layers of another look that this one does not have go away
+function lookBody(c, s, id, name, lsv, lsa) {
+	const seg = s.seg.map(g => { const o = { id: g.id }; LOOK_SEG.forEach(k => { if (g[k] !== undefined) o[k] = g[k]; }); if (!o.n) o.n = ''; return o; });
+	const max = (c.info && c.info.leds && c.info.leds.maxseg) || 32;
+	for (let i = 0; i < max; i++) if (!seg.some(x => x.id === i)) seg.push({ id: i, stop: 0 });
+	return { psave: id, n: name, o: true, lsp: ['look'], lsa: lsa || undefined, lsv, on: true, bri: s.bri, seg, ls: hasSeq(c) ? { sq: seqOf(s) } : undefined };
+}
+// plays look id, on all linked controllers when it is theirs, dropping changes that were not saved
 async function playLook(id) {
-	const host = cur, c = ctl[host];
+	const lsa = presets[id] && presets[id].lsa, missed = [];
 	await stepsQueue;
+	const rest = lsa ? hosts.filter(h => h !== cur).map(async h => {
+		try {
+			if (!shareId(h, lsa)) await loadHostPs(h);
+			const k = shareId(h, lsa);
+			if (!k) throw 0;
+			await playLookOn(h, k, hostPs[h]);
+		} catch (e) { missed.push(hostName(h)); }
+	}) : [];
+	await Promise.all([playLookOn(cur, id, presets).catch(() => toast('Could not reach the controller', true))].concat(rest));
+	updLook();
+	if (tab === 'tLayers') updLayers();
+	if (missed.length) toast('Not on ' + missed.join(', '), true);
+}
+async function playLookOn(host, id, presets) {
+	const c = ctl[host];
 	Object.keys(stackTimers).forEach(k => { if (k.startsWith(host + ':')) { clearTimeout(stackTimers[k]); delete stackTimers[k]; } });
 	Object.keys(stacks).forEach(k => { if (k.startsWith(host + ':')) delete stacks[k]; });
 	c.q = null;
-	try {
+	{
 		await postJson(host, '/json/state', { ps: id, ls: { reload: true, sq: presets[id].ls && presets[id].ls.sq ? undefined : { on: 0 } } }); // reload: sliders moved in memory only go back too; a look without a sequence stops it
 		await new Promise(r => setTimeout(r, 400)); // it is applied after the answer
 		const s = LSUI.noTemp(await fetchJson(host, '/json/state', { cache: 'no-store' }));
-		if (cur !== host) return;
-		c.ok = true; c.state = s;
-		lookSet(id);
-		updLook(); updGroups();
-		if (tab === 'tLayers') updLayers();
+		c.ok = true; c.state = s; c.seqAt = performance.now();
+		lookOf[host] = id;
+		if (host === cur) { lookSet(id); updGroups(); }
 		layoutChanged(host, true);
-	} catch (e) { toast('Could not reach the controller', true); }
+	}
 }
 
 // ---------- saved sequences and layer effects ----------
@@ -1097,20 +1153,19 @@ async function playLook(id) {
 */
 const savedList = kind => Object.keys(presets).filter(k => +k > 0 && LSPlay.savedKind(presets[k]) === kind).map(Number);
 const SAVED = { seq: { one: 'sequence', def: 'Sequence' }, lfx: { one: 'effect', def: 'Effect' } };
-// writes preset id (0: a free one) of the current controller; its id, or 0 when it did not work
-async function putSaved(id, body) {
-	const host = cur;
+// writes preset id (0: a free one) of a controller; its id, or 0 when it did not work
+async function putSaved(id, body, host = cur) {
 	try {
 		const all = await fetchJson(host, '/presets.json', { cache: 'no-store' });
-		if (!id) for (id = 1; all[id] && Object.keys(all[id]).length; id++) if (id >= 249) throw new Error('all presets are in use');
+		if (!id) id = freePs(all);
 		await postJson(host, '/json/state', Object.assign({ psave: id, o: true }, body));
 		await new Promise(r => setTimeout(r, 300)); // presets.json is written right away for API presets
 		const now = await fetchJson(host, '/presets.json', { cache: 'no-store' });
 		if (!LSPlay.savedKind(now[id])) throw new Error('the controller did not keep it');
-		if (cur === host) presets = now;
-		toast('Saved ' + body.n + '. Play buttons can use it now.');
+		if (cur === host) presets = now; else hostPs[host] = now;
+		if (cur === host) toast('Saved ' + body.n + '. Play buttons can use it now.');
 		return id;
-	} catch (e) { toast('Save failed: ' + e.message, true); return 0; }
+	} catch (e) { toast('Save failed' + (host === cur ? ': ' : ' on ' + hostName(host) + ': ') + e.message, true); return 0; }
 }
 /*
 	The list of saved ones of a kind: now = the id of the one that plays, use(id) plays one, save(id, name)
@@ -1167,10 +1222,12 @@ function openLayerFx(L) {
 	});
 }
 let seqSaved = {}; // host -> the saved sequence that was started or saved last
-const seqLike = id => { const p = presets[id]; return !!p && LSPlay.savedKind(p) === 'seq' && LSSeq.same(Object.assign({}, p.ls.sq, { on: 1 }), Object.assign(LSSeq.write(seq), { on: 1 })); };
+const seqLike = id => { const p = presets[id]; return !!p && LSPlay.savedKind(p) === 'seq' && LSSeq.same(Object.assign({}, p.ls.sq, { on: 1 }), Object.assign(seqOut()[cur], { on: 1 })); };
 function seqKeep(id, n) {
 	if (LSSeq.isEmpty(LSSeq.write(seq))) { toast('The sequence is empty', true); return 0; }
-	return putSaved(id, { n, lsp: ['seq'], ls: { sq: Object.assign(LSSeq.write(seq), { on: 1 }) } }).then(k => {
+	const out = seqOut(), lsa = seqWide ? (id && presets[id].lsa) || newShare() : undefined, body = h => ({ n, lsp: ['seq'], lsa, ls: { sq: Object.assign(out[h], { on: 1 }) } });
+	if (seqWide) seqHosts().filter(h => h !== cur).forEach(h => loadHostPs(h).then(() => putSaved(shareId(h, lsa), body(h), h)).catch(() => toast('Not saved on ' + hostName(h), true)));
+	return putSaved(id, body(cur)).then(k => {
 		if (!seq.on) seqSend(['on']); // saving a preset also plays it
 		 if (k) { seqSaved[cur] = k; drawSeqSaved(); } return k; });
 }
@@ -1183,13 +1240,9 @@ function drawSeqSaved() {
 	if (box.dataset.key === key) return;
 	box.dataset.key = key;
 	box.innerHTML = '';
-	const b = el('button', 'lkname', `<span><b>${id ? esc(presets[id].n) : 'Not saved yet'}</b><span class="mut">${!id ? 'Save it to start it from a Play button' : same ? 'Saved' : 'Changed, not saved'}</span></span><span class="mut">▾</span>`);
+	const b = el('button', 'lkname', `<span><b>${id ? esc(presets[id].n) : 'Not saved yet'}</b><span class="mut">${!id ? 'Save it to start it from a Play button' : (same ? 'Saved' : 'Changed, not saved') + (presets[id].lsa ? ' · all controllers' : '')}</span></span><span class="mut">▾</span>`);
 	const list = () => openSaved('seq', 'Sequences', same || 0, k => {
-		seq = LSSeq.read(Object.assign({}, presets[k].ls.sq, { on: 1 }));
-		seqSaved[cur] = k; seqPat = ''; seqPage = 0;
-		seqFit();
-		seqSend(null, 0);
-		drawSeq();
+		seqUse(k);
 	}, seqKeep);
 	b.onclick = list;
 	box.appendChild(b);
@@ -1217,6 +1270,9 @@ async function deletePreset(id) {
 	if (!p || !confirm(`Delete "${p.n || id}"?`)) return false;
 	try {
 		await postJson(cur, '/json/state', { pdel: id });
+		if (p.lsa) await Promise.all(others().map(async h => { // its parts elsewhere
+			try { await loadHostPs(h); const k = shareId(h, p.lsa); if (k) { await postJson(h, '/json/state', { pdel: k }); delete hostPs[h][k]; } } catch (e) { toast('Still on ' + hostName(h), true); }
+		}));
 		delete presets[id];
 		updLook();
 		return true;
@@ -1295,7 +1351,7 @@ function updLayers() {
 	(looks, sequence, lists of effects and gradients) is the current controller's; the layers of the
 	others are folded cards, and a tap on one makes its controller the current one and unfolds it.
 */
-function hostHead(h) { const c = ctl[h], d = el('div', 'hosthd', `<div class="dot${c.ok ? ' ok' : ''}"></div><span class="name">${esc(nameOf(h))}</span><span class="mut">${c.ok ? ledCount(c) + ' LEDs' : 'offline'}</span>`); d.dataset.h = h; return d; }
+function hostHead(h) { const c = ctl[h], d = el('div', 'hosthd', `<div class="dot${c.ok ? ' ok' : ''}"></div><span class="name">${esc(hostName(h))}</span><span class="mut">${c.ok ? ledCount(c) + ' LEDs' : 'offline'}</span>`); d.dataset.h = h; return d; }
 const otherSig = h => { const c = ctl[h]; return !c.ok || !c.state ? '' : JSON.stringify(looks(c, '').map(g => [g.id, segName(g), g.on, g.start, g.stop])); };
 function otherHost(box, h) {
 	const c = ctl[h];
@@ -2718,7 +2774,7 @@ function openStepPal(L, step) {
 // copies a layer's steps, effect, gradient and opacity to other layers, on any linked controller
 function openCopy(L) {
 	const sh = gId('saveSheet'), card = sh.querySelector('.card'), others = copyTargets(L);
-	card.innerHTML = `<h2>Copy ${esc(segName(L.g))} to</h2>` + others.map(([h, x], i) => (hosts.length > 1 && (!i || others[i - 1][0] !== h) ? `<div class="mut">${esc(nameOf(h))}</div>` : '') + `<label class="line"><span class="grow">${esc(segName(x))}</span><span class="sw"><input type="checkbox" data-h="${esc(h)}" data-id="${x.id}"${others.length === 1 ? ' checked' : ''}><span></span></span></label>`).join('')
+	card.innerHTML = `<h2>Copy ${esc(segName(L.g))} to</h2>` + others.map(([h, x], i) => (hosts.length > 1 && (!i || others[i - 1][0] !== h) ? `<div class="mut">${esc(hostName(h))}</div>` : '') + `<label class="line"><span class="grow">${esc(segName(x))}</span><span class="sw"><input type="checkbox" data-h="${esc(h)}" data-id="${x.id}"${others.length === 1 ? ' checked' : ''}><span></span></span></label>`).join('')
 		+ '<div class="mut">Replaces what they play. Their names and LEDs stay.</div><div class="line"><button data-a="cancel" style="flex:1">Cancel</button><button class="pri" data-a="ok" style="flex:1">Copy</button></div>';
 	card.querySelector('[data-a=cancel]').onclick = () => sh.hidden = true;
 	card.querySelector('[data-a=ok]').onclick = async e => {
@@ -2740,14 +2796,14 @@ function openCopy(L) {
 						for (const i of used) if (i > 100 && palWas[i] && Array.isArray(stops[i]) && Array.isArray(stops[i][0]) && !(has.names || []).includes(palWas[i])) await saveGrad(h, palWas[i], stops[i]);
 						await selectHost(h);
 						if (!ctl[h].ok || (L.rec && graphFx() < 0)) throw 0;
-					} catch (e2) { missed.push(nameOf(h)); continue; }
-					pal = i => { const j = i < 0 || !palWas[i] ? -1 : palNames.indexOf(palWas[i]); return j >= 0 ? j : i > 100 ? -1 : i; };
+					} catch (e2) { missed.push(hostName(h)); continue; }
+					pal = i => { const j = i < 0 ? -1 : LSUI.samePal(palWas, i, palNames); return j >= 0 ? j : i > 100 ? -1 : i; };
 					look.fx = Math.max(0, fxIndex(fxWas));
 				} else { await selectHost(home); look.fx = src.fx; }
 				for (const id of to.filter(q => q[0] === h).map(q => q[1])) {
 					const was = LSStack.clean({ steps: L.steps, out: L.rec && L.rec.st.out });
 					if (h !== home) eachPal(was.steps, pal);
-					if (!(await stepsRead(id))) { missed.push(nameOf(h)); continue; }
+					if (!(await stepsRead(id))) { missed.push(hostName(h)); continue; }
 					await setSteps(id, was.steps, was.out || null);
 					const g = ctl[cur].state.seg.find(x => x.id === id), m = g && LSUI.maskOf(g, ctl[cur].state.seg), p = i => { const j = pal(i); return j >= 0 ? { pal: j } : {}; };
 					if (g) await segChange([Object.assign({ id, col: src.col }, p(src.pal), fx ? look : {}, m ? {} : { bri })].concat(m ? Object.assign({ id: m.id, bri }, p(top.pal)) : []));
@@ -3598,6 +3654,83 @@ const SEQ_COLORS = [0xFFFFFF, 0xFF2A3C, 0xFF9A1F, 0x18C8FF, 0x8A3CFF], SEQ_PAGE 
 const hasSeq = c => !!(c && c.info && c.info.ls && c.info.ls.seq);
 const seqOf = s => LSSeq.isEmpty(s.ls && s.ls.sq) ? { on: 0 } : LSSeq.write(LSSeq.read(s.ls.sq));
 const cssHex = c => '#' + c.toString(16).padStart(6, '0');
+/*
+	seqWide: the sequence goes over the layers of all linked controllers. Its rows are then named
+	"host<tab>layer" (LSSeq.rowKey), and every change goes to all of them, each getting its own part
+	(LSSeq.share). The first one leads; they keep in step by themselves.
+*/
+let seqWide = false;
+const seqHosts = () => hosts.filter(h => ctl[h].ok && ctl[h].state && hasSeq(ctl[h]));
+const seqRaw = h => ctl[h].state.ls && ctl[h].state.ls.sq;
+const seqKeys = () => seqWide ? [].concat(...seqHosts().map(h => seqNames(ctl[h]).map(n => LSSeq.rowKey(h, n)))) : seqNames(ctl[cur]);
+// {h, n, g}: the layer of a row
+function seqLayer(l) { const h = LSSeq.rowHost(l) || cur, n = seqWide ? LSSeq.rowName(l) : l; return { h, n, g: ctl[h] && ctl[h].state ? looks(ctl[h], '').find(x => segName(x) === n) : null }; }
+// the gradient of the current controller that is called like number id of another one
+const palHere = (h, id) => { const i = h !== cur ? LSUI.samePal(hostPals[h], id, palNames) : -1; return i >= 0 ? i : id; };
+// what each controller gets
+function seqOut() {
+	if (!seqWide) { delete seq.ld; return { [cur]: LSSeq.write(seq) }; }
+	const all = seqHosts(), lead = all[0], info = ctl[lead].info || {};
+	return LSSeq.share(seq, all, lead, info.ip || lead, (h, c) => { const n = h !== cur ? LSUI.samePal(palNames, c & 255, hostPals[h]) : -1; return n >= 0 ? LSSeq.GRAD + n : c; });
+}
+// takes the sequence from the controllers
+function seqLoad() {
+	const q = seqRaw(cur), all = seqHosts();
+	seqWide = !!(q && q.ld) && all.length > 1 && all.includes(cur);
+	seq = seqWide ? LSSeq.gather([[cur, q]].concat(all.filter(h => h !== cur).map(h => [h, seqRaw(h)]))) : LSSeq.read(q);
+}
+// your own gradients in the sequence, where they are missing; then their numbers are read again
+async function seqGrads() {
+	const used = [...new Set([].concat(...seq.rows.map(r => r.b.map(q => LSSeq.gradOf(q.c)))))].filter(i => i > 100 && palNames[i] && palGradient(i)), failed = [];
+	await Promise.all(seqHosts().filter(h => h !== cur).map(async h => {
+		try {
+			if (!hostPals[h]) await loadHostPals(h);
+			const miss = used.filter(i => LSUI.samePal(palNames, i, hostPals[h]) < 0);
+			for (const i of miss) await saveGrad(h, palNames[i], palPrev[i]);
+			if (miss.length) await loadHostPals(h);
+		} catch (e) { failed.push(hostName(h)); }
+	}));
+	if (failed.length) toast('Gradients may differ on ' + failed.join(', '), true);
+}
+// the others stop what they had of it
+function seqLeave() { seqHosts().filter(h => h !== cur).forEach(h => { const q = seqRaw(h); if (q && q.ld) { ctl[h].state.ls = Object.assign({}, ctl[h].state.ls, { sq: undefined }); send(h, { ls: { sq: LSSeq.write(LSSeq.read({})) } }); } }); }
+async function setSeqWide(on) {
+	if (on === seqWide) return;
+	const at = seq.on ? seqPos(ctl[cur]) : null;
+	if (on) {
+		const busy = seqHosts().filter(h => h !== cur && !LSSeq.isEmpty(seqRaw(h)));
+		if (busy.length && !confirm(`Replace the sequence on ${busy.map(hostName).join(', ')}?`)) return;
+		seq.rows.forEach(r => { r.l = LSSeq.rowKey(cur, r.l); });
+		seqWide = true;
+		await seqGrads();
+	} else {
+		seqLeave();
+		seq.rows = seq.rows.filter(r => LSSeq.rowHost(r.l) === cur).map(r => ({ l: LSSeq.rowName(r.l), b: r.b }));
+		seqWide = false;
+	}
+	seqPat = '';
+	seqSend(null, at);
+	drawSeq();
+}
+// plays saved sequence k of the current controller, and its parts on the others
+async function seqUse(k) {
+	const p = presets[k], all = seqHosts(), was = seqWide, wide = !!p.ls.sq.ld && all.length > 1, list = [[cur, p.ls.sq]];
+	if (wide) for (const h of all.filter(x => x !== cur)) {
+		let q = null;
+		try { const ps = await loadHostPs(h), i = shareId(h, p.lsa); q = i ? ps[i].ls.sq : null; } catch (e) {}
+		list.push([h, q]);
+		if (!q) toast('Its part on ' + hostName(h) + ' is missing', true);
+	}
+	if (was && !wide) seqLeave();
+	seqWide = wide;
+	seq = wide ? LSSeq.gather(list) : LSSeq.read(p.ls.sq);
+	seq.on = true;
+	seqSaved[cur] = k; seqPat = ''; seqPage = 0;
+	if (wide) await seqGrads();
+	seqFit();
+	seqSend(null, 0);
+	drawSeq();
+}
 function seqNames(c) { return [...new Set(looks(c, '').slice().sort((a, b) => (a.startY || 0) - (b.startY || 0) || a.start - b.start).map(segName))]; }
 // three pieces of a strip are drawn as rings, first one outside
 const seqRings = c => { const p = stripPieces(c); return p.length > 1 && p.length < 5 ? p.map(g => [g.start, g.stop]) : null; };
@@ -3605,42 +3738,46 @@ function seqPos(c) {
 	const q = c.state.ls && c.state.ls.sq;
 	return q && q.on ? (q.p || 0) + (performance.now() - (c.seqAt || 0)) / 60000 * q.bpm : -1;
 }
-function seqRows() { seqNames(ctl[cur]).forEach(l => { if (!seq.rows.some(r => r.l === l)) seq.rows.push({ l, b: [] }); }); } // a row for every layer, so that Random layer can pick it
+function seqRows() { seqKeys().forEach(l => { if (!seq.rows.some(r => r.l === l)) seq.rows.push({ l, b: [] }); }); } // a row for every layer, so that Random layer can pick it
 let seqSaveT = 0;
 function seqSend(patch, at) { // patch: only these settings; none: everything. at: the beat to be on now
 	if (!patch || patch.includes('r')) seqRows();
 	if (patch && patch.includes('r')) patch = patch.concat('u'); // the unit its times are in
-	const c = ctl[cur], full = LSSeq.write(seq), old = c.state.ls && c.state.ls.sq, p = at != null ? at : seq.on && old && old.on ? seqPos(c) : 0;
-	c.state.ls = Object.assign({}, c.state.ls, { sq: Object.assign({}, full, { p }) });
-	c.seqAt = performance.now();
+	const out = seqOut(), old = seqRaw(cur), p = at != null ? at : seq.on && old && old.on ? seqPos(ctl[cur]) : 0;
 	clearTimeout(seqSaveT); seqSaveT = setTimeout(drawSeqSaved, 150);
-	send(cur, { ls: { sq: Object.assign({}, patch ? Object.assign({}, ...patch.map(k => ({ [k]: full[k] }))) : full, at != null ? { p: at } : null) } });
+	Object.keys(out).forEach(h => {
+		const c = ctl[h], full = out[h];
+		c.state.ls = Object.assign({}, c.state.ls, { sq: Object.assign({}, full, { p }) });
+		c.seqAt = performance.now();
+		send(h, { ls: { sq: Object.assign({}, patch ? Object.assign({}, ...patch.map(k => ({ [k]: full[k] }))) : full, at != null ? { p: at } : null) } });
+	});
 }
 function seqRename(c, was, now) {
 	const q = c.state.ls && c.state.ls.sq;
 	if (!hasSeq(c) || LSSeq.isEmpty(q) || !q.r.some(r => r[0] === was)) return;
-	seq = LSSeq.read(q);
-	seq.rows.forEach(r => { if (r.l === was) r.l = now; });
-	seqSend(['r']);
+	q.r = q.r.map(r => r[0] === was ? [now].concat(r.slice(1)) : r); // on other controllers it is "@" anyway
+	send(cur, { ls: { sq: { u: q.u, r: q.r } } });
 }
 function seqCard(c) {
 	const q = c.state.ls && c.state.ls.sq, none = LSSeq.isEmpty(q), card = el('div', 'card');
-	card.innerHTML = `<div class="line"><button class="lhead"><span class="name">Sequence</span><span class="mut">${none ? 'Light the layers one after another' : `${q.n} beats · ${Math.round(q.bpm)} BPM`}</span></button>
+	card.innerHTML = `<div class="line"><button class="lhead"><span class="name">Sequence</span><span class="mut">${none ? 'Light the layers one after another' + (seqHosts().length > 1 ? ', also across controllers' : '') : `${q.n} beats · ${Math.round(q.bpm)} BPM` + (q.ld ? ' · all controllers' : '')}</span></button>
 		${none ? '' : `<label class="sw" title="On or off"><input type="checkbox"${q.on ? ' checked' : ''}><span></span></label>`}<button class="lchev" aria-label="Edit the sequence">›</button></div>`;
 	card.querySelector('.lhead').onclick = card.querySelector('.lchev').onclick = openSeq;
 	const sw = card.querySelector('.sw input');
-	if (sw) sw.onchange = () => { seq = LSSeq.read(c.state.ls.sq); seq.on = sw.checked; seqSend(['on']); };
+	if (sw) sw.onchange = () => { seqLoad(); seq.on = sw.checked; seqSend(['on']); };
 	return card;
 }
 function seqFill(kind) {
-	const p = LSSeq.pattern(kind, seqNames(ctl[cur]), seqBrush, seq.n, seqUnit);
+	const p = LSSeq.pattern(kind, seqKeys(), seqBrush, seq.n, seqUnit);
 	seq.n = p.n; seq.rows = p.rows; seqPat = kind; seqPage = 0;
 }
 // the coarsest squares that fit what is there
 function seqFit() { seqUnit = LSSeq.TICKS; seq.rows.forEach(r => r.b.forEach(q => { while (q.s % seqUnit || q.len % seqUnit) seqUnit /= 2; })); }
 function openSeq() {
-	const c = ctl[cur];
-	seq = LSSeq.read(c.state.ls && c.state.ls.sq);
+	seqLoad();
+	const all = seqHosts();
+	if (all.length > 1) all.filter(h => h !== cur && !hostPals[h]).forEach(h => loadHostPals(h).then(() => { if (!gId('seqSheet').hidden && !seqDrag) drawSeqGrid(); }).catch(() => {}));
+	if (all.length > 1 && all.every(h => LSSeq.isEmpty(seqRaw(h)))) { seqWide = true; seq.rows = []; } // a first one goes over all of them
 	seqPat = ''; seqPage = 0; seqMerge = false;
 	seqFit();
 	if (!seq.rows.length) { seqFill('down'); seq.on = true; seqSend(); }
@@ -3651,19 +3788,21 @@ function openSeq() {
 }
 function closeSeq() {
 	gId('seqSheet').hidden = true;
-	if (seqLive) { seqLive.stop(); seqLive = null; }
+	if (seqLive) { seqLive.forEach(l => l.stop()); seqLive = null; }
 	if (tab === 'tLayers') updLayers();
 	lookSoon();
 }
 const seqSparks = cs => [['25% 30%', 2], ['65% 20%', 2], ['45% 65%', 3], ['82% 72%', 2]].map(([at, r], i) => `radial-gradient(circle at ${at}, ${cs[i]} 0 ${r}px, transparent ${r + 1}px)`).join(', ') + ', #17191f';
+// the gradient a layer shows, as the current controller numbers it
+const seqPal = (h, g) => h === cur ? layerPal(g) : palHere(h, (LSUI.maskOf(g, ctl[h].state.seg) || g).pal);
 // the picture of layer l's own colors
 function seqOwnBg(l) {
-	const g = looks(ctl[cur], '').find(x => segName(x) === l);
-	return (g && palCssFor(layerPal(g), g)) || SEQ_OWN_BG;
+	const { h, g } = seqLayer(l), pal = g ? seqPal(h, g) : -1;
+	return (g && palCssFor(pal, g)) || SEQ_OWN_BG;
 }
 // the picture of a block q in the row of layer l
 function seqKindBg(q, l) {
-	const S = LSSeq, own = q.c === S.LAYER, seg = own && looks(ctl[cur], '').find(x => segName(x) === l), pal = seg ? layerPal(seg) : -1, id = palGradient(pal) ? pal : S.gradOf(q.c);
+	const S = LSSeq, own = q.c === S.LAYER, at = own && seqLayer(l), seg = at && at.g, pal = seg ? seqPal(at.h, seg) : -1, id = palGradient(pal) ? pal : S.gradOf(q.c);
 	if (id >= 0 && S.hasColor(q.k)) { // the gradient under the shape of the kind
 		const g = (palGradient(id) || 'var(--s2)').replace('90deg', q.d === 1 && S.hasWay(q.k) ? '270deg' : '90deg');
 		if (q.k === S.SOLID) return g;
@@ -3683,12 +3822,14 @@ function seqKindBg(q, l) {
 	}
 }
 function drawSeq() {
-	const c = ctl[cur], box = gId('seqIn'), rings = seqRings(c);
-	if (seqLive) { seqLive.stop(); seqLive = null; }
+	const c = ctl[cur], box = gId('seqIn'), rings = seqRings(c), all = seqHosts(), shown = seqWide ? all : [cur];
+	if (seqLive) { seqLive.forEach(l => l.stop()); seqLive = null; }
 	box.innerHTML = `<div class="top"><button class="icon" data-a="back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg></button>
 		<div><h1>Sequence</h1><div class="mut" id="seqHint"></div></div><button data-a="play"></button></div>
 		<div id="seqSaved"></div>
-		<div id="seqView"><canvas class="live"></canvas></div>
+		${all.length > 1 ? `<div class="modes" id="seqWho"><button data-w="0">${esc(hostName(cur))}</button><button data-w="1">All controllers</button></div>` : ''}
+		<div id="seqView">${shown.map(() => '<canvas class="live"></canvas>').join('')}</div>
+		${seqWide && all.some(h => ctl[h].info.ls.seq < 2) ? `<div class="mut">${esc(all.filter(h => ctl[h].info.ls.seq < 2).map(hostName).join(', '))} needs the new LEDshift firmware to stay on the beat with the others.</div>` : ''}
 		<div id="seqTempo"><button data-a="slow" aria-label="1 BPM slower">−</button><button id="seqTap" aria-label="Tap tempo"><b></b><span>Tap to the beat</span></button><button data-a="fast" aria-label="1 BPM faster">+</button></div>
 		<div class="chips" id="seqPats"></div>
 		<div class="line"><span class="mut" style="width:34px">Grid</span><div id="seqUnits"></div></div><div id="seqGrid"></div>
@@ -3698,7 +3839,9 @@ function drawSeq() {
 		<div class="line"><span class="mut grow">Beats in the loop</span><button data-a="less" aria-label="One beat less" style="width:48px;padding:0;font-size:20px">−</button><b id="seqN" style="min-width:22px;text-align:center"></b><button data-a="more" aria-label="One beat more" style="width:48px;padding:0;font-size:20px">+</button></div>
 		<div class="sqkinds"></div><label class="line" id="seqFireRow"><span class="grow">Fire<span class="mut" style="display:block">White-hot head, flickering tail, sparks left behind</span></span><span class="sw"><input type="checkbox" id="seqFire"><span></span></span></label><div class="sqways"></div><div class="sqcols"></div><div id="seqShadeRow"><input type="range" id="seqShade" min="0" max="255" aria-label="Color from the gradient"></div><div id="seqVals" style="display:grid;gap:4px"></div>
 		<div class="pairbtns"><button data-a="clear">Clear</button></div>`;
-	seqLive = LSLive.attach(box.querySelector('canvas'), cur, { len: ledCount(c), maxH: Math.max(120, Math.min(210, innerHeight * 0.24)), stripH: 34, rings: rings, view: LSUI.get().bgView });
+	const cvs = box.querySelectorAll('#seqView canvas'), tall = Math.max(120, Math.min(210, innerHeight * 0.24));
+	seqLive = shown.map((h, i) => LSLive.attach(cvs[i], h, { len: ledCount(ctl[h]), maxH: shown.length > 1 ? tall * 0.7 : tall, stripH: 34, rings: seqRings(ctl[h]) && seqRings(ctl[h]).length > 2 ? seqRings(ctl[h]) : h === cur ? rings : null, view: LSUI.get().bgView }));
+	if (gId('seqWho')) gId('seqWho').querySelectorAll('button').forEach(b => { b.classList.toggle('on', !!+b.dataset.w === seqWide); b.onclick = () => setSeqWide(!!+b.dataset.w); });
 	const act = (a, fn) => { box.querySelector(`[data-a=${a}]`).onclick = fn; };
 	act('back', () => { if (history.state && history.state.fx) history.back(); else closeSeq(); });
 	act('play', () => { seq.on = !seq.on; seqSend(['on']); drawSeqTop(); });
@@ -3726,7 +3869,7 @@ function drawSeq() {
 	};
 	act('slow', () => nudge(-1)); act('fast', () => nudge(1));
 	const pats = gId('seqPats');
-	[['down', rings ? 'Inward' : 'Down'], ['up', rings ? 'Outward' : 'Up'], ['back', 'Back and forth'], ['random', 'Random'], ['all', 'All together']].forEach(([k, n]) => {
+	[['down', rings && !seqWide ? 'Inward' : 'Down'], ['up', rings && !seqWide ? 'Outward' : 'Up'], ['back', 'Back and forth'], ['random', 'Random'], ['all', 'All together']].forEach(([k, n]) => {
 		const b = el('button', '', n); b.dataset.k = k;
 		b.onclick = () => { seqFill(k); seq.on = true; seqSend(); drawSeqTop(); drawSeqGrid(); };
 		pats.appendChild(b);
@@ -3761,8 +3904,11 @@ function drawSeqGrid() {
 	const box = gId('seqGrid'), T = LSSeq.TICKS, from = seqPage * SEQ_PAGE * seqUnit, cnt = Math.min(SEQ_PAGE, seqCells() - seqPage * SEQ_PAGE), span = cnt * seqUnit;
 	box.innerHTML = '';
 	drawSeqMap(from, span);
-	seqNames(ctl[cur]).forEach(l => {
-		const row = el('div', 'sqrow', `<span>${esc(l)}</span>`), cells = el('div', 'sqcells');
+	let last = '';
+	seqKeys().forEach(l => {
+		const at = LSSeq.rowHost(l);
+		if (at !== last) { last = at; box.appendChild(el('div', 'mut', esc(hostName(at)))); }
+		const row = el('div', 'sqrow', `<span>${esc(seqWide ? LSSeq.rowName(l) : l)}</span>`), cells = el('div', 'sqcells');
 		cells.dataset.l = l; cells.style.gridTemplateColumns = `repeat(${cnt}, minmax(0, 1fr))`;
 		for (let i = 0; i < cnt; i++) { const x = el('i', (from + i * seqUnit) % (seqUnit < T ? T : 4 * T) === 0 ? 'beat' : ''); x.dataset.s = from + i * seqUnit; cells.appendChild(x); }
 		seqBlocks(l).forEach(q => {
@@ -3777,7 +3923,7 @@ function drawSeqGrid() {
 	});
 }
 function drawSeqMap(from, span) {
-	const box = gId('seqMap'), all = seq.n * LSSeq.TICKS, names = seqNames(ctl[cur]), h = Math.max(6, Math.min(12, 40 / names.length));
+	const box = gId('seqMap'), all = seq.n * LSSeq.TICKS, names = seqKeys(), h = Math.max(4, Math.min(12, 40 / names.length));
 	box.innerHTML = '';
 	box.style.height = h * names.length + 8 + 'px';
 	for (let i = 1; i < seq.n; i++) { const u = el('u'); u.style.left = i / seq.n * 100 + '%'; box.appendChild(u); }
@@ -3817,7 +3963,9 @@ function bindSeqGrid() {
 			setSeqBlocks(d.l, b);
 		}
 		if (seq.rows.reduce((a, r) => a + r.b.length, 0) > LSSeq.MAX_BLOCKS) { setSeqBlocks(d.l, d.was); toast(`A sequence holds ${LSSeq.MAX_BLOCKS} blocks`, true); drawSeqGrid(); return; }
-		seqPat = ''; seqSend(['r']); drawSeqTop(); drawSeqGrid(); drawSeqVals();
+		seqPat = ''; drawSeqTop(); drawSeqGrid(); drawSeqVals();
+		const own = LSSeq.gradOf(seqBrush.c);
+		if (seqWide && own > 100 && seqHosts().some(h => h !== cur && LSUI.samePal(palNames, own, hostPals[h]) < 0)) seqGrads().then(() => seqSend(['r'])); else seqSend(['r']);
 	};
 	box.onpointercancel = () => { const d = seqDrag; seqDrag = null; if (d && d.joined) { setSeqBlocks(d.l, d.was); drawSeqGrid(); } };
 }
@@ -3920,7 +4068,7 @@ function drawSeqBrush() {
 	if (seqBrush.k >= LSSeq.WIPE && seqBrush.k !== LSSeq.FIRE) { // the layer itself as the paint
 		const b = el('button', seqBrush.c === LSSeq.LAYER ? 'on' : ''); 
 		// a band for each layer, in its own gradient
-		const all = seqNames(ctl[cur]), h = 100 / all.length;
+		const all = seqKeys(), h = 100 / all.length;
 		b.style.background = all.map((l, i) => { const g = seqOwnBg(l); return `${/gradient/.test(g) ? g : `linear-gradient(${g},${g})`} 0 ${all.length > 1 ? i / (all.length - 1) * 100 : 0}%/100% ${h + 1}% no-repeat`; }).join(',');
 		b.setAttribute('aria-label', 'The layer\'s own effect');
 		b.onclick = () => { if (seq.am > 0.9) { seq.am = SEQ_DIM; seqSend(['am']); drawSeqVals(); toast('The layers are dimmed between beats, so their own effect stands out'); } pick(LSSeq.LAYER); };
@@ -4315,6 +4463,7 @@ function recordFx(card) {
 async function selectHost(h) {
 	if (h === cur || !ctl[h]) return;
 	await flushStacks(cur);
+	hostPs[cur] = presets;
 	cur = h; curSeg = 0;
 	await refresh(h);
 	await loadLists(h);
@@ -4351,11 +4500,13 @@ async function init() {
 	showTab({ '#settings': 'tSet', '#schedule': 'tSched', '#controllers': 'tLights' }[location.hash] || 'tLayers');
 	useNewGraph();
 	useNodeStep();
+	loadOthers();
 	setInterval(async () => {
 		if (document.hidden) return;
 		if (tab === 'tLayers' && hosts.length > 1 && !opening) { // what the others play now
-			const rest = hosts.filter(h => h !== cur && !ctl[h].busy);
+			const rest = hosts.filter(h => h !== cur && !ctl[h].busy && !ctl[h].q);
 			await Promise.all(rest.map(refresh));
+			updLook();
 			if (tab === 'tLayers' && !opening && rest.some(h => h !== cur && ctl[h] && ctl[h].shown !== otherSig(h))) updLayers();
 		}
 		if (tab !== 'tLights') return;
