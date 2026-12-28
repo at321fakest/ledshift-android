@@ -1628,13 +1628,14 @@ function start(HOST, KEY, SEED) {
 			leds.forEach((c, i) => {
 				if (!paint[i]) return;
 				const old = Math.max(0, Math.min(1, -Math.log((paint[i] + rest) / (1 + rest)) / 3)), to = lut ? paintColor(lut, old) : [255, 255, 255], a = lut ? 1 - old * old : paint[i];
-				leds[i] = c.map((v, k) => v + (to[k] - v) * a);
+				const lit = 1 - ptOf().vb * (((paintRate[i] || 0) * 977) % 1); // each LED its own share of the brightness
+				leds[i] = c.map((v, k) => v + (to[k] * lit - v) * a);
 			});
 		}
 		if (!S.on) leds.forEach(c => c.fill(0));
 		return leds;
 	}
-	const ptOf = () => Object.assign({ fa: 2, sp: 0.3, lp: 1, pa: -1, rv: 0, de: 0.5, va: 0, wh: 0, wf: 0.5, cy: 0.25, rp: 0, rn: 3, rs: 0.8, rr: 1 }, S.pt); // how the paint fades
+	const ptOf = () => Object.assign({ fa: 2, sp: 0.3, lp: 1, pa: -1, rv: 0, de: 0.5, va: 0, vb: 0, wh: 0, wf: 0.5, cy: 0.25, rp: 0, rn: 3, rs: 0.8, rr: 1 }, S.pt); // how the paint fades
 	let ptPhase = 0; // where the gradient of the paint is, 0 to 2 (there and back)
 	// paint of that age (0 fresh, 1 gone): white first, then the moving gradient
 	function paintColor(lut, old) {
@@ -1737,7 +1738,7 @@ function start(HOST, KEY, SEED) {
 			}
 			if (o.ls.pt) {
 				S.pt = Object.assign({}, ptOf());
-				[['fa', 10], ['sp', 1], ['de', 1], ['va', 1], ['rn', 8], ['rs', 3], ['rr', 1], ['wh', 1], ['wf', 1], ['cy', 2]].forEach(([k, hi]) => { if (isFinite(o.ls.pt[k])) S.pt[k] = Math.max(0, Math.min(hi, +o.ls.pt[k])); });
+				[['fa', 10], ['sp', 1], ['de', 1], ['va', 1], ['vb', 1], ['rn', 8], ['rs', 3], ['rr', 1], ['wh', 1], ['wf', 1], ['cy', 2]].forEach(([k, hi]) => { if (isFinite(o.ls.pt[k])) S.pt[k] = Math.max(0, Math.min(hi, +o.ls.pt[k])); });
 				['lp', 'rv', 'rp'].forEach(k => { if (o.ls.pt[k] != null) S.pt[k] = o.ls.pt[k] ? 1 : 0; });
 				if (o.ls.pt.pa != null) S.pt.pa = Math.max(-1, Math.min(255, o.ls.pt.pa | 0));
 				if (o.ls.pt.clr) paint.length = 0;

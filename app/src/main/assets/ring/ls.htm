@@ -864,7 +864,7 @@ async function paintShare() {
 		} catch (e) { failed.push(hostName(h)); }
 	}));
 	if (cur !== host) return;
-	['pa', 'fa', 'sp', 'de', 'va', 'wh', 'wf', 'cy', 'rp', 'rn', 'rs', 'rr', 'rv'].forEach(k => { if (pt[k] != null) paintPut(k, pt[k]); });
+	['pa', 'fa', 'sp', 'de', 'va', 'vb', 'wh', 'wf', 'cy', 'rp', 'rn', 'rs', 'rr', 'rv'].forEach(k => { if (pt[k] != null) paintPut(k, pt[k]); });
 	if (failed.length) toast('The gradient may differ on ' + failed.join(', '), true);
 }
 const canPaint = c => !!(c && c.info && c.info.ls && c.info.ls.pt && c.state && c.state.ls && c.state.ls.pt) && LSUI.get().live !== false;
@@ -907,6 +907,7 @@ function drawPaintVals() {
 		valueRow({ label: 'Decay %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().de, v => put('de', v)),
 		valueRow({ label: 'Var. decay %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().va, v => put('va', v)),
 		valueRow({ label: 'Spread %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().sp, v => put('sp', v)));
+	if (pt().vb != null) box.append(valueRow({ label: 'Var. bright %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().vb, v => put('vb', v))); // since firmware build 113
 	if (seqRings(ctl[cur])) {
 		const lp = el('label', 'line', '<span class="grow">Closed rings<span class="mut" style="display:block">Paint flows on where a ring starts and ends</span></span><span class="sw"><input type="checkbox"><span></span></span>'), sw = lp.querySelector('input');
 		sw.checked = !!pt().lp;

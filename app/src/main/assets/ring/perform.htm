@@ -2256,7 +2256,7 @@ function openPick(w, key, at, done, stay) {
 		['opacity', 'pal', 'tm'].forEach(a => line(LSPlay.mapAim(h, '*', a)));
 		if (hosts.some(x => conns[x] && conns[x].state && conns[x].state.ls && conns[x].state.ls.pt)) {
 			box.appendChild(mk('h3', '', 'Paint'));
-			['ptfa', 'ptde', 'ptva', 'ptsp', 'ptcy', 'ptwh', 'ptwf', 'ptrn', 'ptrs', 'ptrr'].forEach(a => line(LSPlay.mapAim(h, '*', a)));
+			['ptfa', 'ptde', 'ptva', 'ptvb', 'ptsp', 'ptcy', 'ptwh', 'ptwf', 'ptrn', 'ptrs', 'ptrr'].forEach(a => line(LSPlay.mapAim(h, '*', a)));
 		}
 		if (hosts.some(x => conns[x] && !LSSeq.isEmpty(seqOf(conns[x])))) {
 			box.appendChild(mk('h3', '', 'Sequence'));

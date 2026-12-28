@@ -40,6 +40,7 @@
 		ptsp: { n: 'Paint spread', lo: 0, hi: 1, unit: 100, digits: 0, all: true, pt: 'sp' },
 		ptde: { n: 'Paint decay', lo: 0, hi: 1, unit: 100, digits: 0, all: true, pt: 'de' },
 		ptva: { n: 'Paint var. decay', lo: 0, hi: 1, unit: 100, digits: 0, all: true, pt: 'va' },
+		ptvb: { n: 'Paint var. brightness', lo: 0, hi: 1, unit: 100, digits: 0, all: true, pt: 'vb' },
 		ptrn: { n: 'Ripple rings', lo: 1, hi: 8, unit: 1, digits: 0, all: true, pt: 'rn' },
 		ptrs: { n: 'Ripple speed', lo: 0.1, hi: 3, unit: 1, digits: 2, all: true, pt: 'rs' },
 		ptrr: { n: 'Ripple reach', lo: 0.05, hi: 1, unit: 100, digits: 0, all: true, pt: 'rr' },
