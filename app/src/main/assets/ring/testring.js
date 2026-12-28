@@ -851,7 +851,12 @@ self.TEST_SEEDS = { testring: Object.assign({"v":1,"files":{"lsg31.json":"{\"v\"
 	  u    16: times in r are in 1/16 of a beat (ticks)
 	  r    [[layer name, block, color, block, color, ...], ...], block = start + 256 * length + 131072 * kind
 	       (without u, from 0.5.0 and 0.5.1: [name, start, length, kind, color, ...] in whole beats)
-	  p    where it is, in beats (only in what the controller sends)
+	  p    where it is, in beats since it was started (only in what the controller sends, and to move it there)
+	  nm   its name                                 mu   1: this one is left out for now
+	  x    [SEQ, ...] up to 3 more sequences that play on top of this one, each over the ones before it. They have
+	       no on, bpm, p and ld: those of the first count for all, so they stay on one beat, each with its own
+	       number of beats. To change only some settings of number i (1 to 3): {"x": {"i": {...}}}
+	  od   [[layer name, i, i, ...], ...] layers that have another order: numbers (0 = the first), lowest first
 	  ld   only in a sequence over several controllers, which run it in step: "*" on the one that leads, else
 	       that one's address. All have all rows; one of a layer that is elsewhere is called "@" (share(), gather())
 
@@ -872,6 +877,7 @@ self.TEST_SEEDS = { testring: Object.assign({"v":1,"files":{"lsg31.json":"{\"v\"
 })(typeof self !== 'undefined' ? self : this, function () {
 	'use strict';
 	const MAX_STEPS = 16, MAX_ROWS = 16, MAX_BLOCKS = 256, MAX_HZ = 15, TICKS = 16; // as in ls_seq.h
+	const MAX_SEQS = 4, SHARED = ['bpm', 'on'];
 	const MAX_STAGES = 8, MIN_HOLD = 0.025; // blocks of a layer that still show at once (the latest); a flash lasts at least one frame
 	const SOLID = 0, STROBE = 1, OWN = 2, DARK = 3;
 	const WIPE = 4, COMET = 5, FIRE = 6, SPARKLE = 7, LAYER = 0x1000000, GRAD = 0x2000000;
@@ -882,18 +888,32 @@ self.TEST_SEEDS = { testring: Object.assign({"v":1,"files":{"lsg31.json":"{\"v\"
 	const WAYS = ['Forward', 'Backward', 'From middle', 'To middle'];
 	const hasColor = k => k !== OWN && k !== DARK, hasWay = k => k >= WIPE && k <= FIRE;
 	// [lowest, highest, default] of each setting
-	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], am: [0, 1, 1], sr: [1, 8, 4], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1], bl: [0, 4, 0], bs: [0, 1, 0.5] };
+	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], am: [0, 1, 1], sr: [1, 8, 4], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1], bl: [0, 4, 0], bs: [0, 1, 0.5], mu: [0, 1, 0] };
 	const BLEND_START = [0.5, 0.5, 0.4, 0.5, 1]; // the strength each starts with: a full white added to anything is only white
 	const num = (v, [lo, hi, def]) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
 	const clone = b => b.map(q => Object.assign({}, q));
 
 	// SEQ from the state, a look or a file into {on, n, ..., rows}; anything missing or wrong gets its default
+	// x: the ones on top of it, whose on and bpm are those of the first; od: {layer: numbers}
 	function read(q) {
 		q = q && typeof q === 'object' ? q : {};
-		const s = { on: !!q.on, rows: [] };
+		const s = one(q);
+		s.on = !!q.on;
+		s.x = (Array.isArray(q.x) ? q.x : []).slice(0, MAX_SEQS - 1).map(o => {
+			const e = one(o && typeof o === 'object' ? o : {});
+			SHARED.forEach(k => Object.defineProperty(e, k, { enumerable: true, get: () => s[k], set: v => { s[k] = v; } }));
+			return e;
+		});
+		s.od = {};
+		(Array.isArray(q.od) ? q.od : []).forEach(o => { if (Array.isArray(o)) setOrder(s, String(o[0]), o.slice(1)); });
 		if (typeof q.ld === 'string' && /^(\*|[\w.-]+(:\d+)?)$/.test(q.ld) && q.ld.length < 40) s.ld = q.ld;
+		return s;
+	}
+	const all = s => [s].concat(s.x || []);
+	function one(q) {
+		const s = { rows: [], nm: typeof q.nm === 'string' ? q.nm.slice(0, 32) : '' };
 		Object.keys(RANGE).forEach(k => { s[k] = num(q[k], RANGE[k]); });
-		s.n = Math.round(s.n); s.sr = Math.round(s.sr); s.rn = Math.round(s.rn); s.nr = Math.round(s.nr); s.bl = Math.round(s.bl);
+		s.n = Math.round(s.n); s.sr = Math.round(s.sr); s.rn = Math.round(s.rn); s.nr = Math.round(s.nr); s.mu = Math.round(s.mu); s.bl = Math.round(s.bl);
 		(Array.isArray(q.r) ? q.r : []).slice(0, MAX_ROWS).forEach(r => {
 			if (!Array.isArray(r)) return;
 			const b = [];
@@ -915,19 +935,88 @@ self.TEST_SEEDS = { testring: Object.assign({"v":1,"files":{"lsg31.json":"{\"v\"
 	const round = v => Math.round(v * 1000) / 1000;
 	// the other way round, for the controller; rows without blocks go too: they are layers to pick from
 	function write(s) {
-		const q = { on: s.on ? 1 : 0 };
-		Object.keys(RANGE).forEach(k => { q[k] = round(s[k]); });
-		q.u = TICKS;
+		const left = { n: MAX_BLOCKS }, q = Object.assign({ on: s.on ? 1 : 0 }, writeOne(s, left)), od = Object.keys(s.od || {});
 		if (s.ld) q.ld = s.ld;
-		let left = MAX_BLOCKS;
-		q.r = s.rows.slice(0, MAX_ROWS).map(r => { const b = r.b.slice(0, left); left -= b.length; return [r.l].concat(...b.map(x => [x.s + 256 * x.len + 131072 * (x.k + 8 * (x.d || 0)), x.c])); });
+		if (s.x && s.x.length) {
+			q.x = s.x.map(e => { const o = writeOne(e, left); SHARED.forEach(k => { delete o[k]; }); return o; });
+			if (od.length) q.od = od.map(l => [l].concat(s.od[l]));
+		}
 		return q;
 	}
-	const isEmpty = q => !q || !Array.isArray(q.r) || !q.r.some(r => Array.isArray(r) && r.length > 1);
+	function writeOne(s, room) {
+		const q = {};
+		Object.keys(RANGE).forEach(k => { if (k !== 'mu' || s.mu) q[k] = round(s[k]); });
+		if (s.nm) q.nm = s.nm;
+		q.u = TICKS;
+		let left = room.n;
+		q.r = s.rows.slice(0, MAX_ROWS).map(r => { const b = r.b.slice(0, left); left -= b.length; return [r.l].concat(...b.map(x => [x.s + 256 * x.len + 131072 * (x.k + 8 * (x.d || 0)), x.c])); });
+		room.n = left;
+		return q;
+	}
+	const filled = q => !!q && Array.isArray(q.r) && q.r.some(r => Array.isArray(r) && r.length > 1);
+	const isEmpty = q => !filled(q) && !(q && Array.isArray(q.x) && q.x.some(filled));
+	// is this message a whole SEQ, and not only some settings of one
+	const isWhole = q => !!q.r && q.bpm != null && q.n != null;
+	// SEQ q after message m: settings that m leaves out stay
+	function patched(q, m) {
+		const o = Object.assign({}, q, m);
+		if (isWhole(m)) ['x', 'od', 'ld', 'nm', 'mu'].forEach(k => { if (m[k] === undefined) delete o[k]; });
+		else if (m.x && !Array.isArray(m.x)) {
+			const was = (q && q.x) || {}, put = (e, i) => Object.assign({}, e, m.x[i]);
+			if (Array.isArray(was)) o.x = was.map((e, i) => put(e, i + 1));
+			else { o.x = Object.assign({}, was); Object.keys(m.x).forEach(i => { o.x[i] = put(was[i], i); }); }
+		}
+		return o;
+	}
+
+	// ---------- several on top of each other ----------
+	// the numbers of the sequences as they lie on this layer, lowest first; one that its own order does not know goes on top
+	function order(s, layer) {
+		const n = all(s).length, own = ((s.od || {})[layer] || []).filter(i => i < n);
+		return own.concat([...Array(n).keys()].filter(i => !own.includes(i)));
+	}
+	function setOrder(s, layer, list) {
+		const own = [...new Set(list)].filter(i => Number.isInteger(i) && i >= 0 && i <= s.x.length);
+		delete s.od[layer];
+		if (order(Object.assign({}, s, { od: { [layer]: own } }), layer).some((v, i) => v !== i)) s.od[layer] = own;
+	}
+	// the sequences in another order: list = their numbers now, lowest first; one that is not in it goes
+	function restack(s, list) {
+		const q = write(s), parts = [q].concat(q.x || []), rest = parts.map(p => { const o = Object.assign({}, p); ['on', 'bpm', 'ld', 'x', 'od'].forEach(k => { delete o[k]; }); return o; });
+		if (!list.length) return read({ bpm: s.bpm });
+		const o = Object.assign({}, rest[list[0]], { on: q.on, bpm: q.bpm, x: list.slice(1).map(i => rest[i]) });
+		if (q.ld) o.ld = q.ld;
+		o.od = (q.od || []).map(([l, ...own]) => [l].concat(own.map(i => list.indexOf(i)).filter(i => i >= 0)));
+		return read(o);
+	}
+	// gives every layer another name, fn(name), in all of them; those that get null go
+	function rekey(s, fn) {
+		all(s).forEach(e => { e.rows = e.rows.map(r => ({ l: fn(r.l), b: r.b })).filter(r => r.l != null); });
+		const od = {};
+		Object.keys(s.od).forEach(l => { const to = fn(l); if (to != null) od[to] = s.od[l]; });
+		s.od = od;
+		return s;
+	}
+	// where a loop of n beats is, beats after the start: {pos, loop} as stages() takes them
+	const place = (beats, n) => { const loop = Math.floor(beats / n); return { pos: loop ? n + beats - loop * n : beats, loop }; };
+	/*
+		What all of them do at one moment: gives a function (layer) -> [[s, stages], ...], lowest first, for
+		led() and onto() one after another.
+	*/
+	function frame(s, beats, seed, grad) {
+		const list = all(s), rnd = [];
+		return layer => order(s, layer).map(i => {
+			const e = list[i], r = e.rows.findIndex(x => x.l === layer), { pos, loop } = place(beats, e.n);
+			if (e.mu || r < 0 || !e.rows.some(x => x.b.length)) return null;
+			if (e.rn) return [e, (rnd[i] || (rnd[i] = randomStages(e, pos, loop, seed + i * SEED_STEP, grad)))[r]];
+			return e.rows[r].b.length ? [e, stages(e, e.rows[r].b, pos, grad, loop)] : null;
+		}).filter(Boolean);
+	}
+	const SEED_STEP = 101; // each has its own luck
 	// do two SEQs play the same; one that is off is the same as none
 	function same(a, b) {
 		const A = isEmpty(a) || !a.on, B = isEmpty(b) || !b.on;
-		const plain = q => { const s = read(q); if (!s.bl) s.bs = 0.5; if (!s.rn) { s.rows = s.rows.filter(r => r.b.length); s.nr = 0; } return JSON.stringify(write(s)); };
+		const plain = q => { const s = read(q), od = s.od; all(s).forEach(e => { if (!e.bl) e.bs = 0.5; if (!e.rn) { e.rows = e.rows.filter(r => r.b.length); e.nr = 0; } }); s.od = {}; Object.keys(od).sort().forEach(l => { s.od[l] = order(Object.assign({}, s, { od }), l); }); return JSON.stringify(write(s)); };
 		return A || B ? A && B : plain(a) === plain(b);
 	}
 
@@ -943,16 +1032,21 @@ self.TEST_SEEDS = { testring: Object.assign({"v":1,"files":{"lsg31.json":"{\"v\"
 	function share(s, hosts, lead, address, pal) {
 		const out = {};
 		hosts.forEach(h => {
-			out[h] = write(Object.assign({}, s, { ld: h === lead ? '*' : address, rows: s.rows.map(r => ({ l: rowHost(r.l) === h ? rowName(r.l) : ELSEWHERE, b: r.b.map(q => pal && q.c >= GRAD ? Object.assign({}, q, { c: pal(h, q.c) }) : q) })) }));
+			const od = {}, part = e => Object.assign({}, e, { rows: e.rows.map(r => ({ l: rowHost(r.l) === h ? rowName(r.l) : ELSEWHERE, b: r.b.map(q => pal && q.c >= GRAD ? Object.assign({}, q, { c: pal(h, q.c) }) : q) })) });
+			Object.keys(s.od || {}).forEach(l => { if (rowHost(l) === h) od[rowName(l)] = s.od[l]; });
+			out[h] = write(Object.assign(part(s), { ld: h === lead ? '*' : address, x: (s.x || []).map(part), od }));
 		});
 		return out;
 	}
 	function gather(list) {
 		const s = read(list[0][1]);
-		s.rows.forEach((r, i) => {
-			const own = list.find(([, q]) => q && q.ld && Array.isArray(q.r) && q.r.length === s.rows.length && q.r[i][0] !== ELSEWHERE);
-			if (own) r.l = rowKey(own[0], String(own[1].r[i][0]));
-		});
+		all(s).forEach((e, k) => e.rows.forEach((r, i) => {
+			const part = q => k ? (q.x || [])[k - 1] : q;
+			const own = list.find(([, q]) => { const p = q && q.ld && part(q); return !!p && Array.isArray(p.r) && p.r.length === e.rows.length && p.r[i][0] !== ELSEWHERE; });
+			if (own) r.l = rowKey(own[0], String(part(own[1]).r[i][0]));
+		}));
+		s.od = {};
+		list.forEach(([h, q]) => { if (q && q.ld) (q.od || []).forEach(([l, ...own]) => setOrder(s, rowKey(h, l), own)); });
 		return s;
 	}
 
@@ -1240,7 +1334,7 @@ self.TEST_SEEDS = { testring: Object.assign({"v":1,"files":{"lsg31.json":"{\"v\"
 		if (r.ok) kept[base] = text;
 	}
 
-	return { BLENDS, BLEND_START, onTop, onto, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, snap, when, TAP_MIN, keep };
+	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, snap, when, TAP_MIN, keep };
 });
 // AI: end
 
@@ -1453,7 +1547,7 @@ function start(HOST, KEY, SEED) {
 		6: (a, b) => a * b / 255, 8: Math.max, 9: Math.min, 10: (a, b) => 255 - (255 - a) * (255 - b) / 255,
 		11: (a, b) => b < 128 ? 2 * a * b / 255 : 255 - 2 * (255 - a) * (255 - b) / 255
 	};
-	let lastT = 0, leds = [], seqPos = 0, seqLoops = 0, seqSeed = 1, seqT = performance.now(), seqSet = -1e9;
+	let lastT = 0, leds = [], seqPos = 0, seqSeed = 1, seqT = performance.now(), seqSet = -1e9;
 	// moves the sequence to now; one that follows another controller is where that one is (syncSequence() in ledshift.cpp)
 	function seqTick() {
 		const at = performance.now(), dt = Math.min(1, (at - seqT) / 1000), q = S.ls && S.ls.sq;
@@ -1462,13 +1556,12 @@ function start(HOST, KEY, SEED) {
 		const lead = q.ld && q.ld !== '*' && sims[q.ld], b = lead && lead.beat();
 		if (b && b.n === q.n) {
 			if (at - seqSet > 1500 && (!!b.on !== !!q.on || b.bpm !== q.bpm)) { q.on = b.on; q.bpm = b.bpm; tellAll(); }
-			if (b.on && q.on) { seqPos = b.pos; seqLoops = b.loops; seqSeed = b.seed; return; }
+			if (b.on && q.on) { seqPos = b.pos; seqSeed = b.seed; return; }
 		}
 		if (!q.on) return;
-		seqPos += dt * q.bpm / 60;
-		if (seqPos >= 2 * q.n) { const k = Math.floor(seqPos / q.n) - 1; seqLoops += k; seqPos -= k * q.n; }
+		seqPos += dt * q.bpm / 60; // beats since the start
 	}
-	function beat() { seqTick(); const q = S.ls && S.ls.sq; return q && q.ld === '*' ? { on: q.on, n: q.n, bpm: q.bpm, pos: seqPos, loops: seqLoops, seed: seqSeed } : null; }
+	function beat() { seqTick(); const q = S.ls && S.ls.sq; return q && q.ld === '*' ? { on: q.on, n: q.n, bpm: q.bpm, pos: seqPos, seed: seqSeed } : null; }
 	function render() {
 		const t = now() / 1000, dt = Math.min(1, Math.max(0, t - lastT)), n = ledCount(), snd = bands();
 		lastT = t;
@@ -1495,15 +1588,12 @@ function start(HOST, KEY, SEED) {
 		const sq = S.ls && S.ls.sq;
 		if (sq && sq.on && sq.r) { // as handleOverlayDraw() in ledshift.cpp
 			const q = self.LSSeq.read(sq);
-			const grad = id => { const l = lutOf(id); return t => l[Math.floor(t * 255)]; }, rnd = q.rn && self.LSSeq.randomStages(q, seqPos, seqLoops + (seqPos >= q.n ? 1 : 0), seqSeed, grad);
-			q.rows.forEach((r, k) => {
-				if (!r.b.length && !rnd) return;
-				const st = rnd ? rnd[k] : self.LSSeq.stages(q, r.b, seqPos, grad, seqLoops + (seqPos >= q.n ? 1 : 0)), done = {};
-				S.seg.filter(g => (g.n || 'Layer ' + (g.id + 1)) === r.l).forEach(g => {
-					if (done[g.start + '-' + g.stop]) return;
-					done[g.start + '-' + g.stop] = 1;
-					for (let i = g.start; i < Math.min(g.stop, n); i++) leds[i] = self.LSSeq.onto(q, self.LSSeq.led(q, st, i - g.start, g.stop - g.start), leds[i]);
-				});
+			const grad = id => { const l = lutOf(id); return t => l[Math.floor(t * 255)]; }, at = self.LSSeq.frame(q, seqPos, seqSeed, grad), done = {};
+			S.seg.forEach(g => {
+				const l = g.n || 'Layer ' + (g.id + 1), key = l + '/' + g.start + '-' + g.stop;
+				if (done[key]) return;
+				done[key] = 1;
+				at(l).forEach(([e, st]) => { for (let i = g.start; i < Math.min(g.stop, n); i++) leds[i] = self.LSSeq.onto(e, self.LSSeq.led(e, st, i - g.start, g.stop - g.start), leds[i]); });
 			});
 		}
 		ptPhase = ptOf().cy > 0 ? (ptPhase + ptOf().cy * dt) % 2 : 0;
@@ -1623,15 +1713,14 @@ function start(HOST, KEY, SEED) {
 		if (o.bri != null || o.on != null || o.seg) S.ps = -1;
 		if (o.ls) {
 			if (o.ls.sq) {
-				const was = (S.ls && S.ls.sq) || { on: 0 }, q = Object.assign({}, was, o.ls.sq);
+				const was = (S.ls && S.ls.sq) || { on: 0 }, q = self.LSSeq.patched(was, o.ls.sq);
 				delete q.p;
-				if (o.ls.sq.r && o.ls.sq.bpm && o.ls.sq.bl == null) delete q.bl;
-				if (o.ls.sq.r && o.ls.sq.bpm && !o.ls.sq.ld) delete q.ld; // a whole one of this controller alone
+				if (o.ls.sq.r && o.ls.sq.bpm && o.ls.sq.n && o.ls.sq.bl == null) delete q.bl;
 				seqTick();
 				seqSet = performance.now();
 				if (o.ls.sq.r && !o.ls.sq.u) delete q.u;
-				if (o.ls.sq.r && o.ls.sq.bpm && o.ls.sq.va == null) delete q.va; // a whole sequence saved before there was a variance
-				if (q.on && !was.on) { seqPos = seqLoops = 0; seqSeed = Math.floor(Math.random() * 1e9); }
+				if (o.ls.sq.r && o.ls.sq.bpm && o.ls.sq.n && o.ls.sq.va == null) delete q.va; // a whole sequence saved before there was a variance
+				if (q.on && !was.on) { seqPos = 0; seqSeed = Math.floor(Math.random() * 1e9); }
 				if (o.ls.sq.p >= 0) seqPos = o.ls.sq.p;
 				S.ls = { sq: self.LSSeq.write(self.LSSeq.read(q)) };
 				S.ps = -1;
@@ -1670,7 +1759,7 @@ function start(HOST, KEY, SEED) {
 		}
 		saveSoon();
 	}
-	const stateOut = () => (seqTick(), Object.assign({ transition: 7, bs: 0, pl: -1, ledmap: 0, nl: { on: false, dur: 60, mode: 1, tbri: 0, rem: -1 }, udpn: { send: false, recv: true, sgrp: 1, rgrp: 1 }, lor: 0 }, copy(S), { pt: undefined, ls: Object.assign({}, { pt: Object.assign({ n: paint.filter(v => v > 0).length }, ptOf()) }, S.ls && S.ls.sq && S.ls.sq.r.some(r => r.length > 1) ? { sq: Object.assign({ p: S.ls.sq.on ? seqPos : 0 }, copy(S.ls.sq)) } : {}) }));
+	const stateOut = () => (seqTick(), Object.assign({ transition: 7, bs: 0, pl: -1, ledmap: 0, nl: { on: false, dur: 60, mode: 1, tbri: 0, rem: -1 }, udpn: { send: false, recv: true, sgrp: 1, rgrp: 1 }, lor: 0 }, copy(S), { pt: undefined, ls: Object.assign({}, { pt: Object.assign({ n: paint.filter(v => v > 0).length }, ptOf()) }, S.ls && !self.LSSeq.isEmpty(S.ls.sq) ? { sq: Object.assign({ p: S.ls.sq.on ? seqPos : 0 }, copy(S.ls.sq)) } : {}) }));
 	function infoOut() {
 		const used = Object.values(db.files).reduce((a, t) => a + (t ? t.length : 0), 60000);
 		return {
@@ -1678,7 +1767,7 @@ function start(HOST, KEY, SEED) {
 			leds: { count: ledCount(), rgbw: false, wv: false, cct: 0, pwr: 0, maxpwr: 0, fps: 25, maxseg: MAX_SEGS, lc: 1, seglc: S.seg.map(() => 1), bootps: 0 },
 			cpalcount: customPals().length, umpalcount: 0, cpalmax: 100, fxcount: SEED.effects.length, palcount: SEED.palettes.length,
 			wifi: { signal: 100, rssi: -40, channel: 0 }, fs: { u: Math.round(used / 1000), t: 983, pmt: 0 }, ndc: 0, freeheap: 100000, uptime: Math.round(now() / 1000), ip: '', live: false, lm: '', lip: '', ws: 1,
-			ls: { clk: 0, snd: mic() ? 2 : 1, below: 1, mix: 1, seq: 2, pt: 1, slots: SLOT_MAX }, u: { LEDshift: ['test controller'] }
+			ls: { clk: 0, snd: mic() ? 2 : 1, below: 1, mix: 1, seq: 3, pt: 1, slots: SLOT_MAX }, u: { LEDshift: ['test controller'] }
 		};
 	}
 	const merge = (a, b) => { Object.keys(b).forEach(k => { if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k] && typeof a[k] === 'object') merge(a[k], b[k]); else a[k] = b[k]; }); return a; };

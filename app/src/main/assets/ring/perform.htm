@@ -658,7 +658,9 @@ function writeMap(m, v) {
 			const x = LSPlay.AIMS[m.a].sw ? +on : Math.round(v * 1000) / 1000, q = at[1] === 'bpm' && seqOf(c);
 			if (q && q.on) { const now = performance.now(); q.p = (q.p || 0) + (now - (c.seqAt || now)) / 60000 * q.bpm; c.seqAt = now; } // the beat goes on from where it is
 			c.state.ls[at[0]][at[1]] = x;
-			sendTo(c, { ls: { [at[0]]: { [at[1]]: x } } });
+			const msg = { [at[1]]: x }, more = at[0] === 'sq' && at[1] !== 'on' && at[1] !== 'bpm' ? seqOf(c).x || [] : []; // all sequences together
+			more.forEach((e, i) => { e[at[1]] = x; (msg.x = msg.x || {})[i + 1] = { [at[1]]: x }; });
+			sendTo(c, { ls: { [at[0]]: msg } });
 			if (at[0] === 'sq') layoutSoon(h);
 			return;
 		}
@@ -2267,10 +2269,10 @@ function openPick(w, key, at, done, stay) {
 		if (btn && at === 0 && g) { box.appendChild(mk('h3', '', 'Play over this layer')); ['flash', 'strobe', 'blackout'].forEach(k => actLine(k, h, partOf(g))); }
 		if (btn && g) {
 			const s = saved[h] || { fx: [], graphs: [] };
-			box.appendChild(mk('h3', '', 'Put an effect on it'));
+			box.appendChild(mk('h3', '', 'Put a layer look on it'));
 			s.fx.forEach(([v, n]) => line({ h, l, a: 'lfx', v, n, lo: 0, hi: 1 }));
 			s.graphs.forEach(([slot, n]) => line({ h, l, a: 'lfx', v: 'g' + slot, n, lo: 0, hi: 1 }));
-			if (!s.fx.length && !s.graphs.length) box.appendChild(mk('p', '', 'No saved effects yet. In Layers unfold a layer and tap Saved effects.'));
+			if (!s.fx.length && !s.graphs.length) box.appendChild(mk('p', '', 'No layer looks yet. In Layers unfold a layer and tap Layer looks.'));
 		}
 		box.appendChild(mk('h3', '', 'Layer'));
 		Object.keys(A).filter(a => !A[a].all && (btn || !A[a].sw) && (!A[a].fx || hasFx) && !(/^c[12]$/.test(a) && g.fx !== c.fx)).forEach(a => line(LSPlay.mapAim(h, l, a)));
