@@ -11,8 +11,8 @@ android {
 		applicationId = "app.ledshift"
 		minSdk = 26
 		targetSdk = 35
-		versionCode = 61
-		versionName = "0.5.45"
+		versionCode = 62
+		versionName = "0.5.46"
 	}
 
 	buildTypes {

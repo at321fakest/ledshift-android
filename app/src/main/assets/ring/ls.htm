@@ -179,8 +179,10 @@ button.icon svg { width: 22px; height: 22px; }
 /* lights in front (updStage()): the lights large, and under them a drawer with a line for each layer or, pulled up, the cards */
 #stage, #drawer { display: none; }
 body.lights #pin { display: none; }
-body.lights #stage { position: relative; flex: 1 1 0; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-#stageCv { display: block; width: 100%; touch-action: none; cursor: crosshair; }
+body.lights #stage { position: relative; flex: 1 1 0; min-height: 0; display: flex; overflow: hidden; }
+#stageIn { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+#stageIn .mut { text-align: center; line-height: 14px; margin-top: 4px; }
+#stageIn canvas { display: block; width: 100%; touch-action: none; cursor: crosshair; }
 #stageBrush { position: absolute; right: 12px; bottom: 6px; }
 body.lights #drawer { display: block; flex-shrink: 0; border-top: 1px solid var(--cb); border-radius: 20px 20px 0 0; }
 #grab { display: block; width: 100%; min-height: 28px; padding: 0; border: 0; background: none; touch-action: none; cursor: grab; }
@@ -439,7 +441,7 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 	</div>
 	<div id="lookBar"></div>
 </div>
-<div id="stage"><canvas id="stageCv"></canvas><button class="icon ghost" id="stageBrush" aria-label="Brush settings" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4c-5 2-9 6-11 9l2 2c3-2 7-6 9-11z"/><path d="M8 14c-3 0-3 3-5 5 3 1 7 0 7-3z"/></svg></button></div>
+<div id="stage"><div id="stageIn"></div><button class="icon ghost" id="stageBrush" aria-label="Brush settings" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4c-5 2-9 6-11 9l2 2c3-2 7-6 9-11z"/><path d="M8 14c-3 0-3 3-5 5 3 1 7 0 7-3z"/></svg></button></div>
 <div id="drawer"><button id="grab" aria-expanded="false" aria-label="All of the cards"></button><div id="rows"></div></div>
 <main>
 	<section class="tab" id="tLights"></section>
@@ -793,7 +795,7 @@ function updPin() {
 }
 const canPaint = c => !!(c && c.info && c.info.ls && c.info.ls.pt && c.state && c.state.ls && c.state.ls.pt) && LSUI.get().live !== false;
 // a finger paints on the pinned preview and on the layers' strips at any time; the brush makes it large and has the settings
-const paintOpts = more => Object.assign({ when: () => canPaint(ctl[cur]), erase: () => painting === 'erase', white: () => LSLive.whitePaint(ctl[cur].state.ls.pt), ripple: () => LSLive.ripples(ctl[cur].state.ls.pt) }, more);
+const paintOpts = (more, h) => Object.assign({ when: () => canPaint(ctl[h || cur]), erase: () => painting === 'erase', white: () => LSLive.whitePaint(ctl[h || cur].state.ls.pt), ripple: () => LSLive.ripples(ctl[h || cur].state.ls.pt) }, more); // h: another controller than the current one
 // Size of the brush, kept by this phone; colors, Fade and Spread of the paint, kept by the controller
 function drawPaintVals() {
 	const box = gId('paintVals'), pt = () => ctl[cur].state.ls.pt;
@@ -845,8 +847,9 @@ function drawPaintVals() {
 	The switch in the top bar swaps what is in front on Layers: the cards with the lights faint behind them, or the
 	lights large, to be watched and painted on, over a drawer. The drawer has a line for each layer; pulled up
 	(or a tap on its handle or a name) it holds the cards, and the lights get smaller. Kept by the phone (ls-front).
+	Of linked controllers it shows every one, and a line for each of their layers.
 */
-let front = false, full = false, stageLive = null, rowLive = [];
+let front = false, full = false, stageLive = [], stageKey = '', rowLive = [];
 try { front = localStorage.getItem('ls-front') === '1'; } catch (e) {}
 const lightsOn = () => document.body.classList.contains('lights');
 function setFront(on) {
@@ -865,10 +868,12 @@ function setFull(on, h) { // h: how high the cards are, in px
 }
 // as large as the room above the drawer allows
 function fitStage() {
-	if (!stageLive) return;
-	stageLive.maxH = Math.max(60, gId('stage').clientHeight - 12);
+	if (!stageLive.length) return;
+	const flat = stageLive.filter(l => l.lay && l.lay.kind === 'strip').length, big = stageLive.length - flat, names = stageLive.length > 1 ? stageLive.length * 30 : 0;
+	stageLive.forEach(l => { l.maxH = Math.max(60, (gId('stage').clientHeight - 12 - names - flat * STAGE_STRIP) / Math.max(1, big)); });
 	LSLive.redraw();
 }
+const STAGE_STRIP = 48;
 function updStage() {
 	const c = ctl[cur], can = !!c && !!c.ok && !!c.state && tab === 'tLayers' && LSUI.get().live !== false && ledCount(c) > 0, on = can && front, btn = gId('btnFront');
 	btn.hidden = !can;
@@ -876,19 +881,20 @@ function updStage() {
 	btn.setAttribute('aria-pressed', on);
 	document.body.classList.toggle('lights', on);
 	document.body.classList.toggle('full', on && full);
-	const pieces = on ? stripPieces(c).map(g => [g.start, g.stop]) : [], key = on ? JSON.stringify([cur, ledCount(c), pieces, LSUI.get().bgView]) : '';
-	if (stageLive && stageLive.key !== key) { stageLive.stop(); stageLive = null; }
+	const many = hosts.length > 1, shown = on ? hosts.filter(h => h === cur || (ctl[h].ok && ctl[h].state && ledCount(ctl[h]) > 0)).map(h => [h, ledCount(ctl[h]), stripPieces(ctl[h]).map(g => [g.start, g.stop])]) : [], key = on ? JSON.stringify([shown, many, LSUI.get().bgView]) : '';
+	if (stageKey !== key) { stageLive.forEach(l => l.stop()); stageLive = []; stageKey = key; gId('stageIn').innerHTML = ''; }
 	if (!on) { updRows(); return; }
-	if (!stageLive) {
-		const cv = gId('stageCv'), fresh = cv.cloneNode(); // a clean one: the old one keeps its touch handlers otherwise
-		cv.replaceWith(fresh);
-		stageLive = LSLive.attach(fresh, cur, { len: ledCount(c), rings: pieces.length ? pieces : [[0, ledCount(c)]], view: LSUI.get().bgView });
-		stageLive.key = key;
-		LSLive.paint(stageLive, paintOpts());
-	}
+	if (!stageLive.length) shown.forEach(([h, len, pieces]) => {
+		const cv = el('canvas');
+		if (many) gId('stageIn').appendChild(el('div', 'mut', esc(hostName(h))));
+		gId('stageIn').appendChild(cv);
+		const l = LSLive.attach(cv, h, { len, rings: many && pieces.length < 3 ? null : pieces.length ? pieces : [[0, len]], view: LSUI.get().bgView, stripH: STAGE_STRIP }); // next to another one, a strip that is no set of rings stays a strip
+		stageLive.push(l);
+		LSLive.paint(l, paintOpts(null, h));
+	});
 	gId('stageBrush').hidden = !canPaint(c);
-	fitStage();
 	updRows();
+	fitStage();
 }
 // the drawer's lines: name (opens that card), what it plays now, on or off
 function updRows() {
@@ -905,11 +911,17 @@ function updRows() {
 	};
 	const q = c.state.ls && c.state.ls.sq;
 	if (hasSeq(c) && !LSSeq.isEmpty(q)) line(q.x ? 'Sequences' : 'Sequence', () => { if (q.x) { setFull(true); updLayers(); } else openSeq(0); }, el('span', 'mut', `${q.x ? q.x.length + 1 + ' on top of each other' : q.n + ' beats'} · ${Math.round(q.bpm)} BPM`), q.on, on => { seqLoad(); seq.on = on; seqSend(['on']); });
-	looks(c, curGroup()).forEach(g => {
-		const top = LSUI.maskOf(g, c.state.seg) || g, strip = !(g.stopY > 1), mid = strip ? el('canvas') : el('span');
-		line(segName(g), () => { openLayers[cur] = curSeg = g.id; setFull(true); updLayers(); }, mid, g.on, on => { g.on = top.on = on; send(cur, { seg: LSUI.spread([{ id: g.id, on }], ctl[cur].state.seg) }); });
-		if (strip) rowLive.push(LSLive.attach(mid, cur, { mode: 'strip', len: ledCount(c), from: g.start, to: g.stop, stripH: 16 }));
+	hosts.forEach(h => {
+		const o = ctl[h];
+		if (hosts.length > 1) box.appendChild(hostHead(h));
+		if (!o.ok || !o.state) return;
+		looks(o, h === cur ? curGroup() : '').forEach(g => {
+			const top = LSUI.maskOf(g, o.state.seg) || g, strip = !(g.stopY > 1), mid = strip ? el('canvas') : el('span');
+			line(segName(g), h === cur ? () => { openLayers[cur] = curSeg = g.id; setFull(true); updLayers(); } : e => { setFull(true); openOther(h, g.id, e.currentTarget); }, mid, g.on, on => { g.on = top.on = on; send(h, { seg: LSUI.spread([{ id: g.id, on }], o.state.seg) }); if (h !== cur) o.shown = otherSig(h); });
+			if (strip) rowLive.push(LSLive.attach(mid, h, { mode: 'strip', len: ledCount(o), from: g.start, to: g.stop, stripH: 16 }));
+		});
 	});
+	fitStage(); // the lines take room from the lights
 }
 // pulling the drawer up and down; a tap on the handle does the same
 function bindDrawer() {
@@ -4733,7 +4745,7 @@ async function init() {
 			const rest = hosts.filter(h => h !== cur && !ctl[h].busy && !ctl[h].q);
 			await Promise.all(rest.map(refresh));
 			updLook();
-			if (tab === 'tLayers' && !opening && rest.some(h => h !== cur && ctl[h] && ctl[h].shown !== otherSig(h))) updLayers();
+			if (tab === 'tLayers' && !opening && rest.some(h => h !== cur && ctl[h] && ctl[h].shown !== otherSig(h))) { updLayers(); updStage(); }
 		}
 		if (tab !== 'tLights') return;
 		await Promise.all(hosts.map(h => ctl[h].busy ? null : refresh(h)));
