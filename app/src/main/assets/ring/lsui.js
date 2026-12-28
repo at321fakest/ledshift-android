@@ -187,7 +187,11 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 		const css = document.createElement('style'), F = 'html:where(.ls-flat)', IN = ':where(main, #pin, #pages)';
 		const box = p => ['main .card', '#pin .bar', '#pad', '.w'].map(x => p.split('@').join(x)).join(', ');
 		css.textContent = `
-canvas.ls-back { position: fixed; z-index: -1; left: 0; right: 0; top: 50%; width: 100%; transform: translateY(-50%); pointer-events: none; mix-blend-mode: screen; }
+/* the canvases of one picture (LSLive.scene) lie on each other */
+.ls-scene { position: relative; }
+.ls-scene > canvas { display: block; width: 100%; background: none !important; border-radius: 0 !important; }
+.ls-scene > canvas + canvas { position: absolute; left: 0; top: 0; }
+.ls-back { position: fixed; z-index: -1; left: 0; right: 0; top: 50%; width: 100%; transform: translateY(-50%); pointer-events: none; mix-blend-mode: screen; }
 .ls-bg body { background: transparent; }
 .ls-flat { --cb: color-mix(in srgb, var(--acc) 40%, transparent); }
 .ls-flat.ls-bd-accent { --cb: var(--acc); }

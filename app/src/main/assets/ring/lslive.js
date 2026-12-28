@@ -20,7 +20,8 @@
 	'use strict';
 	const conns = {};       // host -> shared connection
 	const subs = new Set(); // attached previews
-	let map = null, raf = 0;
+	let map = null, raf = 0, placed = null; // placed: where the pieces are drawn (lsplace.js), null = by themselves
+	const scenes = new Set();
 	const PAINT_MS = 40;   // smallest gap between two paint messages
 	const HOLD_MS = 80;    // how often a finger that holds still paints again
 	const PAINT_RUNS = 60; // LED runs per message: WLED drops WebSocket messages above 1428 bytes
@@ -111,6 +112,11 @@
 	// LED positions for a host: from the map when it places this controller's LEDs, else a strip
 	function layout(sub) {
 		const L = root.LSMap;
+		if (sub.scene) return sub.scene.lay(sub.host);
+		if (sub.mode !== 'strip' && placed && sub.rings) { // one controller alone, as it was placed
+			const items = root.LSPlace.arrange([{ host: sub.host, len: sub.len, pieces: sub.rings }], placed, sub.view);
+			return { pts: placePts(items), len: sub.len, kind: 'map' };
+		}
 		if (sub.mode !== 'strip' && map && L) {
 			const ctl = (map.controllers || []).find(x => x.host === sub.host);
 			if (ctl) {
@@ -142,6 +148,42 @@
 		return { pts, len, kind: 'strip', per, w: W };
 	}
 
+	const placePts = items => [].concat(...items.map((it, k) => { const pitch = root.LSPlace.pitch(it); return root.LSPlace.points(it).map(([x, y], i) => ({ x, y, ph: it.a + i, pitch, f: 'r' + k })); }));
+	/*
+		Several controllers in one picture, each piece where it was placed (LSPlace): a canvas for each controller, on
+		top of each other in box, all with the same frame. list: [{host, len, pieces: [[first LED, end, name], ...]}];
+		opts: maxH, view, paint(host) = options of paint(). items can be changed; redo() then shows it, in the
+		frame [x0, y0, x1, y1] when one is set.
+	*/
+	function scene(box, list, opts = {}) {
+		const S = { box, frame: null, items: root.LSPlace.arrange(list, placed, opts.view) };
+		S.lay = host => { const h = list.find(x => x.host === host); return { pts: placePts(S.items.filter(i => i.h === host)), len: h ? h.len : 0, kind: 'map', frame: S.frame || S.all }; };
+		S.redo = () => { S.all = root.LSPlace.bounds(S.items); (S.subs || []).forEach(s => { s.lay = layout(s); }); schedule(); };
+		S.redo();
+		box.classList.add('ls-scene');
+		S.subs = list.map(h => {
+			const cv = document.createElement('canvas');
+			box.appendChild(cv);
+			const s = attach(cv, h.host, { len: h.len, maxH: opts.maxH, scene: S });
+			if (opts.paint) paint(s, Object.assign({ group: () => S.subs }, opts.paint(h.host)));
+			return s;
+		});
+		S.setMaxH = h => { S.subs.forEach(s => { s.maxH = h; }); schedule(); };
+		// px on the canvas = o + (place - from) * k
+		S.view = () => { const cv = S.subs[0].canvas, W = cv.clientWidth, H = cv.clientHeight, f = S.frame || S.all, k = scaleOf(W, H, f[2] - f[0], f[3] - f[1]); return { k, ox: (W - (f[2] - f[0]) * k) / 2 - f[0] * k, oy: (H - (f[3] - f[1]) * k) / 2 - f[1] * k }; };
+		S.again = () => { S.items = root.LSPlace.arrange(list, placed, opts.view); S.redo(); };
+		S.stop = () => { scenes.delete(S); S.subs.forEach(s => { s.stop(); s.canvas.remove(); }); box.classList.remove('ls-scene'); };
+		scenes.add(S);
+		return S;
+	}
+	function setPlace(d) {
+		placed = d && root.LSPlace && root.LSPlace.isSet(d) ? d : null;
+		subs.forEach(s => { if (!s.scene) s.lay = layout(s); });
+		scenes.forEach(s => s.again());
+		schedule();
+	}
+	const PAD = 8, scaleOf = (W, H, spanX, spanY) => Math.min((W - 2 * PAD) / Math.max(spanX, 1e-6), spanY > 0 ? (H - 2 * PAD) / spanY : Infinity);
+
 	// settings from lsui.js when the page has it: live previews on/off and glow strength
 	function ui() { return root.LSUI ? root.LSUI.get() : { live: true, glow: 1 }; }
 	function liveOn() { return ui().live !== false; }
@@ -157,6 +199,7 @@
 		const dpr = window.devicePixelRatio || 1;
 		let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
 		lay.pts.forEach(p => { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); });
+		if (lay.frame) [minX, minY, maxX, maxY] = lay.frame;
 		const spanX = Math.max(maxX - minX, 1e-6), spanY = maxY - minY;
 		// strips are one row; maps keep their aspect up to maxH
 		const H = lay.kind === 'map' && spanY > 0 ? Math.round(Math.min(sub.maxH, Math.max(28, W * spanY / spanX))) : sub.stripH;
@@ -165,7 +208,7 @@
 		const g = cv.getContext('2d');
 		g.setTransform(dpr, 0, 0, dpr, 0, 0);
 		g.clearRect(0, 0, W, H);
-		const pad = 8, k = Math.min((W - 2 * pad) / spanX, spanY > 0 ? (H - 2 * pad) / spanY : Infinity);
+		const pad = PAD, k = scaleOf(W, H, spanX, spanY);
 		const ox = (W - spanX * k) / 2, oy = (H - spanY * k) / 2;
 		const st = sub.style || style(), n = lay.pts.length;
 		const pitchPx = p => Math.max(1.2, Math.min((lay.kind === 'strip' ? (W - 2 * pad) / Math.max(1, n - 1) : p.pitch * k), 14));
@@ -234,7 +277,7 @@
 		forces 'dot', 'line' or 'square' instead of the map editor's choice.
 	*/
 	function attach(canvas, host, opts = {}) {
-		const sub = { canvas, host, mode: opts.mode || 'auto', len: opts.len || 0, maxH: opts.maxH || 140, stripH: opts.stripH || 30, style: opts.style || '', from: opts.from || 0, to: opts.to || 0, rings: opts.rings || null, view: opts.view || '' };
+		const sub = { canvas, host, scene: opts.scene || null, mode: opts.mode || 'auto', len: opts.len || 0, maxH: opts.maxH || 140, stripH: opts.stripH || 30, style: opts.style || '', from: opts.from || 0, to: opts.to || 0, rings: opts.rings || null, view: opts.view || '' };
 		sub.lay = layout(sub);
 		subs.add(sub);
 		openWs(connect(host));
@@ -364,7 +407,7 @@
 			if (!strip) { box[2] = Math.min(box[2], y); box[3] = Math.max(box[3], y); }
 			(p.phs || [p.ph]).forEach(ph => { const i = c.inv ? c.inv.get(ph) : ph; if (i >= 0) out.push([d, i]); });
 		});
-		return { leds: out.sort((a, b) => a[0] - b[0]), wide: Math.max(1, box[1] - box[0], box[3] - box[2]) };
+		return { leds: out.sort((a, b) => a[0] - b[0]), wide: sub.scene ? Math.max(sub.canvas.clientWidth, sub.canvas.clientHeight) : Math.max(1, box[1] - box[0], box[3] - box[2]) };
 	}
 	// the ripple mode's settings (state.ls.pt), or null: n rings, s previews crossed per second, r reach
 	function ripples(pt) { return pt.rp ? { n: Math.max(1, Math.round(pt.rn)), s: Math.max(0.1, pt.rs), r: Math.max(0.05, pt.rr) } : null; }
@@ -431,12 +474,12 @@
 				schedule();
 				return;
 			}
-			beside(sub).forEach(([s, by]) => along(s, by(a), by(b), true));
-			along(sub, a, b, !!opts.group && (b[1] < 0 || b[1] > cv.clientHeight), tap); // a finger that left a strip for its neighbor
+			const hits = beside(sub).map(([s, by]) => along(s, by(a), by(b), true)).concat(along(sub, a, b, !!opts.group && (b[1] < 0 || b[1] > cv.clientHeight))).filter(Boolean); // outside: a finger that left a strip for its neighbor
+			if (tap && !hits.some(h => h.any)) { const h = hits.filter(x => x.near).sort((x, y) => x.best - y.best)[0]; if (h) h.put(h.near); }
 			schedule();
 		};
-		// outside: a and b need not lie on this preview
-		const along = (sub, a, b, outside, tap) => {
+		// paints the dots of sub along a to b; outside: these need not lie on this preview. Tells the nearest dot, too
+		const along = (sub, a, b, outside) => {
 			const c = conns[sub.host], lay = sub.lay;
 			if (!c || !lay || !sub.at) return;
 			const strip = lay.kind === 'strip' && !outside, within = reach(sub), dx = b[0] - a[0], dy = strip ? 0 : b[1] - a[1], len2 = dx * dx + dy * dy;
@@ -447,7 +490,7 @@
 				const d = Math.hypot(x - a[0] - t * dx, py - t * dy);
 				if (d <= within) { put(p); any = true; } else if (d < best) { best = d; near = p; }
 			});
-			if (tap && !any && near) put(near);
+			return { any, near, best, put };
 		};
 		const down = e => {
 			if (!opts.when() || !liveOn()) return;
@@ -504,20 +547,22 @@
 		calls this with its controller. Settings bg = how strong (0 = off) and bgView = how three pieces
 		are drawn without a map (LSMap.RING_VIEWS). pieces = [[first LED, end], ...], len = LED count.
 	*/
+	// all: every linked controller as for scene(), for when they were placed
 	let back = null;
 	const backLevel = v => v * 0.3; // the setting goes to 1; more than this would drown the text on it
-	function background(host, pieces, len) {
+	function background(host, pieces, len, all) {
 		const s = ui(), on = +s.bg > 0 && liveOn() && len > 0, de = document.documentElement;
 		de.classList.toggle('ls-bg', on);
-		const key = on ? JSON.stringify([host, pieces, len, s.bgView]) : '';
+		const key = on ? JSON.stringify([placed && all ? all : [host, pieces, len], s.bgView]) : '';
 		if (back && back.key !== key) { back.stop(); back.canvas.remove(); back = null; }
 		if (!on) return;
 		if (!back) {
-			const cv = document.createElement('canvas');
+			const cv = document.createElement(placed && all ? 'div' : 'canvas');
 			cv.className = 'ls-back';
 			cv.setAttribute('aria-hidden', 'true');
 			document.body.appendChild(cv);
-			back = attach(cv, host, { len, maxH: Math.max(200, innerHeight * 0.7), rings: pieces.length ? pieces : [[0, len]], view: s.bgView });
+			if (placed && all) { back = scene(cv, all, { maxH: Math.max(200, innerHeight * 0.7), view: s.bgView }); back.canvas = cv; }
+			else back = attach(cv, host, { len, maxH: Math.max(200, innerHeight * 0.7), rings: pieces.length ? pieces : [[0, len]], view: s.bgView });
 			back.key = key;
 		}
 		back.canvas.style.opacity = backLevel(s.bg);
@@ -531,6 +576,6 @@
 	});
 	window.addEventListener('resize', schedule);
 
-	root.LSLive = { attach, background, backLevel, paint, whitePaint, ripples, brush, BRUSH, blast, clearPaint, painted, setMap, redraw: schedule };
+	root.LSLive = { attach, scene, setPlace, isPlaced: () => !!placed, background, backLevel, paint, whitePaint, ripples, brush, BRUSH, blast, clearPaint, painted, setMap, redraw: schedule };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

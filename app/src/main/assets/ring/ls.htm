@@ -156,6 +156,7 @@ canvas.live { display: block; width: 100%; height: 30px; background: #07080A; bo
 #pinCv.paint, #pinBox .more { touch-action: none; cursor: crosshair; }
 #pinBox { display: flex; flex-direction: column; }
 #pinBox > * { flex: none; }
+#pinBox.placed > #pinCv, #pinBox.placed > #pinRuler { display: none; }
 #pinBox .mut { text-align: center; line-height: 14px; margin: 6px 0; }
 #paintRow { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 10px; }
 #paintRow button { min-height: 44px; font-size: 13px; }
@@ -187,6 +188,13 @@ body.lights #stage { position: relative; flex: 1 1 0; min-height: 0; display: fl
 #stageIn .mut { text-align: center; line-height: 14px; margin-top: 4px; }
 #stageIn canvas { display: block; width: 100%; touch-action: none; cursor: crosshair; }
 #stageBrush { position: absolute; right: 12px; bottom: 6px; }
+#stageEdit { position: absolute; left: 12px; bottom: 6px; }
+/* editing the layout (editPlace()): the drawer has its values, and a canvas with the handles lies over the lights */
+#place { display: none; padding: 12px 16px; }
+body.arrange #place { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-height: 50vh; overflow-y: auto; }
+body.arrange #grab, body.arrange #rows, body.arrange #stageEdit, body.arrange #stageBrush, body.arrange #btnFront { display: none; }
+#place .slider { min-height: 40px; }
+#gizmo { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 body.lights #drawer { display: block; flex-shrink: 0; border-top: 1px solid var(--cb); border-radius: 20px 20px 0 0; }
 #grab { display: block; width: 100%; min-height: 28px; padding: 0; border: 0; background: none; touch-action: none; cursor: grab; }
 #grab::before { content: ""; display: block; width: 40px; height: 4px; margin: 0 auto; border-radius: 2px; background: var(--mut); }
@@ -385,8 +393,8 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 #seqName { width: 100%; min-height: 32px; padding: 0; border: 0; background: none; font-size: 20px; font-weight: 700; }
 /* several sequences: rows with their blocks in small, dragged by the dots */
 .sqlist { display: grid; grid-template-columns: minmax(0, 1fr); }
-.sqitem { display: flex; align-items: center; gap: 8px; min-height: 60px; border-top: 1px solid var(--line); background: var(--bg); position: relative; }
-.sqitem.drag { z-index: 2; box-shadow: 0 4px 16px #000c; }
+.sqitem { display: flex; align-items: center; gap: 8px; min-height: 60px; border-top: 1px solid var(--line); position: relative; }
+.sqitem.drag { z-index: 2; background: var(--bg); box-shadow: 0 4px 16px #000c; }
 .sqitem.off .sqopen { opacity: .45; }
 .grab { width: 32px; margin-left: -8px; min-height: 56px; display: grid; place-items: center; color: var(--mut); font-size: 18px; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
 .sqopen { flex: 1; min-width: 0; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; text-align: left; }
@@ -444,8 +452,8 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 	</div>
 	<div id="lookBar"></div>
 </div>
-<div id="stage"><div id="stageIn"></div><button class="icon ghost" id="stageBrush" aria-label="Brush settings" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4c-5 2-9 6-11 9l2 2c3-2 7-6 9-11z"/><path d="M8 14c-3 0-3 3-5 5 3 1 7 0 7-3z"/></svg></button></div>
-<div id="drawer"><button id="grab" aria-expanded="false" aria-label="All of the cards"></button><div id="rows"></div></div>
+<div id="stage"><div id="stageIn"></div><button class="icon ghost" id="stageEdit" aria-label="Edit the layout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M9.500 5.500L12 3l2.500 2.500M9.500 18.500L12 21l2.500-2.500M5.500 9.500L3 12l2.500 2.500M18.500 9.500L21 12l-2.500 2.500"/></svg></button><button class="icon ghost" id="stageBrush" aria-label="Brush settings" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4c-5 2-9 6-11 9l2 2c3-2 7-6 9-11z"/><path d="M8 14c-3 0-3 3-5 5 3 1 7 0 7-3z"/></svg></button></div>
+<div id="drawer"><button id="grab" aria-expanded="false" aria-label="All of the cards"></button><div id="rows"></div><div id="place"></div></div>
 <main>
 	<section class="tab" id="tLights"></section>
 	<section class="tab" id="tLayers"></section>
@@ -485,6 +493,7 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 <div id="toast"></div>
 
 <script src="lsmap.js"></script>
+<script src="lsplace.js"></script>
 <script src="lslive.js"></script>
 <script src="lsfx.js"></script>
 <script src="lsgraph.js"></script>
@@ -504,6 +513,7 @@ let lsMap = null; // the map kept on the home controller, if any
 let paintGrad = -1, paintWh = 0.3, paintFa = 2; // the gradient last used for paint, how long it was white before, and the fade outside Ripple
 const RIPPLE_FA = 0.6; // ripples start with a short fade, or they run into each other
 let painting = ''; // painting on that preview: '', 'draw' or 'erase'
+let pinScene = null; // while painting, once the lights were placed: all of them in one picture
 let pinMore = []; // while painting: those of the other linked controllers
 let pinLive = null; // live preview of the selected controller, pinned under the header
 let fxMeta = [], fxData = null, fxSeg = 0, cueFx = -1, fxMode = 'colour', fxMake = null, fxAny = false, fxCat = 'All', fxTimer = 0, fxFrame = 0, cueLive = null, fxSeen = new Set(), fxObs = null, rec = null;
@@ -780,14 +790,14 @@ function updPin() {
 	const can = canPaint(c);
 	if (!can || (pinLive && pinLive.host !== cur)) painting = '';
 	// while painting it is large, and the pieces are rings when the sequence shows them so
-	const more = painting ? hosts.filter(h => h !== cur && ctl[h].ok && canPaint(ctl[h])).map(h => [h, ledCount(ctl[h]), ringsBeside(ctl[h])]) : [];
-	const rings = painting && c.state ? more.length ? ringsBeside(c) : seqRings(c) : null, key = cur + (painting ? JSON.stringify([rings, more]) : '');
+	const placed = !!painting && LSLive.isPlaced(), more = placed ? [] : painting ? hosts.filter(h => h !== cur && ctl[h].ok && canPaint(ctl[h])).map(h => [h, ledCount(ctl[h]), ringsBeside(ctl[h])]) : [];
+	const rings = painting && c.state ? more.length ? ringsBeside(c) : seqRings(c) : null, key = cur + (painting ? JSON.stringify([rings, more, placed && placeList(paintOn())]) : '');
 	if (!pinLive || pinLive.key !== key) {
 		if (pinLive) pinLive.stop();
 		pinLive = LSLive.attach(gId('pinCv'), cur, painting ? { len: ledCount(c), maxH: Math.max(200, innerHeight * (more.length ? 0.34 : 0.42)), stripH: more.length ? STAGE_STRIP : 72, rings: rings, view: LSUI.get().bgView } : { len: ledCount(c), maxH: 120 });
 		pinLive.key = key;
 		LSLive.paint(pinLive, paintOpts({ group: () => [pinLive].concat(pinMore) }));
-		pinRest(more);
+		pinRest(more, placed);
 	}
 	pinLive.setLen(ledCount(c));
 	gId('btnPaint').hidden = !can;
@@ -802,12 +812,22 @@ function updPin() {
 // the pieces of a strip as rings, when they are a set of rings; next to other controllers one or two stay a strip
 const ringsBeside = c => { const p = seqRings(c); return p && p.length > 2 ? p : null; };
 // the large previews of the other controllers around the pinned one, in the order of the list: [[host, LEDs, rings], ...]
-function pinRest(more) {
+function pinRest(more, placed) { // placed: all in one picture instead
 	const box = gId('pinBox'), at = h => hosts.indexOf(h) * 3;
-	pinMore.forEach(l => l.stop()); pinMore = [];
+	if (pinScene) pinScene.stop();
+	pinScene = null;
+	box.classList.toggle('placed', !!placed);
+	pinMore.forEach(l => l.stop()); pinMore = []; // twice does no harm
 	box.querySelectorAll('.more, .mut').forEach(x => x.remove());
 	const name = h => { const d = el('div', 'mut', esc(hostName(h))); d.style.order = at(h); box.appendChild(d); };
 	gId('pinCv').style.order = more.length ? at(cur) + 1 : ''; gId('pinRuler').style.order = more.length ? at(cur) + 2 : '';
+	if (placed) {
+		const d = el('div', 'more');
+		box.appendChild(d);
+		pinScene = LSLive.scene(d, placeList(paintOn()), { maxH: Math.max(200, innerHeight * 0.42), view: LSUI.get().bgView, paint: h => paintOpts(null, h) });
+		pinMore = pinScene.subs;
+		return;
+	}
 	if (more.length) name(cur);
 	more.forEach(([h, len, rings]) => {
 		name(h);
@@ -903,7 +923,7 @@ function drawPaintVals() {
 	(or a tap on its handle or a name) it holds the cards, and the lights get smaller. Kept by the phone (ls-front).
 	Of linked controllers it shows every one, and a line for each of their layers.
 */
-let front = false, full = false, stageLive = [], stageKey = '', rowLive = [];
+let front = false, full = false, stageLive = [], stageKey = '', stageScene = null, rowLive = [];
 try { front = localStorage.getItem('ls-front') === '1'; } catch (e) {}
 const lightsOn = () => document.body.classList.contains('lights');
 function setFront(on) {
@@ -923,6 +943,7 @@ function setFull(on, h) { // h: how high the cards are, in px
 // as large as the room above the drawer allows
 function fitStage() {
 	if (!stageLive.length) return;
+	if (stageScene) { stageScene.setMaxH(Math.max(60, gId('stage').clientHeight - (placing ? 0 : 12))); if (placing && placing.h !== gId('stage').clientHeight) { placing.h = gId('stage').clientHeight; placeFit(); } return; }
 	const flat = stageLive.filter(l => l.lay && l.lay.kind === 'strip').length, big = stageLive.length - flat, names = stageLive.length > 1 ? stageLive.length * 30 : 0;
 	stageLive.forEach(l => { l.maxH = Math.max(60, (gId('stage').clientHeight - 12 - names - flat * STAGE_STRIP) / Math.max(1, big)); });
 	LSLive.redraw();
@@ -935,9 +956,16 @@ function updStage() {
 	btn.setAttribute('aria-pressed', on);
 	document.body.classList.toggle('lights', on);
 	document.body.classList.toggle('full', on && full);
-	const many = hosts.length > 1, shown = on ? hosts.filter(h => h === cur || (ctl[h].ok && ctl[h].state && ledCount(ctl[h]) > 0)).map(h => [h, ledCount(ctl[h]), stripPieces(ctl[h]).map(g => [g.start, g.stop])]) : [], key = on ? JSON.stringify([shown, many, LSUI.get().bgView]) : '';
-	if (stageKey !== key) { stageLive.forEach(l => l.stop()); stageLive = []; stageKey = key; gId('stageIn').innerHTML = ''; }
-	if (!on) { updRows(); return; }
+	const many = hosts.length > 1, one = LSLive.isPlaced() || !!placing, shown = on ? hosts.filter(h => h === cur || (ctl[h].ok && ctl[h].state && ledCount(ctl[h]) > 0)).map(h => [h, ledCount(ctl[h]), stripPieces(ctl[h]).map(g => [g.start, g.stop])]) : [], key = on ? JSON.stringify([shown, many, one, LSUI.get().bgView]) : '';
+	if (on && placing && stageScene) return; // not under the finger
+	if (stageKey !== key) { if (stageScene) stageScene.stop(); else stageLive.forEach(l => l.stop()); stageScene = null; stageLive = []; stageKey = key; gId('stageIn').innerHTML = ''; }
+	if (!on) { if (placing) endPlace(false); updRows(); return; }
+	if (one && !stageLive.length) {
+		const box = el('div');
+		gId('stageIn').appendChild(box);
+		stageScene = LSLive.scene(box, placeList(shown.map(x => x[0])), { maxH: 300, view: LSUI.get().bgView, paint: h => paintOpts(null, h) });
+		stageLive = stageScene.subs;
+	}
 	if (!stageLive.length) shown.forEach(([h, len, pieces]) => {
 		const cv = el('canvas');
 		if (many) gId('stageIn').appendChild(el('div', 'mut', esc(hostName(h))));
@@ -949,6 +977,167 @@ function updStage() {
 	gId('stageBrush').hidden = !canPaint(c);
 	updRows();
 	fitStage();
+}
+// ---------- layout ----------
+/*
+	Where the lights are drawn (lsplace.js), edited on the light view: a tap picks a whole fixture (all pieces of
+	a controller) or one layer, a finger moves it, two fingers or the handles scale and turn it, and the drawer has
+	the numbers. Until Done nothing is kept.
+*/
+let place = { at: 0, items: {} }, placing = null; // placing: {all (whole fixtures), sel: [keys], undo: [places], op, on: {pointer: point}}
+const placeList = list => (list || hosts).filter(h => ctl[h] && ctl[h].ok && ctl[h].state && ledCount(ctl[h]) > 0).map(h => ({ host: h, len: ledCount(ctl[h]), pieces: stripPieces(ctl[h]).map(g => [g.start, g.stop, segName(g)]) }));
+const placeSel = () => stageScene.items.filter(i => placing.sel.includes(i.key));
+function keepPlace() {
+	LSLive.setPlace(place);
+	return LSPlace.save(place, hosts).then(f => { if (f.length) toast('The layout is not saved on ' + f.map(hostName).join(', '), true); });
+}
+function editPlace() {
+	if (placing || !lightsOn()) return;
+	setFull(false);
+	placing = { all: true, sel: [], undo: [], op: null, on: {} };
+	document.body.classList.add('arrange');
+	updStage();
+	if (!stageScene) { endPlace(false); return; }
+	placeTake(stageScene.items[0]);
+	const g = el('canvas'); g.id = 'gizmo';
+	gId('stage').appendChild(g);
+	bindGizmo(g);
+	drawPlace();
+	fitStage();
+}
+function endPlace(keep) {
+	if (!placing) return;
+	const items = stageScene && placing.undo.length ? placing.reset ? {} : LSPlace.places(stageScene.items) : null;
+	placing = null;
+	document.body.classList.remove('arrange');
+	if (gId('gizmo')) gId('gizmo').remove();
+	gId('place').innerHTML = '';
+	if (stageScene) { stageScene.frame = null; stageScene.again(); }
+	if (keep && items) { // places of controllers that are not here now stay
+		const mine = new Set(placeList().map(x => x.host)), rest = {};
+		Object.keys(place.items).forEach(k => { if (!mine.has(k.split('\t')[0])) rest[k] = place.items[k]; });
+		place = { at: 0, items: Object.assign(rest, items) };
+		keepPlace();
+	}
+	updStage(); updBack();
+}
+const placeTake = it => { if (it) placing.sel = stageScene.items.filter(i => placing.all ? i.h === it.h : i === it).map(i => i.key); };
+const placeNote = () => { placing.undo.push(JSON.stringify([LSPlace.places(stageScene.items), !!placing.reset])); if (placing.undo.length > 50) placing.undo.shift(); placing.reset = false; };
+function placePut(places) { stageScene.items.forEach(i => { const p = places[i.key]; Object.assign(i, { x: p.x, y: p.y, s: p.s, r: p.r }); LSPlace.shape(i, p.f || ''); }); stageScene.redo(); }
+// the frame while editing: all lights with room around them, as large as the view
+function placeFit() {
+	const st = gId('stage');
+	if (!stageScene || !st.clientHeight) return;
+	const h = st.clientHeight;
+	stageScene.frame = LSPlace.frame(LSPlace.bounds(stageScene.items), 0.2, (st.clientWidth - 16) / (h - 16));
+	stageScene.redo();
+	requestAnimationFrame(drawGizmo);
+}
+// the numbers of what is picked
+function drawPlace() {
+	const box = gId('place'), P = placing, items = placeSel(), it = items[0];
+	box.innerHTML = '';
+	const m = el('div', 'modes');
+	[[true, 'Whole fixture'], [false, 'One layer']].forEach(([v, n]) => { const b = el('button', P.all === v ? 'on' : '', n); b.onclick = () => { P.all = v; placeTake(it); drawPlace(); drawGizmo(); }; m.appendChild(b); });
+	box.appendChild(m);
+	if (!it) return;
+	const groups = P.all ? [...new Set(stageScene.items.map(i => i.h))].map(h => [stageScene.items.find(i => i.h === h), hostName(h)]) : stageScene.items.map(i => [i, (hosts.length > 1 ? hostName(i.h) + ' · ' : '') + i.n]);
+	const pick = el('div', 'pick', `<span>${P.all ? 'Fixture' : 'Layer'}</span><select>${groups.map(([i, n], k) => `<option value="${k}"${P.sel.includes(i.key) ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`);
+	pick.querySelector('select').onchange = e => { placeTake(groups[e.target.value][0]); drawPlace(); drawGizmo(); };
+	box.appendChild(pick);
+	let t = 0; // a drag of a slider is one step for Undo
+	const row = (q, get, set) => box.appendChild(valueRow(q, get, v => { if (Date.now() - t > 800) placeNote(); t = Date.now(); set(v); stageScene.redo(); drawGizmo(); }));
+	const at = () => LSPlace.box(placeSel()), go = (dx, dy, turn, times) => LSPlace.change(placeSel(), at(), dx, dy, turn, times);
+	row({ label: 'X', lo: -400, hi: 400, unit: 100, digits: 0 }, () => at().x, v => go(v - at().x, 0, 0, 1));
+	row({ label: 'Y', lo: -400, hi: 400, unit: 100, digits: 0 }, () => at().y, v => go(0, v - at().y, 0, 1));
+	row({ label: 'Scale %', lo: 5, hi: 400, unit: 100, digits: 0, bend: 2 }, () => it.s, v => go(0, 0, 0, v / it.s));
+	row({ label: 'Rotation °', lo: -180, hi: 180, digits: 0 }, () => it.r, v => go(0, 0, v - it.r, 1));
+	const same = items.every(i => i.f === it.f) ? it.f : '', sh = el('div', 'pick', `<span>Shape</span><select><option value="">As it was</option><option value="ring">Ring</option><option value="line">Line</option></select>`), sel = sh.querySelector('select');
+	sel.value = same;
+	sel.onchange = () => { placeNote(); placeSel().forEach(i => LSPlace.shape(i, sel.value)); stageScene.redo(); drawGizmo(); };
+	box.appendChild(sh);
+	const btns = el('div', 'pairbtns'), btn = (n, cls, fn, off) => { const b = el('button', cls, n); b.disabled = !!off; b.onclick = fn; btns.appendChild(b); return b; };
+	P.undoBtn = btn('Undo', '', () => { const [q, r] = JSON.parse(P.undo.pop()); placePut(q); if (!P.undo.length) P.reset = false; else P.reset = r; placeFit(); drawPlace(); }, false);
+	btn('Reset', '', () => { placeNote(); stageScene.items = LSPlace.arrange(placeList(), null, LSUI.get().bgView); P.reset = true; placeFit(); drawPlace(); });
+	btn('Cancel', '', () => endPlace(false));
+	btn('Done', 'pri', () => endPlace(true));
+	box.appendChild(btns);
+	drawGizmo();
+}
+// the box around what is picked, a handle at a corner to scale it and one above it to turn it
+function gizmoAt() {
+	const v = stageScene.view(), b = LSPlace.box(placeSel()), a = b.r * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), w = Math.max(b.w * v.k + 12, 22), h = Math.max(b.h * v.k + 12, 22);
+	const cv = stageScene.subs[0].canvas.getBoundingClientRect(), g = gId('stage').getBoundingClientRect(), ox = v.ox + cv.left - g.left, oy = v.oy + cv.top - g.top, x = ox + b.x * v.k, y = oy + b.y * v.k;
+	const p = (u, q) => [x + u * c - q * s, y + u * s + q * c];
+	return { b, k: v.k, ox, oy, mid: [x, y], corners: [p(-w, -h), p(w, -h), p(w, h), p(-w, h)], scale: p(w, h), turn: p(0, -h - 30), top: p(0, -h), inside: q => { const dx = q[0] - x, dy = q[1] - y; return Math.abs(dx * c + dy * s) <= w && Math.abs(dy * c - dx * s) <= h; } };
+}
+function drawGizmo() {
+	const cv = gId('gizmo');
+	if (!cv || !placing || !stageScene || !placeSel().length) return;
+	const W = cv.clientWidth, H = cv.clientHeight, r = devicePixelRatio || 1, g = cv.getContext('2d'), z = gizmoAt();
+	if (cv.width !== Math.round(W * r) || cv.height !== Math.round(H * r)) { cv.width = Math.round(W * r); cv.height = Math.round(H * r); }
+	g.setTransform(r, 0, 0, r, 0, 0);
+	g.clearRect(0, 0, W, H);
+	g.strokeStyle = g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#fff';
+	g.lineWidth = 1.5;
+	g.beginPath(); z.corners.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.stroke();
+	g.beginPath(); g.moveTo(...z.top); g.lineTo(...z.turn); g.stroke();
+	g.beginPath(); g.arc(z.turn[0], z.turn[1], 9, 0, 7); g.fill();
+	g.fillRect(z.scale[0] - 9, z.scale[1] - 9, 18, 18);
+	if (placing.undoBtn) placing.undoBtn.disabled = !placing.undo.length;
+}
+function bindGizmo(cv) {
+	const P = placing, TURN_STEP = 15, TURN_NEAR = 3, spot = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+	const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), dir = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+	// turns to a whole step when it comes near one
+	const snapped = t => { const to = P.op.items[0].r + t, near = Math.round(to / TURN_STEP) * TURN_STEP; return Math.abs(to - near) < TURN_NEAR ? near - P.op.items[0].r : t; };
+	const nearest = p => { const z = gizmoAt(); let best = null, d = 26; stageScene.items.forEach(i => LSPlace.points(i).forEach(([x, y]) => { const q = far(p, [z.ox + x * z.k, z.oy + y * z.k]); if (q < d) { d = q; best = i; } })); return [best, d]; };
+	const begin = kind => { const z = gizmoAt(), ps = Object.values(P.on); P.op = { kind, z, from: ps.map(p => p.slice()), items: placeSel().map(i => ({ key: i.key, x: i.x, y: i.y, s: i.s, r: i.r })), was: P.op ? P.op.was : LSPlace.places(stageScene.items), moved: !!(P.op && P.op.moved) }; };
+	cv.onpointerdown = e => {
+		try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+		e.preventDefault();
+		const p = spot(e), n = Object.keys(P.on).length;
+		if (n > 1) return;
+		P.on[e.pointerId] = p;
+		if (n) { begin('two'); return; }
+		const z = gizmoAt();
+		if (far(p, z.scale) < 26) { begin('scale'); return; }
+		if (far(p, z.turn) < 26) { begin('turn'); return; }
+		const [it, d] = nearest(p), mine = it && P.sel.includes(it.key);
+		if (it && !mine && (d < 14 || !z.inside(p))) { placeTake(it); drawPlace(); }
+		else if (!it && !z.inside(p)) return; // a second finger may still scale it
+		begin('move');
+	};
+	cv.onpointermove = e => {
+		if (!P.on[e.pointerId]) return;
+		P.on[e.pointerId] = spot(e);
+		const o = P.op, ps = Object.values(P.on);
+		if (!o || (!o.moved && far(ps[ps.length - 1], o.from[o.from.length - 1]) < 4)) return;
+		o.moved = true;
+		const items = placeSel(), c = { x: o.z.b.x, y: o.z.b.y };
+		items.forEach(i => Object.assign(i, o.items.find(q => q.key === i.key)));
+		if (o.kind === 'move') LSPlace.change(items, c, (ps[0][0] - o.from[0][0]) / o.z.k, (ps[0][1] - o.from[0][1]) / o.z.k, 0, 1);
+		else if (o.kind === 'scale') LSPlace.change(items, c, 0, 0, 0, Math.max(6, far(ps[0], o.z.mid)) / Math.max(6, far(o.from[0], o.z.mid)));
+		else if (o.kind === 'turn') LSPlace.change(items, c, 0, 0, snapped(dir(o.z.mid, ps[0]) - dir(o.z.mid, o.from[0])), 1);
+		else if (ps.length > 1) {
+			const mid = q => [(q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2], a = mid(o.from), b = mid(ps);
+			LSPlace.change(items, c, (b[0] - a[0]) / o.z.k, (b[1] - a[1]) / o.z.k, snapped(dir(ps[0], ps[1]) - dir(o.from[0], o.from[1])), Math.max(6, far(ps[0], ps[1])) / Math.max(6, far(o.from[0], o.from[1])));
+		}
+		stageScene.redo();
+		drawGizmo();
+	};
+	cv.onpointerup = cv.onpointercancel = e => {
+		if (!P.on[e.pointerId]) return;
+		delete P.on[e.pointerId];
+		const o = P.op;
+		if (Object.keys(P.on).length) { if (o) begin('move'); return; } // the finger that stays moves it on
+		P.op = null;
+		if (!o || !o.moved) return;
+		P.undo.push(JSON.stringify([o.was, !!P.reset])); P.reset = false;
+		const f = stageScene.frame, b = LSPlace.bounds(stageScene.items);
+		if (b[0] < f[0] || b[1] < f[1] || b[2] > f[2] || b[3] > f[3] || (b[2] - b[0] < (f[2] - f[0]) * 0.35 && b[3] - b[1] < (f[3] - f[1]) * 0.35)) placeFit(); // out of the view, or small in it
+		drawPlace();
+	};
 }
 // the drawer's lines: name (opens that card), what it plays now, on or off
 function updRows() {
@@ -1003,7 +1192,7 @@ function bindDrawer() {
 function updBack() {
 	const c = ctl[cur];
 	if (!c || !c.ok || !c.state || (painting && !gId('pin').classList.contains('off')) || lightsOn()) { LSLive.background('', [], 0); return; }
-	LSLive.background(cur, stripPieces(c).map(g => [g.start, g.stop]), ledCount(c));
+	LSLive.background(cur, stripPieces(c).map(g => [g.start, g.stop]), ledCount(c), placeList());
 }
 
 // ---------- groups ----------
@@ -2042,6 +2231,7 @@ function openRename(g, m) {
 		if (m) segs.push({ id: m.id, n });
 		sh.hidden = true;
 		seqRename(c, segName(g), n || `Layer ${g.id + 1}`);
+		if (LSPlace.rename(place, cur, segName(g), n || `Layer ${g.id + 1}`)) keepPlace();
 		segChange(segs);
 	};
 	card.querySelector('[data-a=cancel]').onclick = () => sh.hidden = true;
@@ -4115,7 +4305,8 @@ function drawSeq() {
 	gId('seqName').onchange = e => { seq.nm = e.target.value.trim().slice(0, 32); e.target.value = seqTitle(seqAll, seqI); seqSend(['nm']); };
 	gId('seqName').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 	const cvs = box.querySelectorAll('#seqView canvas'), tall = Math.max(120, Math.min(210, innerHeight * 0.24));
-	seqLive = shown.map((h, i) => LSLive.attach(cvs[i], h, { len: ledCount(ctl[h]), maxH: shown.length > 1 ? tall * 0.7 : tall, stripH: 34, rings: seqRings(ctl[h]) && seqRings(ctl[h]).length > 2 ? seqRings(ctl[h]) : h === cur ? rings : null, view: LSUI.get().bgView }));
+	if (LSLive.isPlaced()) { const v = gId('seqView'); v.innerHTML = '<div></div>'; seqLive = [LSLive.scene(v.firstChild, placeList(shown), { maxH: tall, view: LSUI.get().bgView })]; }
+	else seqLive = shown.map((h, i) => LSLive.attach(cvs[i], h, { len: ledCount(ctl[h]), maxH: shown.length > 1 ? tall * 0.7 : tall, stripH: 34, rings: seqRings(ctl[h]) && seqRings(ctl[h]).length > 2 ? seqRings(ctl[h]) : h === cur ? rings : null, view: LSUI.get().bgView }));
 	if (gId('seqWho')) gId('seqWho').querySelectorAll('button').forEach(b => { b.classList.toggle('on', !!+b.dataset.w === seqWide); b.onclick = () => setSeqWide(!!+b.dataset.w); });
 	const act = (a, fn) => { box.querySelector(`[data-a=${a}]`).onclick = fn; };
 	act('back', () => { if (history.state && history.state.fx) history.back(); else closeSeq(); });
@@ -4582,6 +4773,7 @@ function updSettings() {
 		const go = (n, line, fn) => { const b = el('button', 'fxbtn', `<span>${n}<span class="mut" style="display:block;font-size:12px">${line}</span></span><span>›</span>`); b.onclick = fn; sc.appendChild(b); };
 		if (pieces > 1) go('Adjust splits', pieces + ' pieces: move where they start and end', openAdjust);
 		go('Strip length', ledCount(cl) + ' LEDs', openStripLen);
+		go('Layout', 'Move, scale and turn the lights in the previews', () => { showTab('tLayers'); setFront(true); editPlace(); });
 		go('Map', 'Place the fixtures', () => location.href = '/map');
 		box.appendChild(sc);
 	}
@@ -4692,7 +4884,7 @@ function updSettings() {
 		// while the slider moves only this page changes; it is kept when it is let go
 		const row = el('div', 'slider', '<span>Strength %</span><input type="range" min="5" max="100">'), inp = row.querySelector('input');
 		inp.value = Math.round(ui.bg * 100);
-		inp.oninput = () => { const q = document.querySelector('canvas.ls-back'); if (q) q.style.opacity = LSLive.backLevel(inp.value / 100); };
+		inp.oninput = () => { const q = document.querySelector('.ls-back'); if (q) q.style.opacity = LSLive.backLevel(inp.value / 100); };
 		inp.onchange = () => keep({ bg: inp.value / 100 });
 		pc.appendChild(row);
 		if (cl && cl.state && !lsMap && stripPieces(cl).length === 3) pc.appendChild(chipRow(['flat', 'depth', 'gyro', 'orbit', 'side', 'top'].map(k => [k, LSMap.RING_VIEWS[k]]), ui.bgView, v => keep({ bgView: v })));
@@ -4782,6 +4974,8 @@ async function init() {
 	const list = await LSUI.loadHosts(homeHost, map && map.controllers ? map.controllers.map(c => c.host) : []);
 	lsMap = map;
 	LSLive.setMap(map);
+	place = await LSPlace.load(homeHost);
+	LSLive.setPlace(place);
 	if (homeHost) LSUI.load('').then(changed => { if (changed && tab === 'tSet') updSettings(); });
 	hosts = list;
 	hosts.forEach(h => ctl[h] = { host: h });
@@ -4810,6 +5004,7 @@ async function init() {
 function bindUi() {
 	document.querySelectorAll('nav button').forEach(b => b.onclick = () => b.dataset.go ? location.href = b.dataset.go : showTab(b.dataset.tab));
 	gId('btnFront').onclick = () => setFront(!front);
+	gId('stageEdit').onclick = () => editPlace();
 	gId('stageBrush').onclick = () => { setFront(false); painting = 'draw'; drawPaintVals(); updPin(); paintShare(); }; // the brush panel has large lights of its own
 	bindDrawer();
 	gId('btnPaint').onclick = () => { painting = painting ? '' : 'draw'; if (painting) drawPaintVals(); updPin(); if (painting) paintShare(); };

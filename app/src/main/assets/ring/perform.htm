@@ -229,6 +229,7 @@ body.editing #dock { display: flex; }
 <div id="toast"></div>
 
 <script src="lsmap.js"></script>
+<script src="lsplace.js"></script>
 <script src="lslive.js"></script>
 <script src="lsgraph.js"></script>
 <script src="lsstack.js"></script>
@@ -353,10 +354,10 @@ function updGroups() {
 // the previz behind the page (Settings), of the first controller
 function updBack() {
 	const c = conns[hosts[0]], segs = (c && c.segs) || [], n = c && c.info && c.info.leds ? c.info.leds.count : 0;
-	LSLive.background(hosts[0] || '', piecesOf(segs, n), n);
+	LSLive.background(hosts[0] || '', piecesOf(segs, n), n, hosts.map(h => conns[h]).filter(x => x && x.segs && x.info && x.info.leds).map(x => ({ host: x.host, len: x.info.leds.count, pieces: piecesOf(x.segs, x.info.leds.count) })));
 }
-const piecesOf = (segs, n) => segs.filter(g => g.stop > g.start && !LSUI.isMask(g, segs) && !(g.start === 0 && g.stop >= n)).sort((a, b) => a.start - b.start).map(g => [g.start, g.stop]);
-const ringsOf = c => { const p = c && c.segs && c.info && c.info.leds ? piecesOf(c.segs, c.info.leds.count) : []; return p.length > 1 && p.length < 5 ? p : null; };
+const piecesOf = (segs, n) => segs.filter(g => g.stop > g.start && !LSUI.isMask(g, segs) && !(g.start === 0 && g.stop >= n)).sort((a, b) => a.start - b.start).map(g => [g.start, g.stop, LSUI.segName(g)]);
+const ringsOf = c => { const p = c && c.segs && c.info && c.info.leds ? piecesOf(c.segs, c.info.leds.count) : []; return LSLive.isPlaced() && p.length ? p : p.length > 1 && p.length < 5 ? p : null; };
 function pickGroup(names) {
 	hosts.forEach(h => {
 		const c = conns[h];
@@ -1228,6 +1229,8 @@ async function loadMap() {
 	try { local = JSON.parse(localStorage.getItem('lsmap')); } catch (e) {}
 	lsmap = [dev, local].filter(m => m && Array.isArray(m.fixtures)).sort((a, b) => (b.saved || 0) - (a.saved || 0))[0] || null;
 	if (dev) LSLive.setMap(dev);
+	LSLive.setPlace(await LSPlace.load(homeHost));
+	updBack();
 }
 const fixName = f => { const s = String(f.name || 'Fixture').split(' · ').pop().trim(); return (s.charAt(0).toUpperCase() + s.slice(1)).slice(0, 32); };
 function mapFixtures() {
