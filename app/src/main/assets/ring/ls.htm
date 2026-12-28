@@ -3930,7 +3930,7 @@ function drawSeq() {
 	});
 	LSSeq.BLENDS.forEach((n, i) => {
 		const b = el('button', '', n);
-		b.onclick = () => { if (i === seq.bl) return; seq.bl = i; seq.bs = LSSeq.BLEND_START[i]; seqSend(['bl', 'bs']); drawSeqTop(); };
+		b.onclick = () => { if (i === seq.bl) return; seq.bl = i; seq.bs = LSSeq.BLEND_START[i]; seqSend(['bl', 'bs']); drawSeqTop(); drawSeqVals(); };
 		gId('seqBl').appendChild(b);
 	});
 	bindSeqGrid();
@@ -3951,7 +3951,7 @@ function drawSeqTop() {
 	gId('seqPats').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.k === seqPat));
 	gId('seqN').textContent = seq.n;
 	gId('seqBl').querySelectorAll('button').forEach((x, i) => x.classList.toggle('on', i === seq.bl));
-	gId('seqBlNote').textContent = ['A beat covers what the layer plays.', 'The beat lies over the layer, see-through.', 'The beat adds its light to the layer.', 'The brighter of the two shows.', 'The layer in the color of the beat. Dark parts stay dark.'][seq.bl];
+	gId('seqBlNote').textContent = ['A beat covers what the layer plays.', 'The beat lies over the layer. Black is see-through.', 'The beat adds its light to the layer.', 'The brighter of the two shows.', 'The layer in the color of the beat. Dark parts stay dark.'][seq.bl];
 	const bs = gId('seqBs');
 	bs.innerHTML = '';
 	if (seq.bl) bs.appendChild(valueRow({ label: 'Opacity %', lo: 0, hi: 100, unit: 100, digits: 0, bend: 1 }, () => seq.bs, v => { seq.bs = v; seqSend(['bs']); }));
@@ -4109,7 +4109,7 @@ function drawSeqBrush() {
 			let col = seqBrush.c;
 			if (col === LSSeq.LAYER && k < LSSeq.WIPE) col = 0xFFFFFF;
 			seqBrush = { k, d: seqBrush.d, c: col };
-			if (k === LSSeq.OWN && seq.am > 0.9) { seq.am = SEQ_DIM; seqSend(['am']); drawSeqVals(); toast('The layers are dimmed between beats, so their own effect stands out'); }
+			if (k === LSSeq.OWN) seqOwnDim();
 			drawSeqBrush(); drawSeqVals();
 		};
 		kinds.appendChild(b);
@@ -4135,7 +4135,7 @@ function drawSeqBrush() {
 		const all = seqKeys(), h = 100 / all.length;
 		b.style.background = all.map((l, i) => { const g = seqOwnBg(l); return `${/gradient/.test(g) ? g : `linear-gradient(${g},${g})`} 0 ${all.length > 1 ? i / (all.length - 1) * 100 : 0}%/100% ${h + 1}% no-repeat`; }).join(',');
 		b.setAttribute('aria-label', 'The layer\'s own effect');
-		b.onclick = () => { if (seq.am > 0.9) { seq.am = SEQ_DIM; seqSend(['am']); drawSeqVals(); toast('The layers are dimmed between beats, so their own effect stands out'); } pick(LSSeq.LAYER); };
+		b.onclick = () => { seqOwnDim(); pick(LSSeq.LAYER); };
 		cols.appendChild(b);
 	}
 	gb.style.background = palGradient(seqGrad) || 'var(--s2)';
@@ -4152,15 +4152,20 @@ function drawSeqBrush() {
 	own.onchange = () => pick(parseInt(own.value.slice(1), 16));
 	cols.appendChild(own);
 }
+// a beat that shows the layer's own effect needs a layer that is dim between beats
+function seqOwnDim() {
+	if (LSSeq.onTop(seq)) toast('The layers are always at full with ' + LSSeq.BLENDS[seq.bl] + '. Pick Replace to see their own effect on the beat');
+	else if (seq.am > 0.9) { seq.am = SEQ_DIM; seqSend(['am']); drawSeqVals(); toast('The layers are dimmed between beats, so their own effect stands out'); }
+}
 function drawSeqVals() {
 	const box = gId('seqVals'), used = (...ks) => ks.includes(seqBrush.k) || seq.rows.some(r => r.b.some(q => ks.includes(q.k)));
 	box.innerHTML = '';
-	[['bpm', 'BPM', 1, 0, 1], ['at', 'Attack s', 1, 2, 2], ['ho', 'Hold %', 100, 0, 1], ['de', 'Decay s', 1, 2, 2], ['va', 'Var. decay %', 100, 0, 1], ['am', 'Layers %', 100, 0, 1]].concat(used(LSSeq.COMET, LSSeq.FIRE) ? [['tl', 'Tail %', 100, 0, 1]] : [], used(LSSeq.STROBE) ? [['sr', 'Strobe / beat', 1, 0, 1]] : []).forEach(([k, label, unit, digits, bend]) => {
+	[['bpm', 'BPM', 1, 0, 1], ['at', 'Attack s', 1, 2, 2], ['ho', 'Hold %', 100, 0, 1], ['de', 'Decay s', 1, 2, 2], ['va', 'Var. decay %', 100, 0, 1]].concat(LSSeq.onTop(seq) ? [] : [['am', 'Layers %', 100, 0, 1]], used(LSSeq.COMET, LSSeq.FIRE) ? [['tl', 'Tail %', 100, 0, 1]] : [], used(LSSeq.STROBE) ? [['sr', 'Strobe / beat', 1, 0, 1]] : []).forEach(([k, label, unit, digits, bend]) => {
 		const [lo, hi] = LSSeq.RANGE[k];
 		box.appendChild(valueRow({ label, lo: lo * unit, hi: hi * unit, unit, digits, bend }, () => seq[k], v => { seq[k] = v; seqSend([k]); if (k === 'bpm') drawSeqBpm(); }));
 	});
 	drawSeqBpm();
-	box.appendChild(el('div', 'mut', 'Layers: how bright their own effects are between beats. Var. decay: every LED decays at its own rate. A longer block makes a wipe or comet slower.'));
+	box.appendChild(el('div', 'mut', (LSSeq.onTop(seq) ? '' : 'Layers: how bright their own effects are between beats. ') + 'Var. decay: every LED decays at its own rate. A longer block makes a wipe or comet slower.'));
 }
 function drawSeqBpm() { gId('seqTap').querySelector('b').textContent = +seq.bpm.toFixed(1) + ' BPM'; }
 function seqTick() {

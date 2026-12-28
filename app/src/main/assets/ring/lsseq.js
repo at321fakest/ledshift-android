@@ -10,9 +10,9 @@
 	  va   variance of the decay, 0..1: every LED fades at a rate of its own, up to about 4 times faster or
 	       slower, dealt anew for every hit
 	  ho   how much of its last beat a block stays lit, 0..1
-	  am   how bright the layers in it are between beats, 0..1
+	  am   how bright the layers in it are between beats, 0..1; with bl 1 to 3 they are always at full (ambient())
 	  bl   what a block does with what the layer plays (BLENDS): 0 Replace covers it, 1 Over lies on it
-	       see-through, 2 Add, 3 Lighten (the brighter one) and 4 Multiply; those use the layer at full brightness
+	       with its black see-through (the darker a color, the less it covers), 2 Add, 3 Lighten (the brighter one) and 4 Multiply; those use the layer at full brightness
 	  bs   how strong the color is in 1 to 4, 0..1
 	  sr   flashes per beat of a Strobe block
 	  rn   1: every block plays on a layer picked at random, each time anew; r then only says when and how
@@ -212,10 +212,12 @@
 		}
 		return out;
 	}
+	// how bright a layer is where no block is: what lies on top of it (Over, Add, Lighten) never darkens it
+	const onTop = s => s.bl >= 1 && s.bl <= 3, ambient = s => onTop(s) ? 1 : s.am;
 	// what those blocks do to LED i of n: it becomes LED × a + b, b = [r, g, b] in 0..255 times m, how much of it is covered with color (see onto())
 	function led(s, st, i, n) {
 		const rates = st.some(q => q.fade > 0) ? [...Array(RATES).keys()].map(r => rateOf(s, r)) : null;
-		let a = s.am, b = [0, 0, 0], all = 0;
+		let a = ambient(s), b = [0, 0, 0], all = 0;
 		st.forEach(q => {
 			const u = (i + 0.5) / n;
 			let m = q.fade > 0 ? Math.max(0, 1 - q.fade * rates[Math.floor(hash(i, q.hit) * RATES)]) : q.e, c = q.c, place = u;
@@ -251,8 +253,9 @@
 	// the color [r, g, b] of an LED that plays v, with g = led() on it
 	function onto(s, g, v) {
 		if (!s.bl || g.m <= 0) return v.map((x, k) => Math.min(255, x * g.a + g.b[k]));
+		const cover = Math.max(...g.b) / g.m / 255; // of Over: black is see-through
 		return v.map((x, k) => {
-			const c = g.b[k] / g.m, f = s.bl === 1 ? x + (c - x) * s.bs : s.bl === 2 ? Math.min(255, x + c * s.bs) : s.bl === 3 ? Math.max(x, c * s.bs) : x + (x * c / 255 - x) * s.bs;
+			const c = g.b[k] / g.m, f = s.bl === 1 ? x + (c - x * cover) * s.bs : s.bl === 2 ? Math.min(255, x + c * s.bs) : s.bl === 3 ? Math.max(x, c * s.bs) : x + (x * c / 255 - x) * s.bs;
 			return Math.min(255, x * g.a + f * g.m);
 		});
 	}
@@ -406,6 +409,6 @@
 		if (r.ok) kept[base] = text;
 	}
 
-	return { BLENDS, BLEND_START, onto, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, snap, when, TAP_MIN, keep };
+	return { BLENDS, BLEND_START, onTop, onto, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, snap, when, TAP_MIN, keep };
 });
 // AI: end
