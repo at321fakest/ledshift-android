@@ -344,12 +344,21 @@
 		});
 		return { a, b, m: all };
 	}
-	// the color [r, g, b] of an LED that plays v, with g = led() on it
-	function onto(s, g, v) {
-		if (!s.bl || g.m <= 0) return v.map((x, k) => Math.min(255, x * g.a + g.b[k]));
+	/*
+		How bright the layer of segment g is, 0..1: what plays over it follows the brightness of the layer, and
+		is off with it. Of the segments a layer is made of that is the topmost one that is no mask: over its
+		steps the lowest one is all but dark.
+	*/
+	function level(g, segs) {
+		const top = segs.filter(x => x.stop > x.start && x.start === g.start && x.stop === g.stop && (x.startY || 0) === (g.startY || 0) && (x.n || '') === (g.n || '') && !x.bm).pop() || g;
+		return top.on === false ? 0 : (top.bri == null ? 255 : top.bri) / 255;
+	}
+	// the color [r, g, b] of an LED that plays v, with g = led() on it; lv: level() of its layer, which v already has
+	function onto(s, g, v, lv = 1) {
+		if (!s.bl || g.m <= 0) return v.map((x, k) => Math.min(255, x * g.a + g.b[k] * lv));
 		const cover = Math.max(...g.b) / g.m / 255; // of Over: black is see-through
 		return v.map((x, k) => {
-			const c = g.b[k] / g.m, f = s.bl === 1 ? x + (c - x * cover) * s.bs : s.bl === 2 ? Math.min(255, x + c * s.bs) : s.bl === 3 ? Math.max(x, c * s.bs) : x + (x * c / 255 - x) * s.bs;
+			const c = g.b[k] / g.m * (s.bl === 4 ? 1 : lv), f = s.bl === 1 ? x + (c - x * cover) * s.bs : s.bl === 2 ? Math.min(255, x + c * s.bs) : s.bl === 3 ? Math.max(x, c * s.bs) : x + (x * c / 255 - x) * s.bs;
 			return Math.min(255, x * g.a + f * g.m);
 		});
 	}
@@ -503,6 +512,6 @@
 		if (r.ok) kept[base] = text;
 	}
 
-	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, snap, when, TAP_MIN, keep };
+	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, snap, when, TAP_MIN, keep };
 });
 // AI: end
