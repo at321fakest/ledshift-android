@@ -328,6 +328,22 @@
 		const c = conns[sub.host], lay = sub.lay;
 		if (!c || !lay || !sub.at || !blast()) return;
 		const { leds, wide } = around(c, sub, at), R = Math.max(reach(sub), blast() * wide);
+		blow(c, leds, R, on, white);
+		beside(sub).forEach(([s, by]) => blow(conns[s.host], around(conns[s.host], s, by(at), true).leds, R, on, white));
+	}
+	/*
+		The previews that lie next to sub and are painted with it (opts.group of paint()), as [preview, move]: move()
+		turns a point on sub into the same place on that one. So strokes, ripples and explosions run on from one
+		controller's lights to another's, as they lie on the screen.
+	*/
+	function beside(sub) {
+		const r = sub.canvas.getBoundingClientRect();
+		return (sub.group ? sub.group() : []).filter(s => s !== sub && subs.has(s) && s.lay && s.at && conns[s.host] && s.may && s.may()).map(s => {
+			const q = s.canvas.getBoundingClientRect();
+			return [s, ([x, y]) => [x + r.left - q.left, y + r.top - q.top]];
+		});
+	}
+	function blow(c, leds, R, on, white) {
 		const todo = leds.map(([d, i]) => [d / R, i]).filter(([d]) => d <= 1 && Math.random() <= 1.8 - 1.6 * d).reverse(); // the nearest last, taken from the end
 		const t0 = performance.now(), T = 250 + 650 * blast();
 		const step = () => {
@@ -338,9 +354,10 @@
 		};
 		step();
 	}
-	// the LEDs of the preview sub by their distance from the point at (px), nearest first: [[px, LED], ...], and its size
-	function around(c, sub, at) {
-		const strip = sub.lay.kind === 'strip', out = [], box = [1e9, -1e9, 1e9, -1e9];
+	// the LEDs of the preview sub by their distance from the point at (px), nearest first: [[px, LED], ...], and its size.
+	// On a strip the height does not matter, unless the point lies outside of it (out)
+	function around(c, sub, at, outside) {
+		const strip = sub.lay.kind === 'strip' && !outside, out = [], box = [1e9, -1e9, 1e9, -1e9];
 		sub.lay.pts.forEach(p => {
 			const [x, y] = sub.at(p), d = Math.hypot(x - at[0], strip ? 0 : y - at[1]);
 			box[0] = Math.min(box[0], x); box[1] = Math.max(box[1], x);
@@ -361,6 +378,10 @@
 		const c = conns[sub.host];
 		if (!c || !sub.lay || !sub.at) return;
 		const { leds, wide } = around(c, sub, at), R = q.r * wide, now = performance.now();
+		rings(c, leds, R, wide, now, n, q);
+		beside(sub).forEach(([s, by]) => rings(conns[s.host], around(conns[s.host], s, by(at), true).leds, R, wide, now, n, q));
+	}
+	function rings(c, leds, R, wide, now, n, q) {
 		c.rings = c.rings || [];
 		for (let k = 0; k < n && c.rings.length < RINGS_MOST; k++) c.rings.push({ leds, next: 0, R, v: q.s * wide / 1000, t0: now + k * RING_GAP / q.s * 1000, top: 1 - 0.6 * k / n });
 		if (c.ringing) return;
@@ -383,7 +404,7 @@
 	/*
 		Lets a finger paint on the preview sub. opts.when() says whether it may now, opts.erase() whether
 		it takes paint away, opts.white() whether paint is white (else it shows once the stream has it),
-		opts.scroll that the page scrolls under it: only a tap or a sideways stroke paints. opts.done() is called after a stroke. A finger held still keeps its LEDs
+		opts.scroll that the page scrolls under it: only a tap or a sideways stroke paints. opts.done() is called after a stroke, opts.group() gives the previews it runs on to (beside()). A finger held still keeps its LEDs
 		white while the paint around them fades. A double tap makes an explosion. With
 		opts.ripple() (see ripples()) a touch sends out ripples instead: a tap a few rings, a finger that moves or holds one after another. Ends with sub.stop().
 	*/
@@ -394,7 +415,8 @@
 		if (opts.scroll) cv.style.touchAction = 'pan-y';
 		sub.painting = () => Object.keys(last).length > 0;
 		sub.erases = opts.erase;
-		sub.tips = () => Object.values(last).concat(shown ? [[cv.clientWidth / 2, cv.clientHeight / 2]] : []);
+		sub.group = opts.group; sub.may = opts.when; sub.fingers = () => Object.values(last);
+		sub.tips = () => Object.values(last).concat(...(opts.group ? opts.group() : []).filter(s => s !== sub && s.fingers && s.fingers().length).map(s => { const to = beside(s).find(b => b[0] === sub); return to ? s.fingers().map(to[1]) : []; })).concat(shown ? [[cv.clientWidth / 2, cv.clientHeight / 2]] : []);
 		// shows the brush in the middle for a moment, while its size is being set
 		sub.showBrush = () => { clearTimeout(shown); shown = setTimeout(() => { shown = 0; schedule(); }, 900); schedule(); };
 		const spot = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
@@ -409,9 +431,15 @@
 				schedule();
 				return;
 			}
+			beside(sub).forEach(([s, by]) => along(s, by(a), by(b), true));
+			along(sub, a, b, !!opts.group && (b[1] < 0 || b[1] > cv.clientHeight), tap); // a finger that left a strip for its neighbor
+			schedule();
+		};
+		// outside: a and b need not lie on this preview
+		const along = (sub, a, b, outside, tap) => {
 			const c = conns[sub.host], lay = sub.lay;
 			if (!c || !lay || !sub.at) return;
-			const strip = lay.kind === 'strip', within = reach(sub), dx = b[0] - a[0], dy = strip ? 0 : b[1] - a[1], len2 = dx * dx + dy * dy;
+			const strip = lay.kind === 'strip' && !outside, within = reach(sub), dx = b[0] - a[0], dy = strip ? 0 : b[1] - a[1], len2 = dx * dx + dy * dy;
 			let near = null, best = 24, any = false;
 			const put = p => (p.phs || [p.ph]).forEach(ph => { const i = c.inv ? c.inv.get(ph) : ph; if (i >= 0) wet(c, i, !opts.erase(), !opts.white || opts.white()); });
 			lay.pts.forEach(p => {
@@ -420,7 +448,6 @@
 				if (d <= within) { put(p); any = true; } else if (d < best) { best = d; near = p; }
 			});
 			if (tap && !any && near) put(near);
-			schedule();
 		};
 		const down = e => {
 			if (!opts.when() || !liveOn()) return;
