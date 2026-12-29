@@ -520,6 +520,7 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 <script src="lsgraph.js"></script>
 <script src="lsstack.js"></script>
 <script src="lsseq.js"></script>
+<script src="lstime.js"></script>
 <script src="lssong.js"></script>
 <script src="lsplay.js"></script>
 <script>
@@ -4659,7 +4660,7 @@ const songSec = (t = performance.now()) => songNow ? songNow.pos + (songNow.on ?
 function songSoon() { // the song changed: kept on the home controller
 	songs = LSSong.put(songs || [], song);
 	clearTimeout(songSaveT);
-	songSaveT = setTimeout(() => LSSong.save(homeHost ? '' : 'http://' + hosts[0], songs).catch(() => toast('The song was not saved', true)), 1200);
+	songSaveT = setTimeout(() => { songSaveT = 0; LSSong.save(homeHost ? '' : 'http://' + hosts[0], songs).catch(() => toast('The song was not saved', true)); }, 1200);
 	songUi = ''; drawSong();
 }
 async function songStart() {
@@ -4752,7 +4753,7 @@ function drawSong() {
 		box.innerHTML = `<div class="line"><div class="who"><b>${esc(n.t)}</b><span class="mut">${esc([n.a, n.app].filter(Boolean).join(' · '))}</span></div><b id="sgAt"></b><label class="sw" title="Follow this song"><input type="checkbox" id="sgOn"${on ? ' checked' : ''} aria-label="Follow this song"><span></span></label></div>
 			<input type="range" id="sgPos" min="0" max="1000" aria-label="Where the song is">
 			<div class="sgkeys"><button data-g="prev" aria-label="Previous song">${icon('M6 5h2v14H6zM20 5v14L9 12z')}</button><button data-g="${n.on ? 'pause' : 'play'}" aria-label="${n.on ? 'Pause' : 'Play'}">${icon(n.on ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M7 4v16l13-8z')}</button><button data-g="next" aria-label="Next song">${icon('M16 5h2v14h-2zM4 5v14l11-7z')}</button></div>
-			${!on ? '<span class="mut">Turn on Follow, and the sequence stays on the beat of this song.</span>' : !song.bpm ? '<span class="mut">Tap to the beat below, 8 times or more: LEDshift remembers the tempo of this song.</span>' : '<div class="sgset"><button data-g="late" aria-label="Lights later">‹</button><span><b id="sgNudge"></b><span class="mut" style="display:block">Lights against the sound</span></span><button data-g="early" aria-label="Lights earlier">›</button><button data-g="one">This is 1</button></div><div id="sgParts" style="display:grid;gap:8px"></div>'}`;
+			${!on ? '<span class="mut">Turn on Follow, and the sequence stays on the beat of this song.</span>' : !song.bpm ? '<span class="mut">Tap to the beat below, 8 times or more: LEDshift remembers the tempo of this song.</span>' : '<div class="sgset"><button data-g="late" aria-label="Lights later">‹</button><span><b id="sgNudge"></b><span class="mut" style="display:block">Lights against the sound</span></span><button data-g="early" aria-label="Lights earlier">›</button><button data-g="one">This is 1</button></div><div id="sgParts" style="display:grid;gap:8px"></div>'}<button data-g="time">Timeline: actions on the beat</button>`;
 		box.querySelectorAll('[data-g]').forEach(b => { b.onclick = () => songKey(b.dataset.g); });
 		gId('sgOn').onchange = e => songFollow(e.target.checked);
 		const at = gId('sgPos');
@@ -4774,6 +4775,13 @@ function drawSong() {
 }
 function songKey(k) {
 	if (k === 'late' || k === 'early') { LSSong.prefs({ nudge: LSSong.prefs().nudge + (k === 'early' ? 10 : -10) }); drawSong(); return; }
+	if (k === 'time') { // the Play page has the timeline; what waits to be kept goes first
+		const go = () => { location.href = (homeHost ? '/perform' : 'perform.htm') + '#time'; };
+		if (!songSaveT) { go(); return; }
+		clearTimeout(songSaveT); songSaveT = 0;
+		LSSong.save(homeHost ? '' : 'http://' + hosts[0], songs).then(go, () => toast('The song was not saved', true));
+		return;
+	}
 	if (k === 'one') { LSSong.setOne(song, songSec() - 0.05); songSoon(); toast('The bars start here'); return; }
 	LSSong.tell(k);
 }

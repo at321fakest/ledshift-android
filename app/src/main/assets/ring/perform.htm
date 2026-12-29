@@ -131,7 +131,7 @@ body.editing .w.sel .wv { visibility: hidden; }
 .plist button span:last-child { color: var(--mut); font-variant-numeric: tabular-nums; }
 #btnUndo { display: none; }
 body.editing #btnUndo { display: block; }
-body.editing #btnSet { display: none; }
+body.editing #btnSet, body.editing #btnTl { display: none; }
 /* pages of the board: a swipe here, or where there is no control, turns the page */
 #pages { flex-shrink: 0; display: flex; justify-content: center; gap: 6px; padding: 0 12px 10px; margin-top: -4px; touch-action: none; }
 #pages[hidden] { display: none; }
@@ -147,6 +147,29 @@ body.editing #board { touch-action: pan-y; }
 .blank { display: grid; justify-items: center; gap: 12px; padding: 80px 0; color: var(--mut); text-align: center; }
 #dock .line input { flex: 1; min-width: 0; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); padding: 0 12px; font-size: 16px; color: var(--tx); }
 #dock .line > .cap { flex: none; align-self: center; color: var(--mut); font-size: 13px; }
+/* the timeline of a song */
+#tl { position: fixed; inset: 0; z-index: 8; display: flex; flex-direction: column; gap: 8px; background: var(--bg); padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+#tl[hidden], #tl [hidden] { display: none !important; }
+#tl > .line { display: flex; gap: 6px; align-items: center; padding: 0 12px; }
+#tl button { padding: 0 10px; font-size: 13px; }
+#tl button.icon svg { width: 20px; height: 20px; fill: currentColor; vertical-align: middle; }
+#tl select { height: 44px; min-width: 0; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); color: var(--tx); padding: 0 8px; }
+#tlWho { flex: 1 1 0; font-weight: 600; font-size: 15px; }
+#tlTap { flex: 1 1 0; min-width: 0; min-height: 52px; text-align: left; line-height: 1.25; overflow: hidden; }
+#tlTap b { font-size: 20px; } #tlTap span { display: block; font-size: 12px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tlTap.good span { color: var(--ok); }
+#tl .cap { color: var(--mut); font-size: 12px; }
+#tlAll { height: 24px; margin: 0 12px; flex: none; touch-action: none; display: block; width: calc(100% - 24px); }
+#tlR { height: 44px; flex: none; width: 100%; display: block; touch-action: none; }
+#tlBox { flex: 1 1 0; min-height: 60px; overflow: hidden; position: relative; }
+#tlC { display: block; width: 100%; touch-action: none; }
+#tlSay { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; color: var(--mut); pointer-events: none; }
+#tlDock { display: grid; gap: 8px; padding: 10px 12px 12px; background: var(--bar); border-top: 1px solid var(--line); }
+#tlDock .top { display: flex; gap: 6px; align-items: center; } #tlDock .top > div { flex: 1; min-width: 0; } #tlDock .top b, #tlDock .top small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #tlDock .top small { color: var(--mut); font-size: 12px; }
+#tlDock .rowx { display: grid; grid-template-columns: 50px minmax(0, 1fr); gap: 8px; align-items: center; }
+#tlDock .run { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; } #tlDock .run::-webkit-scrollbar { display: none; }
+#tlDock .run button { flex: none; min-width: 44px; min-height: 40px; border-radius: 20px; }
+#tlDock .run input { flex: none; width: 62px; height: 40px; border-radius: 20px; border: 1px solid var(--line); background: var(--s1); color: var(--tx); text-align: center; font-size: 16px; }
 .plist p { margin: 0; color: var(--mut); font-size: 13px; }
 #dock { display: none; flex-shrink: 0; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--bar); border-top: 1px solid var(--line); }
 body.editing #dock { display: flex; }
@@ -186,6 +209,7 @@ body.editing #dock { display: flex; }
 	<div class="scene">Play<div id="hint"></div></div>
 	<div class="dots" id="dots"></div>
 	<button class="icon" id="btnGrp" hidden></button>
+	<button class="icon" id="btnTl" aria-label="Timeline"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" style="vertical-align:middle"><path d="M3 5h8v4H3zM9 10h9v4H9zM5 15h7v4H5zM15 15h6v4h-6z"/></svg></button>
 	<button id="btnUndo" disabled>Undo</button>
 	<button id="btnEdit">Edit</button>
 	<button class="icon" id="btnSet" aria-label="Settings">⋯</button>
@@ -195,6 +219,7 @@ body.editing #dock { display: flex; }
 </main>
 <div id="pages" role="group" aria-label="Pages" hidden></div>
 <div id="dock"></div>
+<div id="tl" hidden></div>
 <div id="wsheet" class="sheet">
 	<div class="card" id="wform"></div>
 </div>
@@ -234,7 +259,9 @@ body.editing #dock { display: flex; }
 <script src="lsgraph.js"></script>
 <script src="lsstack.js"></script>
 <script src="lsseq.js"></script>
+<script src="lstime.js"></script>
 <script src="lssong.js"></script>
+<script src="lsbeat.js"></script>
 <script src="lsplay.js"></script>
 <script>
 window.__noDevBanner = true;
@@ -519,8 +546,9 @@ function layersOf(c) {
 const KEEP_MS = 1000, LAYOUT_MS = 10000;
 const dirty = new Set(), layoutHosts = new Set(); // keys of recs; controllers whose layout changed
 let keepTimer = 0, keeping = Promise.resolve(), layoutTimer = 0;
-function keepSoon(key) { if (key) dirty.add(key); clearTimeout(keepTimer); keepTimer = setTimeout(keepNow, KEEP_MS); }
-function layoutSoon(host) { layoutHosts.add(host); clearTimeout(layoutTimer); layoutTimer = setTimeout(saveLayouts, LAYOUT_MS); }
+let quiet = false; // the timeline moves something: that is not kept on the controller, as it comes again and again
+function keepSoon(key) { if (quiet) return; if (key) dirty.add(key); clearTimeout(keepTimer); keepTimer = setTimeout(keepNow, KEEP_MS); }
+function layoutSoon(host) { if (quiet) return; layoutHosts.add(host); clearTimeout(layoutTimer); layoutTimer = setTimeout(saveLayouts, LAYOUT_MS); }
 const inUse = () => Object.values(wGrab).some(Boolean) || Object.keys(anim).length > 0;
 function keepNow(force) {
 	if (force !== true && inUse()) { keepSoon(); return; }
@@ -1307,6 +1335,7 @@ function firstBoard() {
 let boardTimer = 0;
 const BOARD_MS = 4000; // the controller gets a board being edited this long after the last change, or on Done
 function saveBoard(remote) {
+	if (tlOpen) { songSoon(); return; } // the timeline is over the board: what changed is a row of it
 	localStorage.setItem('lsboard', JSON.stringify(file));
 	clearTimeout(boardTimer); boardTimer = 0;
 	if (!homeHost || !boardHost) return;
@@ -1709,12 +1738,13 @@ function springBack(w) {
 function fadeTo(w, to) {
 	const from = level[w.id] || 0, secs = to ? +w.in || 0 : +w.out || 0, t0 = performance.now(), run = anim[w.id] = {}, dur = secs * 1000 * Math.abs(to - from);
 	const isSw = m => specOf(m).sw, soft = w.maps.filter(m => !isSw(m));
-	w.maps.filter(isSw).forEach(m => { if (to || m.a !== 'look') writeMap(m, at(m, to)); });
+	const put = (m, v) => { quiet = !!w.auto; try { writeMap(m, v); } finally { quiet = false; } };
+	w.maps.filter(isSw).forEach(m => { if (to || m.a !== 'look') put(m, at(m, to)); });
 	const step = now => {
 		if (anim[w.id] !== run) return;
 		const k = dur > 0 && soft.length ? clamp((now - t0) / dur, 0, 1) : 1;
 		level[w.id] = from + (to - from) * k;
-		soft.forEach(m => writeMap(m, at(m, level[w.id])));
+		soft.forEach(m => put(m, at(m, level[w.id])));
 		if (k < 1) requestAnimationFrame(step); else delete anim[w.id];
 		drawW(w);
 	};
@@ -2097,11 +2127,11 @@ function newSection(w, host, row, changed) {
 */
 function mk(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 const KEY_OUT = 0.3; // seconds a new key takes to fall back
-const closeForm = () => { gId('wsheet').classList.remove('open'); dropFresh(); if (editing) drawDock(); else saveBoard(true); };
+const closeForm = () => { gId('wsheet').classList.remove('open'); dropFresh(); if (tlOpen) { songSoon(); tlDock(); } else if (editing) drawDock(); else saveBoard(true); };
 function openWidget(w) {
 	const f = gId('wform');
 	f.innerHTML = '';
-	f.appendChild(mk('h2', '', TYPES[w.type] || 'Control'));
+	f.appendChild(mk('h2', '', w.auto ? 'Action' : TYPES[w.type] || 'Control'));
 	const row = (label, input, cls = 'frow') => {
 		const d = mk('label', cls); d.appendChild(mk('span', '', label));
 		[].concat(input).forEach(i => d.appendChild(i)); f.appendChild(d); return d;
@@ -2122,7 +2152,7 @@ function openWidget(w) {
 	};
 	const tick = (label, on, set) => { const cb = mk('input'); cb.type = 'checkbox'; cb.checked = !!on; cb.onchange = () => { set(cb.checked); changed(true); }; row(label, cb).style.gridTemplateColumns = '1fr auto'; };
 	row('Label', inp(w.label, v => w.label = v));
-	if (w.type !== 'preview') {
+	if (w.type !== 'preview' && !w.auto) {
 		const now = LSPlay.kindOf(w);
 		row('Kind', sel(KINDS, now, k => {
 			if (k !== 'action') { LSPlay.retype(board, w, k); return; }
@@ -2134,7 +2164,7 @@ function openWidget(w) {
 	}
 	if (w.action) {
 		const aOpts = {}, tOpts = {}, a = ACTIONS[w.action] || ACTIONS.power;
-		Object.entries(ACTIONS).forEach(([k, x]) => aOpts[k] = x.n);
+		Object.entries(ACTIONS).forEach(([k, x]) => { if (!w.auto || k !== 'seqtap') aOpts[k] = x.n; });
 		Object.entries(TARGETS).forEach(([k, t]) => tOpts[k] = t.n);
 		row('Does', sel(aOpts, w.action, v => { if (!w.label || Object.values(aOpts).includes(w.label)) w.label = aOpts[v]; w.action = v; }));
 		if (w.action === 'set') row('Controls', sel(tOpts, w.target || 'bri', v => w.target = v));
@@ -2158,7 +2188,7 @@ function openWidget(w) {
 		if (w.type === 'pad') tick('Back to the middle when let go', w.spring, v => w.spring = v);
 		if (hasFades(w)) f.appendChild(fadeRow(w, () => {}));
 	}
-	if (w.type !== 'preview' && w.action !== 'seqtap') {
+	if (w.type !== 'preview' && w.action !== 'seqtap' && !w.auto) {
 		row('Snap', snapPick(w, () => {}));
 		f.appendChild(mk('p', '', 'With Snap it waits for the next beat of that size.'));
 	}
@@ -2246,9 +2276,9 @@ function openPick(w, key, at, done, stay) {
 	};
 	const actLine = (k, h, part) => {
 		const b = mk('button', k === w.action && JSON.stringify(w.part) === JSON.stringify(part) ? 'now' : '');
-		b.append(mk('span', '', ACTIONS[k].n), mk('span', '', ACTIONS[k].held ? 'while held' : '')); b.onclick = () => act(k, h, part); box.appendChild(b);
+		b.append(mk('span', '', ACTIONS[k].n), mk('span', '', !ACTIONS[k].held ? '' : w.auto ? 'as long as the block' : 'while held')); b.onclick = () => act(k, h, part); box.appendChild(b);
 	};
-	if (pickAt === 'acts') Object.keys(ACTIONS).forEach(k => actLine(k));
+	if (pickAt === 'acts') Object.keys(ACTIONS).filter(k => !w.auto || k !== 'seqtap').forEach(k => actLine(k));
 	else
 	if (pickAt === 'all') {
 		const h = hosts.length > 1 ? '' : hosts[0];
@@ -2324,9 +2354,10 @@ function bindBoard() {
 	gId('btnUndo').onclick = undoOne;
 	[gId('board'), gId('pages'), document.querySelector('header')].forEach(bindSwipe);
 	gId('board').addEventListener('click', e => { if (editing && selId && (e.target.id === 'board' || e.target.id === 'boardIn')) select(null); });
-	document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(true); });
+	document.addEventListener('visibilitychange', () => { if (document.hidden) { tlStop(); letGo(true); if (songSaveT) songSave(); } });
 	window.addEventListener('blur', () => letGo());
 	window.addEventListener('pagehide', () => {
+		tlStop();
 		letGo(true); // no color stays behind
 		if (boardTimer) saveBoard(true);
 	});
@@ -2396,14 +2427,51 @@ async function init() {
 }
 
 // AI: below section was generated by an AI
-// The song that Layers follows (home.htm, lssong.js) is followed here too: its beat and its parts. It is set up there.
+// ---------- the song: its beat, its parts, and what happens on it ----------
+/*
+	The song that a music app plays (lssong.js), with its sequences and parts as in Layers (home.htm), and its
+	timeline (lstime.js): rows of actions, each with blocks on the beat. Without a song, or when Free loop is
+	picked, there is a loop of some bars on a clock of its own: the song FREE, which has no place in time.
+	While the timeline is played, tlPlay() goes from one start or end of a block to the next.
+*/
+const SONG_MS = 250, FREE = { t: 'Free loop', a: 'LEDshift' }, LOOP_BARS = [1, 2, 4, 8, 16, 32];
+let songs = null, song = null, songSt = null, songSaveT = 0, songBusy = false, songRun = null, tlOpen = false;
+let freeSong = null, freePick = false; // freePick: Free loop is wanted although a song plays
+const free = { on: false, b0: performance.now() / 1000, from: 0, at: 0 }; // b0: a beat, s on the clock of performance.now(); from: the number of the beat the loop starts on; at: where it stands while off
+const homeUrl = () => homeHost ? '' : 'http://' + hosts[0];
+const isFree = () => freePick || !(songSt && songSt.t && song);
+const nowSong = () => isFree() ? freeSong : song;
+const songSec = t => songSt.pos + (songSt.on ? (t - songSt.at) / 1000 : 0) + LSSong.prefs().nudge / 1000;
+// the beat at time t, null without a tempo; in the free loop it goes on counting (loopLen)
+function songBeat(t) {
+	const s = nowSong();
+	if (!s || !s.bpm) return null;
+	return isFree() ? (free.on ? (t / 1000 - free.b0) * s.bpm / 60 - free.from : free.at) : LSSong.beatAt(s, songSec(t));
+}
+const loopLen = () => isFree() && freeSong ? freeSong.n * LSSong.BAR : 0;
+const songOn = () => isFree() ? free.on : LSSong.prefs().on && songSt.on;
+function songSoon() { // it changed: kept on the home controller
+	const s = nowSong();
+	if (!s) return;
+	songs = LSSong.put(songs || [], s);
+	clearTimeout(songSaveT);
+	songSaveT = setTimeout(songSave, 1200);
+	tl.dirty = true;
+}
+function songSave() {
+	clearTimeout(songSaveT); songSaveT = 0;
+	if (songs && hosts.length) LSSong.save(homeUrl(), songs).catch(e => toast(e.message === 'full' ? 'No room for more: delete rows of a song you no longer need' : 'The song was not saved', true));
+}
 async function songStart() {
-	if (!LSSong.app() || !LSSong.prefs().on || !hosts.length) return;
-	let songs = null, busy = false;
-	for (let i = 0; i < 4 && !songs; i++) try { songs = await LSSong.load(homeHost ? '' : 'http://' + hosts[0]); } catch (e) { await new Promise(r => setTimeout(r, 1500)); }
+	if (!hosts.length) return;
 	const with_ = () => hosts.map(h => conns[h]).filter(c => c && c.state && !LSSeq.isEmpty(seqOf(c)));
-	const run = LSSong.follower({
-		seq: () => { const c = with_()[0], q = c && seqOf(c); return q ? { on: !!q.on, bpm: q.bpm, pos: (q.p || 0) + (q.on ? (performance.now() - (c.seqAt || 0)) / 60000 * q.bpm : 0) } : null; },
+	songRun = LSSong.follower({
+		seq: () => {
+			const c = with_()[0], q = c && seqOf(c);
+			// what the timeline starts and stops is not to be started here
+			if (!q || (!q.on && (isFree() || nowSong().tl.some(x => (x.w.maps || []).some(m => m.a === 'seq'))))) return null;
+			return { on: !!q.on, bpm: q.bpm, pos: (q.p || 0) + (q.on ? (performance.now() - (c.seqAt || 0)) / 60000 * q.bpm : 0) };
+		},
 		put: m => with_().forEach(c => { c.state.ls = Object.assign({}, c.state.ls, { sq: Object.assign({}, seqOf(c), m) }); c.seqAt = performance.now(); sendTo(c, { ls: { sq: m } }); }),
 		play: async p => {
 			const h = hosts[0], s = saved[h];
@@ -2416,14 +2484,560 @@ async function songStart() {
 			return !!lookSeq[id];
 		}
 	});
-	const tick = async () => {
-		if (busy || document.hidden || !LSSong.prefs().on || !conns[hosts[0]] || !conns[hosts[0]].state || !saved[hosts[0]]) return;
-		busy = true;
-		try { for (let i = 0; i < 2; i++) { const st = LSSong.poll(); if (!st || !await run(performance.now(), LSSong.find(songs || [], st), st, LSSong.prefs().nudge)) break; } } finally { busy = false; }
-		const st = LSSong.poll(), next = LSSong.nextIn(LSSong.find(songs || [], st || {}), st, LSSong.prefs().nudge);
-		if (next < 250) setTimeout(tick, next + 2);
+	if (location.hash === '#time') tlShow(true);
+	let got = null;
+	for (let i = 0; i < 4 && !got; i++) try { got = await LSSong.load(homeUrl()); } catch (e) { await new Promise(r => setTimeout(r, 1500)); }
+	if (!got) { toast('The songs could not be read', true); return; } // saving now would drop them
+	freeSong = LSSong.find(got, FREE) || LSSong.clean(Object.assign({ bpm: 120 }, FREE));
+	freeSong.n = freeSong.n || 4;
+	songs = got;
+	setInterval(songTick, SONG_MS);
+	if (tlOpen) tlDraw();
+	songTick();
+}
+async function songTick() {
+	const app = LSSong.app(), on = LSSong.prefs().on;
+	if (!songs || document.hidden || !(tlOpen || free.on || (app && on))) return;
+	const was = songSt, before = song;
+	songSt = app ? LSSong.poll() : null;
+	const has = !!(songSt && songSt.t);
+	if (has && (!song || LSSong.keyOf(song) !== LSSong.keyOf(songSt))) { song = LSSong.find(songs, songSt) || LSSong.clean(songSt); tl.tap = null; }
+	if (has && songSt.d) song.d = songSt.d;
+	if (song !== before || !!(was && was.t) !== has) { if (!freePick) { tlRelease(); free.on = false; tlPick(null); tl.undo = []; earReset(); } if (tlOpen) tlDraw(); }
+	else if (!isFree() && was && Math.abs(songSt.pos - was.pos - (was.on ? (songSt.at - was.at) / 1000 : 0)) > 0.25) earReset(); // moved: what was heard belongs elsewhere
+	if (was && has && was.on !== songSt.on) { tlTop(); if (!isFree()) earReset(); }
+	hear();
+	tlPlay();
+	if (tlOpen) tlSay();
+	if (songBusy || !conns[hosts[0]] || !conns[hosts[0]].state || !saved[hosts[0]]) return;
+	songBusy = true;
+	const look = () => { // the song and its state for the follower
+		if (!isFree()) { songSt = LSSong.poll() || songSt; return on ? [song, songSt] : null; }
+		const s = freeSong;
+		return s.bpm && (free.on || free.ran) ? [{ t: s.t, a: s.a, bpm: s.bpm, b0: free.b0 + free.from * 60 / s.bpm, parts: [] }, { t: s.t, on: free.on, pos: performance.now() / 1000 }] : null;
 	};
-	setInterval(tick, 250);
+	try { for (let i = 0; i < 2; i++) { const l = look(); if (!l || !await songRun(performance.now(), l[0], l[1], isFree() ? 0 : LSSong.prefs().nudge)) break; } free.ran = free.on; } finally { songBusy = false; }
+	const next = isFree() || !on ? Infinity : LSSong.nextIn(song, songSt, LSSong.prefs().nudge);
+	if (next < SONG_MS) setTimeout(songTick, next + 2);
+}
+
+// ---------- playing the timeline ----------
+/*
+	tl.run: row id -> {w, key: which copy of which block it plays}. A held action, a value, a sequence or an effect of a layer lasts as
+	long as its block; all else happens once at the start. After a jump the look that would play there is brought back.
+*/
+const tl = { run: {}, timer: 0, last: null, sel: null, x: 0, p: 24, grid: 1, undo: [], touch: 0, dirty: true, tap: null, drag: null };
+const TL_LATE = 200; // ms: a start missed by more is not made up for
+const mod = (a, n) => ((a % n) + n) % n;
+const isLookRow = w => w.action ? w.action === 'preset' : (w.maps || []).length > 0 && w.maps.every(m => m.a === 'look');
+const lasts = w => w.action ? !!(ACTIONS[w.action] && ACTIONS[w.action].up) && (w.action !== 'set' || !!w.momentary) : !isLookRow(w);
+function rowDown(w) { if (w.action) { if (ACTIONS[w.action] && w.action !== 'seqtap') ACTIONS[w.action].down(w, null); } else if ((w.maps || []).length) fadeTo(w, 1); }
+function rowUp(w) { if (!lasts(w)) return; if (w.action) ACTIONS[w.action].up(w); else if ((w.maps || []).length) fadeTo(w, 0); }
+function tlRelease() {
+	clearTimeout(tl.timer); tl.last = null;
+	Object.keys(tl.run).forEach(id => { const r = tl.run[id]; delete tl.run[id]; if (r.key) rowUp(r.w); });
+}
+function tlStop() { free.at = 0; free.on = false; tlRelease(); }
+function tlPlay() {
+	clearTimeout(tl.timer);
+	const s = nowSong(), now = performance.now();
+	if (!s || !s.bpm || !songOn() || document.hidden || !s.tl.length) { tlRelease(); return; }
+	const all = songBeat(now + SNAP_LEAD), len = loopLen(), lap = len ? Math.floor(all / len) : 0, beat = len ? mod(all, len) : all, ms = 60000 / s.bpm;
+	if (all < 0) { tlRelease(); tl.timer = setTimeout(tlPlay, clamp(-all * ms + 1, 1, SONG_MS)); return; }
+	const jump = !tl.last || Math.abs((now - tl.last.now) / ms - (all - tl.last.all)) > 0.5;
+	tl.last = { now, all };
+	Object.keys(tl.run).forEach(id => { if (!s.tl.some(q => q.w.id === id)) { const r = tl.run[id]; delete tl.run[id]; if (r.key) rowUp(r.w); } });
+	let back = null;
+	if (jump) s.tl.filter(q => isLookRow(q.w)).forEach(q => { const a = LSTime.last(q, beat); if (a && (!back || a.b > back.b)) back = { q, b: a.b }; });
+	if (back) rowDown(back.q.w); // first, as it changes everything
+	s.tl.forEach(q => {
+		const a = LSTime.active(q, beat), key = a ? lap + '/' + a.b : '', r = tl.run[q.w.id] || (tl.run[q.w.id] = { key: '' }), was = r.key;
+		r.w = q.w;
+		if (key === was) return;
+		r.key = key;
+		if (was && key && lasts(q.w) && !+q.w.in && !+q.w.out && q.w.action !== 'set') return; // it goes right on
+		if (was) rowUp(q.w);
+		if (key && (lasts(q.w) || (!(back && back.q === q) && (beat - a.b) * ms < TL_LATE))) rowDown(q.w);
+	});
+	let next = LSTime.next(s.tl, beat);
+	if (len) next = Math.min(next, len);
+	tl.timer = setTimeout(tlPlay, clamp((next - beat) * ms + 1, 1, SONG_MS));
+}
+
+// ---------- hearing the beat ----------
+/*
+	With the app the grid can be found with the mic (lsbeat.js). In a song every place heard makes the tempo more exact
+	(LSSong.tapped); after three far apart it is right to the end of the song, and the mic goes off.
+*/
+const EAR_EVERY = 4000, EAR_SPAN = 60, EAR_OTHER = 6; // ms between two places; s they span to be exact; answers in a row at another tempo that count
+let ear = null; // {d: detector, n: frames so far, put: when a place was taken, other, tick, say, found}
+function listen(on) {
+	if (!LSBeat.ears() || !!ear === on) return;
+	ear = on ? { d: null, n: 0, put: 0, other: 0, tick: 0, off: 0, say: 'Listening…' } : null;
+	LSBeat.listen(on);
+	tlTop();
+}
+function earReset() { if (ear && ear.d) { const s = nowSong(); ear.d.reset(); ear.d.hint(s && (!isFree() || ear.found) ? s.bpm : 0); ear.say = 'Listening…'; } }
+function hear() {
+	if (!ear) return;
+	const r = LSBeat.poll(ear.n), s = nowSong();
+	if (!r || !r.perm || !r.on) { ear.say = r && !r.perm ? 'The mic is not allowed yet' : 'The mic is starting…'; if (r && r.perm && ++ear.off % 8 === 0) LSBeat.listen(true); return; } // the app switched it off while it was not on the screen
+	if (r.n < ear.n) earReset();
+	ear.off = 0;
+	if (!ear.d) { ear.d = LSBeat.detector(r.rate); ear.d.hint(isFree() ? 0 : s.bpm); }
+	if (r.f.length) ear.d.push(r.f, r.t);
+	ear.n = r.n;
+	if (++ear.tick % 2 || !s) return;
+	if (!isFree() && !songSt.on) { ear.say = 'Play the song to hear its beat'; return; }
+	const b = ear.d.read();
+	if (!b || !b.sure) { ear.say = ear.d.secs < LSBeat.MIN_S ? 'Listening…' : b ? 'Almost…' : ear.d.loud < 0.02 ? 'Too quiet to hear' : 'No clear beat yet'; return; }
+	ear.say = 'Beat found';
+	if (isFree()) {
+		const x = b.t / 1000, a = LSBeat.against({ bpm: s.bpm, b0: free.b0 }, x, b.bpm), n = Math.round((x - free.b0) * s.bpm / 60);
+		if (ear.found && a.same) {
+			ear.other = 0;
+			if (!a.fits) return; // half a beat off: heard wrong
+			const to = x - a.off * 0.4 * 60 / s.bpm; // the grid moves most of the way to it
+			s.bpm += (b.bpm - s.bpm) * 0.3; free.b0 = to - n * 60 / s.bpm;
+			return;
+		}
+		if (ear.found && ++ear.other < EAR_OTHER) return;
+		ear.found = true; ear.other = 0;
+		s.bpm = b.bpm; free.b0 = x - n * 60 / b.bpm;
+		songSoon(); tlTop();
+		return;
+	}
+	const now = performance.now(), sec = songSt.pos + (b.t - songSt.at) / 1000 + LSSong.prefs().nudge / 1000, a = LSBeat.against(s, sec, b.bpm);
+	if (a.fits ? now - ear.put < EAR_EVERY : a.same || ++ear.other < EAR_OTHER) return;
+	const first = !s.bpm;
+	ear.put = now; ear.other = 0;
+	songSwap(LSSong.tapped(s, sec, b.bpm));
+	if (first) tlFit();
+	if (song.at.length > 2 && song.at[song.at.length - 1] - song.at[0] > EAR_SPAN) { listen(false); toast('The grid is exact now. The mic is off'); }
+}
+// the song with a new grid takes the place of the one before; what is selected stays
+function songSwap(s) {
+	const old = song, q = tl.sel;
+	old.tl.forEach(x => x.ev.sort((a, b) => a.b - b.b));
+	song = s;
+	if (q && old.tl.includes(q.q)) { const row = s.tl[old.tl.indexOf(q.q)], v = row && row.ev[q.q.ev.indexOf(q.v)]; tl.sel = v ? { q: row, v, k: q.k } : null; if (tlOpen) tlDock(); }
+	tl.undo = []; tl.drag = null;
+	songSoon(); tlTop();
+}
+
+// ---------- the screen of the timeline ----------
+const TL_ROW = 58, TL_LANE = 36, TL_TOP = 18, TL_COLS = ['#ff6ac6', '#7f6bf0', '#00d0d4', '#ffb347', '#98ff98', '#ff7a6b', '#6aa8ff', '#e6e04a'];
+const TL_SHADES = ['#33507a', '#5a45a8', '#b0317d', '#0f7f86', '#a8622a', '#3f7d3a'];
+const TL_REPS = [[0, 'Once'], [0.5, '1/2'], [1, 'Every beat'], [2, '2nd'], [4, '4th'], [8, '8th'], [16, '16th']], TL_LENS = [[0.25, '1/4'], [0.5, '1/2'], [1, '1'], [2, '2'], [4, '4'], [8, '8']];
+const TL_GRIP = 30; // px from the end of the last copy to the middle of the grip that repeats
+const svg = d => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+const rowColor = (q, i) => (ACTIONS[q.w.action] || {}).color ? q.w.color || '#ffffff' : TL_COLS[i % TL_COLS.length];
+const rowName = w => w.label || (w.action ? (ACTIONS[w.action] || ACTIONS.power).n : mapsLabel(w.maps)) || 'Action';
+const rowWhere = w => w.action ? (w.part ? partName(w.part) : w.host && hosts.length > 1 ? hostLabel(w.host) : 'Everything') : (w.maps || []).length && w.maps[0].l !== '*' ? w.maps[0].l : '';
+const songEnd = () => { const s = nowSong(); return loopLen() || Math.max(64, s.d ? Math.floor(LSSong.beatAt(s, s.d)) : 0, ...s.tl.map(q => Math.max(0, ...q.ev.map(LSTime.endOf)))); };
+// where the part that beat b is in ends
+const partEnd = b => { const s = nowSong(), p = s.parts.find(x => x.b > b); return p ? p.b : songEnd(); };
+function tlShow(on) {
+	if (on === tlOpen) return;
+	if (on) {
+		if (editing) setEditing(false);
+		tlOpen = true;
+		gId('tl').hidden = false;
+		tlDraw(); songTick();
+		requestAnimationFrame(tlFrame);
+		history.replaceState(history.state, '', '#time');
+		return;
+	}
+	closeForm();
+	listen(false);
+	tlOpen = false;
+	gId('tl').hidden = true;
+	if (songSaveT) songSave();
+	history.replaceState(history.state, '', location.pathname);
+	renderBoard();
+}
+function tlDraw() {
+	const box = gId('tl'), s = nowSong();
+	box.innerHTML = `<div class="line" style="height:52px"><button class="icon" data-t="back" aria-label="Back to Play">‹</button><select id="tlWho" aria-label="Song"></select><button class="icon" data-t="undo" aria-label="Undo">↶</button><button class="icon" data-t="play" aria-label="Play"></button><button data-t="on">Auto</button></div>
+		<div class="line"><button id="tlTap"><b></b><span></span></button><button data-t="ear">Listen</button><button data-t="half" aria-label="Half the tempo">½</button><button data-t="twice" aria-label="Twice the tempo">×2</button></div>
+		<div class="line"><button class="icon" data-t="left" aria-label="Move the grid earlier">‹</button><span class="cap">Grid</span><button class="icon" data-t="right" aria-label="Move the grid later">›</button><button data-t="one">This is 1</button><select id="tlSnap" aria-label="Blocks snap to" style="flex:1 1 0">${SNAPS.slice(1).map(([v, n]) => `<option value="${v}">Snap ${n}</option>`).join('')}</select><button class="icon" data-t="out" aria-label="Show more">−</button><button class="icon" data-t="in" aria-label="Show less">+</button></div>
+		<canvas id="tlAll"></canvas><div class="line" id="tlLoop"><span class="cap">Loop, bars</span><div class="chips"></div></div>
+		<canvas id="tlR"></canvas><div id="tlBox"><canvas id="tlC"></canvas><div id="tlSay" hidden></div></div><div id="tlDock"></div>`;
+	if (!s) { box.querySelectorAll('button, select').forEach(b => { b.disabled = b.dataset.t !== 'back'; }); box.querySelector('[data-t=back]').onclick = () => tlShow(false); return; }
+	box.querySelectorAll('[data-t]').forEach(b => { b.onclick = () => tlKey(b.dataset.t); });
+	['left', 'right'].forEach(k => { // held, it goes on
+		const b = box.querySelector(`[data-t=${k}]`);
+		let t = 0, r = 0;
+		b.onclick = e => { if (!e.detail) tlKey(k); }; // from a keyboard
+		b.onpointerdown = () => { tlKey(k); t = setTimeout(() => { r = setInterval(() => tlKey(k), 60); }, 400); };
+		b.onpointerup = b.onpointerleave = b.onpointercancel = () => { clearTimeout(t); clearInterval(r); };
+	});
+	const who = gId('tlWho'), st = songSt;
+	if (st && st.t && song) who.add(new Option(st.t + (st.a ? ' · ' + st.a : ''), 'song'));
+	who.add(new Option('Free loop', 'free'));
+	if (LSSong.app() && st && !st.perm) who.add(new Option('Follow Spotify…', 'allow'));
+	who.value = isFree() ? 'free' : 'song';
+	who.onchange = () => {
+		if (who.value === 'allow') { who.value = 'free'; LSSong.allow(false); toast('Switch LEDshift on in this list. Is it gray? App info, ⋮, Allow restricted settings'); return; }
+		tlRelease(); free.on = false; listen(false); tlPick(null);
+		freePick = who.value === 'free'; tl.undo = [];
+		tlDraw();
+	};
+	const snapTo = gId('tlSnap');
+	snapTo.value = tl.grid; snapTo.onchange = () => { tl.grid = +snapTo.value; tl.dirty = true; };
+	gId('tlAll').style.display = isFree() ? 'none' : '';
+	gId('tlLoop').hidden = !isFree();
+	LOOP_BARS.forEach(n => { const b = mk('button', freeSong.n === n ? 'on' : '', String(n)); b.onclick = () => { freeSong.n = n; songSoon(); tlDraw(); }; gId('tlLoop').lastChild.appendChild(b); });
+	gId('tlTap').onpointerdown = tlTap;
+	tlBind();
+	tlDock(); tlFit(); tlTop();
+}
+// what the buttons at the top say
+function tlTop() {
+	const box = gId('tl'), s = nowSong();
+	if (!tlOpen || !s || !gId('tlTap')) return;
+	const b = k => box.querySelector(`[data-t=${k}]`), plays = isFree() ? free.on : songSt.on;
+	b('play').innerHTML = svg(plays ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M7 4v16l13-8z');
+	b('play').setAttribute('aria-label', plays ? 'Pause' : 'Play');
+	b('on').hidden = isFree();
+	b('on').classList.toggle('on', LSSong.prefs().on);
+	b('ear').hidden = !LSBeat.ears();
+	b('ear').classList.toggle('on', !!ear);
+	['half', 'twice', 'left', 'right', 'one'].forEach(k => { b(k).disabled = !s.bpm; });
+	b('undo').disabled = !tl.undo.length;
+	tlSay(); tl.dirty = true;
+}
+function tlSay() {
+	const s = nowSong(), t = gId('tlTap'), say = gId('tlSay');
+	if (!s || !t) return;
+	t.querySelector('b').textContent = s.bpm ? +s.bpm.toFixed(1) + ' BPM' : 'No tempo';
+	const exact = !isFree() && s.at.length > 1, n = tl.taps && performance.now() - tl.tapT < 2500 ? tl.taps.n : 0;
+	t.querySelector('span').textContent = ear ? ear.say : n && n < LSSeq.TAP_MIN ? `Tap ${LSSeq.TAP_MIN - n} more` : exact ? 'Exact. Tap to change' : 'Tap to the beat';
+	t.classList.toggle('good', ear ? ear.say === 'Beat found' : exact && !n);
+	const hint = !s.bpm ? (LSBeat.ears() ? 'Play the music out loud and tap Listen. LEDshift finds the tempo and draws the beat grid. Or tap the tempo to the beat, 8 times or more.' : 'Tap the tempo at the top to the beat, 8 times or more, to get a beat grid.') : !s.tl.length ? 'Add an action, then choose how often it repeats.' : '';
+	say.hidden = !hint; say.textContent = hint;
+}
+function tlTap(e) {
+	const s = nowSong(), t = LSSeq.when(e), tap = tl.taps || (tl.taps = LSSeq.tapper());
+	if (!isFree() && !songSt.on) { toast('Play the song first'); return; }
+	const r = tap(t, 1000 + tap.n);
+	tl.tapT = performance.now();
+	if (tap.n <= 1 || !tl.tap) tl.tap = LSSong.clean(s);
+	if (ear) listen(false);
+	if (r) {
+		const off = (r.p - Math.round(r.p)) * 60 / r.bpm; // the beat was that long before the finger
+		if (isFree()) {
+			const n = Math.round((t / 1000 - free.b0) * s.bpm / 60);
+			s.bpm = r.bpm; free.b0 = t / 1000 - off - n * 60 / r.bpm; songSoon();
+		} else songSwap(LSSong.tapped(tl.tap, songSec(t) - off, r.bpm));
+	}
+	tlTop();
+}
+function tlKey(k) {
+	const s = nowSong(), now = performance.now();
+	if (k === 'back') tlShow(false);
+	else if (k === 'undo') { if (tl.undo.length) { tlRelease(); s.tl = LSTime.clean(JSON.parse(tl.undo.pop())); tlPick(null); songSoon(); tlPlay(); tlTop(); } }
+	else if (k === 'play') {
+		if (isFree()) {
+			if (free.on) { free.at = 0; free.on = false; } else { free.from = Math.ceil((now / 1000 - free.b0) * s.bpm / 60 - 0.2) - free.at; free.on = true; } // on the next beat of the grid
+			tlPlay(); songTick();
+		} else { LSSong.tell(songSt.on ? 'pause' : 'play'); setTimeout(songTick, 150); }
+		tlTop();
+	} else if (k === 'on') { LSSong.prefs({ on: !LSSong.prefs().on }); songRun.reset(); tlPlay(); tlTop(); toast(LSSong.prefs().on ? 'The lights follow this song' : 'The lights no longer follow the song'); }
+	else if (k === 'ear') listen(!ear);
+	else if (k === 'half' || k === 'twice') {
+		const m = k === 'half' ? 0.5 : 2, bpm = s.bpm * m;
+		if (bpm < 40 || bpm > 300) return;
+		if (isFree()) { // the loop keeps its bars
+			const at = (now / 1000 - free.b0) * s.bpm / 60, n = Math.floor(at);
+			free.b0 += n * 60 / s.bpm; free.from = Math.round((free.from - n) * m); s.bpm = bpm;
+		} else LSSong.retempo(s, bpm, songSec(now));
+		songSoon();
+		if (ear && ear.d) ear.d.hint(bpm);
+		if (!isFree()) { tl.x *= m; tl.p = clamp(tl.p / m, 1.2, 160); }
+		tlTop(); tlDock();
+	} else if (k === 'left' || k === 'right') {
+		const d = k === 'left' ? -0.01 : 0.01;
+		if (!s.bpm) return;
+		if (ear) { listen(false); toast('The mic is off, so the grid stays where you put it'); }
+		if (isFree()) free.b0 += d; else LSSong.slide(s, d);
+		songSoon();
+	} else if (k === 'one') {
+		if (isFree()) free.from = Math.round((now / 1000 - free.b0) * s.bpm / 60 - 0.1); else LSSong.setOne(s, songSec(now) - 0.05);
+		songSoon(); tlPlay(); toast('The bars start here');
+	} else if (k === 'in' || k === 'out') tlZoom(k === 'in' ? 1.5 : 1 / 1.5, gId('tlC').clientWidth / 2);
+}
+const tlVis = () => gId('tlC').clientWidth / tl.p; // beats on the screen
+function tlZoom(f, px) {
+	const b = tl.x + px / tl.p;
+	tl.p = clamp(tl.p * f, 1.2, 160); tl.x = b - px / tl.p;
+	tl.dirty = true;
+}
+// 16 beats, or the whole loop, on the screen
+function tlFit() { const w = gId('tlC') ? gId('tlC').clientWidth : 0; if (!w) return; tl.p = w / Math.min(32, loopLen() || 16); if (loopLen()) tl.x = 0; tl.dirty = true; }
+function tlPick(sel) { tl.sel = sel; tl.dirty = true; if (tlOpen) tlDock(); }
+function tlMark() { tl.undo.push(JSON.stringify(nowSong().tl)); if (tl.undo.length > MAX_UNDO) tl.undo.shift(); const b = gId('tl').querySelector('[data-t=undo]'); if (b) b.disabled = false; }
+// clears canvas c of w by h CSS pixels and gives its context
+function sheetOf(c, w, h) {
+	const r = devicePixelRatio || 1;
+	if (c.width !== Math.round(w * r) || c.height !== Math.round(h * r)) { c.width = Math.round(w * r); c.height = Math.round(h * r); }
+	const x = c.getContext('2d');
+	x.setTransform(r, 0, 0, r, 0, 0); x.clearRect(0, 0, w, h);
+	return x;
+}
+const xOf = b => (b - tl.x) * tl.p;
+// where the grip of block v is; at the end of the screen it stays on it, over the last copy
+const gripX = (v, W) => { const e = xOf(LSTime.endOf(v)); return e < W + 2 ? Math.min(e + TL_GRIP, W - 15) : e + TL_GRIP; };
+function rbox(x, a, y, w, h, r) { x.beginPath(); if (x.roundRect) x.roundRect(a, y, w, h, Math.min(r, w / 2)); else x.rect(a, y, w, h); }
+function tlFrame() {
+	if (!tlOpen) return;
+	requestAnimationFrame(tlFrame);
+	const s = nowSong(), c = gId('tlC');
+	if (!s || !c || !c.clientWidth) return;
+	const now = performance.now(), plays = isFree() ? free.on : songSt.on, all = songBeat(now), len = loopLen(), beat = all == null ? null : len ? mod(all, len) : all, W = c.clientWidth;
+	if (tl.drag && tl.drag.edge) { tl.x += tl.drag.edge * 6 / tl.p; tl.drag.go(); }
+	else if (plays && beat != null && (!len || tlVis() < len) && !tl.sel && !tl.drag && now - tl.touch > 3000) tl.x = beat - tlVis() * 0.35;
+	else if (!plays && !tl.dirty) return;
+	tl.dirty = false;
+	tl.x = s.bpm ? clamp(tl.x, 0, Math.max(0, songEnd() + (len ? 0 : 4) - tlVis())) : 0;
+	drawRuler(s, W, beat); drawRows(s, W, beat); if (!len) drawAll(s, beat);
+}
+function eachBeat(W, fn) { const step = tl.p < 6 ? LSSong.BAR : 1; for (let b = Math.ceil(tl.x / step - 1) * step; xOf(b) < W; b += step) if (b >= 0) fn(b, xOf(b), b % LSSong.BAR === 0); }
+// the beat grid: a mark for every beat, a tall one and a number for a bar
+function drawRuler(s, W, beat) {
+	const x = sheetOf(gId('tlR'), W, 44), end = songEnd(), bar = tl.p * LSSong.BAR, names = bar < 9 ? 16 : bar < 34 ? 4 : 1;
+	if (!s.bpm) return;
+	s.parts.forEach((p, i) => { const a = Math.max(0, xOf(p.b)), z = Math.min(W, xOf(i + 1 < s.parts.length ? s.parts[i + 1].b : end)); if (z <= a) return; x.fillStyle = TL_SHADES[i % TL_SHADES.length]; x.fillRect(a, 0, z - a - 1, 3); });
+	x.font = '11px system-ui, sans-serif'; x.textBaseline = 'top';
+	eachBeat(W, (b, px, one) => {
+		if (b >= end) return;
+		const w = Math.max(1, (tl.p < 6 ? bar : tl.p) - 3), h = one ? 18 : 10;
+		x.fillStyle = beat != null && Math.floor(beat) === b ? '#fff' : one ? '#5a6070' : '#2a2e38';
+		rbox(x, px, 25 - h, w, h, 3); x.fill();
+		if (one && (b / LSSong.BAR) % names === 0) { x.fillStyle = '#9BA1AB'; x.fillText(String(b / LSSong.BAR + 1), px, 29); }
+	});
+	if (beat != null) { x.fillStyle = '#fff'; x.fillRect(xOf(beat) - 1, 6, 2, 38); }
+}
+function drawRows(s, W, beat) {
+	const c = gId('tlC'), H = Math.max(gId('tlBox').clientHeight, s.tl.length * TL_ROW + 8), end = songEnd();
+	if (c.style.height !== H + 'px') c.style.height = H + 'px';
+	const x = sheetOf(c, W, H);
+	x.textBaseline = 'middle';
+	s.tl.forEach((q, i) => {
+		const y = i * TL_ROW, top = y + TL_TOP, col = rowColor(q, i), sel = tl.sel && tl.sel.q === q ? tl.sel : null, from = Math.max(0, xOf(0));
+		x.font = '600 12px system-ui, sans-serif'; x.fillStyle = '#ECEDEF';
+		const n = rowName(q.w), where = rowWhere(q.w);
+		x.fillText(n, 12, y + 9);
+		if (where && where !== n) { const w = x.measureText(n).width; x.font = '12px system-ui, sans-serif'; x.fillStyle = '#9BA1AB'; x.fillText(where, 20 + w, y + 9); }
+		x.fillStyle = '#121419'; x.fillRect(from, top, Math.min(W, xOf(end)) - from, TL_LANE);
+		eachBeat(W, (b, px, one) => { if (b <= end) { x.fillStyle = one ? '#4a4f5c' : '#23262e'; x.fillRect(Math.round(px), top, 1, TL_LANE); } });
+		q.ev.forEach(v => {
+			const cnt = LSTime.count(v), on = sel && sel.v === v, w = Math.max(3, v.l * tl.p - 1.5);
+			for (let k = v.r ? Math.max(0, Math.floor((tl.x - v.l - v.b) / v.r)) : 0; k < cnt; k++) {
+				const b = LSTime.startOf(v, k), px = xOf(b), off = LSTime.left(v, k), hit = beat != null && !off && beat >= b && beat < b + v.l;
+				if (px > W) break;
+				x.globalAlpha = off ? 0.4 : hit ? 1 : k ? 0.55 : 0.9; x.fillStyle = x.strokeStyle = col;
+				rbox(x, px + 0.75, top + 2, w, TL_LANE - 4, 5);
+				if (off) { x.setLineDash([3, 3]); x.stroke(); x.setLineDash([]); } else x.fill();
+				x.globalAlpha = 1;
+				if (hit || (on && sel.k === k)) { x.strokeStyle = '#fff'; x.lineWidth = hit ? 1 : 2; x.stroke(); x.lineWidth = 1; }
+				if (on && !k && w > 16) { x.fillStyle = '#000a'; x.fillRect(px + w - 7, top + 11, 2, TL_LANE - 22); x.fillRect(px + w - 4, top + 11, 2, TL_LANE - 22); }
+			}
+			if (!on) return;
+			const gx = gripX(v, W), gy = top + TL_LANE / 2; // the grip that repeats
+			x.strokeStyle = '#fff'; x.setLineDash([2, 3]); x.beginPath(); if (gx - 13 > xOf(LSTime.endOf(v)) + 2) { x.moveTo(xOf(LSTime.endOf(v)) + 2, gy); x.lineTo(gx - 13, gy); x.stroke(); } x.setLineDash([]);
+			x.fillStyle = '#ECEDEF'; x.beginPath(); x.arc(gx, gy, 13, 0, 7); x.fill();
+			x.strokeStyle = '#0B0C0F'; x.lineWidth = 2; x.beginPath(); x.arc(gx, gy, 5.5, 0.2, 5.2); x.stroke();
+			x.beginPath(); x.moveTo(gx + 6.5, gy - 8); x.lineTo(gx + 4, gy - 4); x.lineTo(gx - 0.5, gy - 5.5); x.stroke(); x.lineWidth = 1;
+		});
+	});
+	if (tl.drag && tl.drag.say && tl.sel) { // what the finger does right now
+		x.font = '600 13px system-ui, sans-serif';
+		const t = tl.drag.say, w = x.measureText(t).width + 20, px = clamp(tl.drag.px - w / 2, 4, W - w - 4), i = s.tl.indexOf(tl.sel.q), y = i ? i * TL_ROW - 14 : TL_ROW;
+		x.fillStyle = '#ECEDEF'; rbox(x, px, y, w, 26, 8); x.fill(); x.fillStyle = '#0B0C0F'; x.fillText(t, px + 10, y + 13);
+	}
+	if (beat != null) { x.fillStyle = '#fff'; x.fillRect(xOf(beat) - 1, 0, 2, Math.min(H, s.tl.length * TL_ROW)); }
+}
+// the whole song: its parts, what is on the rows, and which piece of it shows
+function drawAll(s, beat) {
+	const c = gId('tlAll'), W = c.clientWidth, x = sheetOf(c, W, 24), end = songEnd(), at = b => b / end * W;
+	if (!s.bpm) return;
+	x.fillStyle = '#16181D'; x.fillRect(0, 2, W, 20);
+	s.parts.forEach((p, i) => { x.fillStyle = TL_SHADES[i % TL_SHADES.length]; x.globalAlpha = 0.7; x.fillRect(at(Math.max(0, p.b)), 2, at((i + 1 < s.parts.length ? s.parts[i + 1].b : end) - p.b) - 1, 20); });
+	x.globalAlpha = 1;
+	const h = Math.min(5, 18 / Math.max(1, s.tl.length));
+	s.tl.forEach((q, i) => q.ev.forEach(v => { x.fillStyle = rowColor(q, i); x.fillRect(at(v.b), 3 + i * h, Math.max(1.5, at(LSTime.endOf(v) - v.b)), Math.max(1, h - 1)); }));
+	x.strokeStyle = '#fff'; x.strokeRect(at(tl.x) + 0.5, 0.5, Math.max(6, at(tlVis())) - 1, 23);
+	if (beat != null) { x.fillStyle = '#fff'; x.fillRect(at(clamp(beat, 0, end)) - 1, 0, 2, 24); }
+}
+
+// ---------- fingers on the timeline ----------
+/*
+	A tap on a free place puts a block there, on a block it selects it, on the name of a row it opens what it does.
+	The selected block moves with a finger; its right edge changes how long it is, a copy of it how far the copies are
+	apart, and the grip after the last one how many there are. Anywhere else a finger moves the song; two zoom.
+*/
+function tlHit(px, py) {
+	const i = Math.floor(py / TL_ROW), q = nowSong().tl[i], y = py - i * TL_ROW, b = tl.x + px / tl.p, sel = tl.sel;
+	if (!q) return null;
+	if (sel && sel.q === q && y > 8) {
+		const v = sel.v, e0 = xOf(v.b + v.l), wide = v.l * tl.p, gap = v.r ? Math.max(0, v.r * tl.p - wide) : 24;
+		if (Math.abs(px - gripX(v, gId('tlC').clientWidth)) < 18) return { q, v, k: sel.k, at: 'rep' };
+		if (px > e0 - Math.min(10, wide / 3) && px < e0 + Math.min(12, gap / 2)) return { q, v, k: 0, at: 'len' };
+	}
+	if (y < TL_TOP - 1) return { q, at: 'name' };
+	let best = null;
+	q.ev.forEach(v => {
+		const pad = Math.max(0, 9 - v.l * tl.p / 2) / tl.p; // small ones are easier to hit
+		for (let k = LSTime.copyAt(v, b + pad), n = 0; k >= 0 && n < 3; k--, n++) {
+			const a = LSTime.startOf(v, k), d = Math.abs(b - a - v.l / 2);
+			if (b >= a - pad && b <= a + v.l + pad && (!best || d < best.d)) best = { q, v, k, d, at: 'body' };
+		}
+	});
+	return best || { q, at: 'free' };
+}
+const beatName = b => 'Bar ' + (Math.floor(b / LSSong.BAR) + 1) + ', beat ' + +(b % LSSong.BAR + 1).toFixed(3);
+function tlBind() {
+	const c = gId('tlC'), down = new Map();
+	let pinch = 0, g = null;
+	const spot = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+	c.onpointerdown = e => {
+		if (!nowSong().bpm) return;
+		c.setPointerCapture(e.pointerId);
+		const [px, py] = spot(e);
+		down.set(e.pointerId, [px, py]); tl.touch = performance.now();
+		if (down.size === 2) { g = null; if (tl.drag) { tl.drag = null; songSoon(); tlDock(); } const [a, b] = [...down.values()]; pinch = Math.max(20, Math.abs(a[0] - b[0])); return; }
+		if (down.size > 2) return;
+		const h = tlHit(px, py), v = h && h.v, own = v && tl.sel && tl.sel.v === v;
+		g = { px, sx: e.clientX, sy: e.clientY, x0: tl.x, top: gId('tlBox').scrollTop, h, on: false, how: !own ? 'pan' : h.at !== 'body' ? h.at : h.k ? 'step' : 'move', was: v && Object.assign({}, v), off: v ? px - xOf(LSTime.endOf(v)) : 0, b0: tl.x + px / tl.p };
+	};
+	c.onpointermove = e => {
+		if (!down.has(e.pointerId)) return;
+		const [px, py] = spot(e);
+		down.set(e.pointerId, [px, py]); tl.touch = performance.now();
+		if (down.size === 2) { const [a, b] = [...down.values()], d = Math.max(20, Math.abs(a[0] - b[0])); tlZoom(d / pinch, (a[0] + b[0]) / 2); pinch = d; return; }
+		if (!g) return;
+		const dx = e.clientX - g.sx, dy = e.clientY - g.sy;
+		if (!g.on) {
+			if (Math.hypot(dx, dy) < 7) return;
+			g.on = true;
+			if (g.how !== 'pan') { tlMark(); tl.drag = { edge: 0, say: '', px }; }
+		}
+		if (g.how === 'pan') { tl.x = g.x0 - dx / tl.p; gId('tlBox').scrollTop = g.top - dy; tl.dirty = true; return; }
+		if (!tl.drag || !tl.sel) return;
+		const v = g.h.v, W = c.clientWidth, was = g.was, k = g.h.k, b0 = g.b0, how = g.how, off = g.off;
+		tl.drag.px = px;
+		tl.drag.edge = px > W - 26 ? 1 : px < 26 && tl.x > 0 ? -1 : 0;
+		tl.drag.go = () => {
+			const b = tl.x + tl.drag.px / tl.p, by = b - b0, end = songEnd();
+			if (how === 'move') { LSTime.move(v, Math.min(LSTime.snap(was.b + by, tl.grid), end - Math.min(tl.grid, 1))); if (v.r) v.e = Math.min(v.b + was.e - was.b, Math.max(end, v.b + v.r + LSTime.TINY)); tl.drag.say = beatName(v.b); }
+			else if (how === 'len') { v.l = Math.max(Math.min(tl.grid, was.l), LSTime.snap(was.l + by, tl.grid)); tl.drag.say = lenName(v.l); }
+			else if (how === 'step') { v.r = Math.max(tl.grid, LSTime.snap(was.r + by / k, tl.grid)); v.e = Math.max(was.e, v.b + v.r + LSTime.TINY); delete v.x; tl.sel.k = Math.min(k, LSTime.count(v) - 1); tl.drag.say = cap1(LSTime.every(v.r)); }
+			else {
+				const r = was.r || Math.max(1, Math.ceil(v.l)), n = Math.max(1, Math.round((b - off / tl.p - v.b - v.l) / r) + 1);
+				v.r = r; LSTime.times(v, Math.min(n, Math.max(1, Math.ceil((end - v.b) / r - 1e-6))));
+				if (LSTime.count(v) === 1) { v.r = v.e = 0; tl.sel.k = 0; }
+				tl.drag.say = v.r ? cap1(LSTime.every(r)) + ', ' + LSTime.count(v) + ' times' : 'Once';
+			}
+			tl.dirty = true;
+		};
+		tl.drag.go();
+	};
+	c.onpointerup = c.onpointercancel = e => {
+		if (!down.delete(e.pointerId)) return;
+		tl.touch = performance.now(); tl.dirty = true;
+		const q0 = g, h = g && g.h, drag = tl.drag;
+		g = null; tl.drag = null;
+		if (drag) { songSoon(); tlDock(); tlPlay(); return; }
+		if (!q0 || q0.on || e.type !== 'pointerup') return;
+		if (!h) tlPick(null);
+		else if (h.at === 'name') { tlPick(null); openWidget(h.q.w); }
+		else if (h.v) tlPick({ q: h.q, v: h.v, k: h.k });
+		else tlPut(h.q, Math.floor((tl.x + q0.px / tl.p) / tl.grid + 1e-6) * tl.grid);
+	};
+	const r = gId('tlR'), a = gId('tlAll');
+	let rx = null;
+	r.onpointerdown = e => { r.setPointerCapture(e.pointerId); rx = { x: e.clientX, x0: tl.x, on: false }; };
+	r.onpointermove = e => { if (!rx) return; const dx = e.clientX - rx.x; if (rx.on || Math.abs(dx) > 7) { rx.on = true; tl.x = rx.x0 - dx / tl.p; tl.touch = performance.now(); tl.dirty = true; } };
+	r.onpointerup = e => { const s = rx; rx = null; if (s && !s.on && nowSong().bpm) tlSeek(tl.x + (e.clientX - r.getBoundingClientRect().left) / tl.p); };
+	r.onpointercancel = () => { rx = null; };
+	const go = e => { const q = a.getBoundingClientRect(); tl.x = clamp((e.clientX - q.left) / q.width, 0, 1) * songEnd() - tlVis() / 2; tl.touch = performance.now(); tl.dirty = true; };
+	a.onpointerdown = e => { if (!nowSong().bpm) return; a.setPointerCapture(e.pointerId); go(e); };
+	a.onpointermove = e => { if (e.buttons && nowSong().bpm) go(e); };
+}
+// the song, or the loop, goes to a beat
+function tlSeek(b) {
+	b = Math.max(0, Math.floor(b));
+	if (isFree()) { b = Math.min(b, loopLen() - 1); if (free.on) free.from += Math.floor(mod(songBeat(performance.now()), loopLen())) - b; else free.at = b; }
+	else { LSSong.tell('seek', Math.max(0, LSSong.timeOf(song, b) - LSSong.prefs().nudge / 1000) * 1000); setTimeout(songTick, 150); }
+	tlPlay(); tl.dirty = true;
+}
+const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
+const lenName = l => (l < 1 ? '1/' + +(1 / l).toFixed(2) : +l.toFixed(3)) + (l > 1 ? ' beats' : ' beat');
+const newLen = w => w.action || isLookRow(w) ? 0.5 : w.maps.some(m => /^(seq|lfx)$/.test(m.a)) ? 4 : 1;
+// a new block of row q at beat b, as long as the one before
+function tlPut(q, b) {
+	if (q.ev.length >= LSTime.MAX_BLOCKS) { toast('This row is full: ' + LSTime.MAX_BLOCKS + ' blocks. A block that repeats counts once', true); return; }
+	tlMark();
+	const last = tl.sel && tl.sel.q === q ? tl.sel.v : q.ev[q.ev.length - 1], v = LSTime.block({ b: clamp(b, 0, songEnd() - LSTime.TINY), l: last ? last.l : newLen(q.w) });
+	q.ev.push(v);
+	tlPick({ q, v, k: 0 }); songSoon();
+}
+function tlAdd() {
+	const s = nowSong();
+	if (!s.bpm) { toast('First a beat grid: ' + (LSBeat.ears() ? 'tap Listen, or ' : '') + 'tap the tempo'); return; }
+	if (s.tl.length >= LSTime.MAX_ROWS) { toast('No more than ' + LSTime.MAX_ROWS + ' rows', true); return; }
+	const w = { id: LSTime.newId(s.tl), type: 'button', auto: 1, label: '', mode: 'key', maps: [] };
+	let there = false;
+	openPick(w, 'maps', 0, ok => {
+		if (there) return;
+		if (!ok) { closeForm(); return; }
+		there = true;
+		tlMark();
+		if (!w.action) w.mode = 'key';
+		if (w.action === 'flash' || w.action === 'strobe') { w.color = TL_COLS[s.tl.length % TL_COLS.length]; w.out = 0.2; }
+		const q = { w, ev: [] }, bar = LSSong.BAR, len = loopLen(), all = songBeat(performance.now()), now = len ? mod(all, len) : all, seen = now >= tl.x && now < tl.x + tlVis();
+		s.tl.push(q);
+		closeForm();
+		tlPut(q, Math.max(0, (seen ? Math.floor(now / bar) : Math.ceil(tl.x / bar)) * bar));
+		tl.undo.pop(); // the row and its block are one step back
+		if (!isFree() && !LSSong.prefs().on) tlKey('on');
+		requestAnimationFrame(() => { gId('tlBox').scrollTop = 1e6; });
+	});
+}
+// the panel at the bottom: how often the selected block comes, until when, and how long it is
+function tlDock() {
+	const d = gId('tlDock'), s = nowSong(), sel = tl.sel;
+	if (!d || !s) return;
+	d.innerHTML = '';
+	const btn = (to, t, fn, on) => { const b = mk('button', on ? 'on' : '', t); b.onclick = fn; to.appendChild(b); return b; };
+	if (!sel) { btn(d, '+ Add action', tlAdd); return; }
+	const { q, v } = sel, w = q.w, change = fn => { tlMark(); fn(); songSoon(); tlDock(); tlPlay(); };
+	const top = d.appendChild(mk('div', 'top')), name = top.appendChild(mk('div'));
+	name.append(mk('b', '', rowName(w)), mk('small', '', [beatName(LSTime.startOf(v, sel.k)), rowWhere(w)].filter(Boolean).join(' · ')));
+	btn(top, 'Edit', () => openWidget(w));
+	btn(top, 'Delete', () => change(() => { q.ev = q.ev.filter(x => x !== v); if (!q.ev.length) s.tl = s.tl.filter(x => x !== q); tl.sel = null; }));
+	btn(top, '✕', () => tlPick(null)).setAttribute('aria-label', 'Close');
+	const line = n => { const r = d.appendChild(mk('div', 'rowx')); r.appendChild(mk('span', 'cap', n)); return r.appendChild(mk('div', 'run')); };
+	const typed = (to, val, say, fn) => { const i = mk('input'); i.type = 'number'; i.step = 'any'; i.min = 0; i.inputMode = 'decimal'; i.value = val; i.setAttribute('aria-label', say); i.onchange = () => { const n = parseFloat(i.value); if (n > 0) fn(n); else tlDock(); }; to.appendChild(i); return i; };
+	const rep = line('Repeat'), set = r => change(() => { LSTime.repeat(v, r, v.r ? v.e : partEnd(v.b)); sel.k = 0; });
+	TL_REPS.forEach(([r, n]) => btn(rep, n, () => set(r), v.r === r));
+	typed(rep, v.r && !TL_REPS.some(x => x[0] === v.r) ? +v.r.toFixed(3) : '', 'Every so many beats', set).placeholder = 'beats';
+	if (v.r) {
+		const until = line('Until'), to = e => change(() => { v.e = Math.max(e, v.b + v.r + LSTime.TINY); });
+		if (s.parts.some(p => p.b > v.b)) btn(until, 'End of part', () => to(partEnd(v.b)), v.e === partEnd(v.b));
+		btn(until, isFree() ? 'End of loop' : 'End of song', () => to(songEnd()), v.e === songEnd());
+		typed(until, LSTime.count(v), 'How many times', n => change(() => LSTime.times(v, Math.round(clamp(n, 1, Math.ceil((songEnd() - v.b) / v.r))))));
+		until.appendChild(mk('span', 'cap', 'times')).style.alignSelf = 'center';
+		if (sel.k) btn(until, LSTime.left(v, sel.k) ? 'Bring back this one' : 'Skip this one', () => change(() => { const x = v.x || []; v.x = x.includes(sel.k) ? x.filter(k => k !== sel.k) : x.concat(sel.k); if (!v.x.length) delete v.x; }));
+		if (LSTime.count(v) + q.ev.length <= LSTime.MAX_BLOCKS) btn(until, 'Split up', () => change(() => { LSTime.split(q, q.ev.indexOf(v)); tl.sel = null; }));
+	}
+	if (lasts(w)) {
+		const len = line('Length');
+		TL_LENS.forEach(([l, n]) => btn(len, n, () => change(() => { v.l = l; }), v.l === l));
+		typed(len, TL_LENS.some(x => x[0] === v.l) ? '' : +v.l.toFixed(3), 'Length in beats', l => change(() => { v.l = clamp(l, LSTime.TINY, 1e4); })).placeholder = 'beats';
+	}
+	d.querySelectorAll('.run').forEach(r => { const on = r.querySelector('.on'); if (on) r.scrollLeft = on.offsetLeft - r.offsetLeft - 60; });
 }
 // AI: end
 
@@ -2431,6 +3045,7 @@ function bindUi() {
 	gId('btnSet').onclick = () => { refreshHostState(); gId('sheet').classList.add('open'); };
 	gId('btnDone').onclick = () => gId('sheet').classList.remove('open');
 	gId('sheet').onclick = e => { if (e.target.id === 'sheet') gId('btnDone').onclick(); };
+	gId('btnTl').onclick = () => tlShow(true);
 	gId('btnSync').onclick = () => applySync(true);
 	gId('btnUnsync').onclick = () => applySync(false);
 }

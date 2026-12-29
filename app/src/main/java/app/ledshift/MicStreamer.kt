@@ -3,6 +3,7 @@ package app.ledshift
 import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.media.AudioTimestamp
 import android.media.MediaRecorder
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -18,30 +19,50 @@ import kotlin.math.sqrt
  * mid, high mid, high, full) with an FFT, levels each band to 0..1 with its own slowly falling
  * peak (automatic gain), and sends them about 43 times a second to every controller as a UDP
  * packet: "LSA1" and one byte per band, on [PORT]. The LEDshift usermod uses these levels while
- * they arrive and the controller's own mic otherwise.
+ * they arrive and the controller's own mic otherwise. The same mic hears the beat for the timeline ([ears]).
  */
 class MicStreamer {
 	@Volatile private var hosts: List<String> = emptyList()
 	@Volatile private var running = false
 	private var thread: Thread? = null
+	/** Which of the two is wanted: levels to the controllers, frames for the beat. */
+	@Volatile private var sending = false
+	@Volatile var listening = false
+		private set
+	val ears = BeatEars(RATE, N, HOP / 2)
 
 	/** Latest levels, 0..1, for pages that show or preview them. */
 	@Volatile var levels = FloatArray(BANDS)
 		private set
 
-	val isRunning get() = running
+	val isRunning get() = running && sending
 
 	fun setHosts(list: List<String>) { hosts = list }
 
 	/** Starts listening; the caller has checked the RECORD_AUDIO permission. */
-	@SuppressLint("MissingPermission")
-	fun start() {
+	fun start() { sending = true; run() }
+
+	/** Listens for the beat, or stops that. The caller has checked the permission. */
+	fun listen(on: Boolean) {
+		if (on == listening) return
+		if (on) { ears.reset(); listening = true; run() } else { listening = false; if (!sending) halt() }
+	}
+
+	@Synchronized private fun run() {
 		if (running) return
 		running = true
 		thread = Thread({ loop() }, "LEDshift mic").apply { isDaemon = true; start() }
 	}
 
 	fun stop() {
+		sending = false
+		levels = FloatArray(BANDS)
+		if (!listening) halt()
+	}
+
+	fun stopAll() { listening = false; stop() }
+
+	@Synchronized private fun halt() {
 		running = false
 		thread?.join(500)
 		thread = null
@@ -59,7 +80,11 @@ class MicStreamer {
 
 		val window = FloatArray(N) { 0.5f - 0.5f * cos(2.0 * Math.PI * it / (N - 1)).toFloat() } // Hann
 		val ring = FloatArray(N)
-		val hop = ShortArray(HOP)
+		val half = HOP / 2
+		val hop = ShortArray(half)
+		val at = AudioTimestamp()
+		var heard = 0L // samples so far
+		var second = false // every other frame makes levels
 		val re = FloatArray(N)
 		val im = FloatArray(N)
 		val peak = FloatArray(BANDS) { FLOOR }
@@ -72,17 +97,26 @@ class MicStreamer {
 			rec.startRecording()
 			while (running) {
 				var got = 0
-				while (got < HOP && running) {
-					val n = rec.read(hop, got, HOP - got)
+				while (got < half && running) {
+					val n = rec.read(hop, got, half - got)
 					if (n <= 0) break
 					got += n
 				}
-				if (got < HOP) continue
-				ring.copyInto(ring, 0, HOP, N)
-				for (i in 0 until HOP) ring[N - HOP + i] = hop[i] / 32768f
+				if (got < half) continue
+				heard += half
+				second = !second
+				ring.copyInto(ring, 0, half, N)
+				for (i in 0 until half) ring[N - half + i] = hop[i] / 32768f
+				if (!second && !listening) continue
 				var sq = 0f
 				for (i in 0 until N) { re[i] = ring[i] * window[i]; im[i] = 0f; sq += ring[i] * ring[i] }
 				fft(re, im)
+				if (listening) {
+					// when the middle of this frame reached the mic
+					val ok = rec.getTimestamp(at, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS
+					ears.add(re, im, if (ok) at.nanoTime + (heard - N / 2 - at.framePosition) * 1_000_000_000L / RATE else System.nanoTime() - (N / 2) * 1_000_000_000L / RATE)
+				}
+				if (!second || !sending) continue
 
 				val raw = FloatArray(BANDS)
 				for (b in 0 until BANDS - 1) {

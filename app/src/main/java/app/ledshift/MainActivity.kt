@@ -139,8 +139,9 @@ class MainActivity : Activity() {
 		web.onResume()
 		if (micWanted() && micAllowed()) { mic.setHosts(micHosts(prefs.getString("micHosts", null))); mic.start() }
 	}
-	override fun onPause() { mic.stop(); web.onPause(); super.onPause() }
+	override fun onPause() { mic.stopAll(); web.onPause(); super.onPause() }
 
+	@Volatile private var beatWanted = false // a page asked to hear the beat and waits for the permission
 	private fun micWanted() = prefs.getBoolean("mic", false)
 	private fun micHosts(json: String?): List<String> = try {
 		val a = org.json.JSONArray(json ?: "[]")
@@ -150,12 +151,12 @@ class MainActivity : Activity() {
 
 	override fun onRequestPermissionsResult(req: Int, perms: Array<out String>, results: IntArray) {
 		if (req != MIC_PERMISSION) return super.onRequestPermissionsResult(req, perms, results)
-		if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) { if (micWanted()) mic.start() }
+		if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) { if (micWanted()) mic.start(); if (beatWanted) mic.listen(true) }
 		else prefs.edit().putBoolean("mic", false).apply()
 	}
 
 	override fun onDestroy() {
-		mic.stop()
+		mic.stopAll()
 		finder.close()
 		web.destroy()
 		super.onDestroy()
@@ -232,6 +233,21 @@ class MainActivity : Activity() {
 			mic.stop()
 		}
 
+		/**
+		 * The beat of the music around, for the timeline (lsbeat.js finds it). Listens until it is switched off, another
+		 * page opens or the app leaves the screen; nothing is recorded or sent.
+		 */
+		@JavascriptInterface fun beatListen(on: Boolean) {
+			beatWanted = on
+			runOnUiThread { if (!on) mic.listen(false) else if (micAllowed()) mic.listen(true) else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC_PERMISSION) }
+		}
+		/** {"on":listening,"perm":allowed} and the frames from number [from] on (BeatEars.since). */
+		@JavascriptInterface fun beatFrames(from: Int): String {
+			val o = org.json.JSONObject().put("on", mic.listening).put("perm", micAllowed())
+			mic.ears.since(from, o)
+			return o.toString()
+		}
+
 		/** The song a music app plays, for the sequence (SongWatcher): what and where, its buttons, and asking for the access. */
 		@JavascriptInterface fun songState(): String = song.state()
 		@JavascriptInterface fun songDo(what: String, ms: Int) = runOnUiThread { song.act(what, ms) }
@@ -279,6 +295,8 @@ class MainActivity : Activity() {
 
 		override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
 			onLauncher = url.startsWith(LAUNCHER)
+			beatWanted = false
+			mic.listen(false)
 			keepScreenOn(!onLauncher && Uri.parse(url).path?.startsWith("/perform") == true)
 		}
 
