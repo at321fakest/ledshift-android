@@ -184,7 +184,7 @@ body.editing #board { touch-action: pan-y; }
 #tlBox { flex: 1 1 0; min-height: 60px; overflow: hidden; position: relative; }
 #tlC { display: block; width: 100%; touch-action: none; }
 #tlSay { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; color: var(--mut); pointer-events: none; }
-#tlDock { display: grid; gap: 8px; padding: 10px 12px 12px; background: var(--bar); border-top: 1px solid var(--line); }
+#tlDock { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 12px 12px; background: var(--bar); border-top: 1px solid var(--line); }
 #tlDock .top { display: flex; gap: 6px; align-items: center; } #tlDock .top > div { flex: 1; min-width: 0; } #tlDock .top b, #tlDock .top small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #tlDock .top small { color: var(--mut); font-size: 12px; }
 .lv { display: flex; gap: 10px; align-items: center; } .lv .art { flex: 0 0 auto; width: 34%; display: flex; gap: 6px; } .lv .art canvas { flex: 1 1 0; min-width: 0; width: 100%; display: block; } .lv .art:not(.ls-scene) canvas { height: 104px; }
 .lv .strips { flex: 1 1 0; min-width: 0; position: relative; max-height: 104px; overflow-y: auto; scrollbar-width: none; } .lv .strips::-webkit-scrollbar { display: none; } .lv .strips > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 6px; align-items: center; height: 20px; } .lv .strips span { font-size: 11px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lv .strips canvas { display: block; width: 100%; height: 14px; }
@@ -192,6 +192,7 @@ body.editing #board { touch-action: pan-y; }
 .plist .where { display: grid; grid-template-columns: 52px minmax(0, 1fr); } .plist .where span { color: var(--mut); } .plist .where select, .addl select { color: var(--tx); }
 #tlView { padding: 0 12px; flex: none; }
 .opts { display: flex; gap: 6px; } .opts > label { flex: 1 1 0; }
+.poss { display: flex; gap: 6px; } .pos { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; } .pos .cap { color: var(--mut); font-size: 12px; } .pos input { flex: 1 1 0; min-width: 0; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: linear-gradient(90deg, var(--s2), var(--s1) 18% 82%, var(--s2)); color: var(--tx); text-align: center; font-size: 15px; font-variant-numeric: tabular-nums; touch-action: none; cursor: ew-resize; } .pos.on input { border-color: var(--acc); } .pos input:not(:read-only) { background: var(--s1); cursor: text; }
 .ms { display: grid; grid-template-columns: auto minmax(0, 1fr) 62px auto; gap: 10px; align-items: center; } .ms .cap { color: var(--mut); font-size: 12px; } .ms input[type=number] { width: 100%; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); color: var(--tx); padding: 0 4px; text-align: center; font-size: 14px; }
 .opts > label, .plist .opts > label { display: grid; justify-content: stretch; gap: 4px; min-width: 0; } .opts .cap { color: var(--mut); font-size: 12px; } .opts select, .opts input { width: 100%; min-width: 0; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); color: var(--tx); padding: 0 2px 0 8px; font-size: 13px; }
 #tlDock .dots { width: 44px; flex: none; appearance: none; -webkit-appearance: none; text-align: center; text-align-last: center; font-size: 18px; padding: 0; }
@@ -3092,7 +3093,8 @@ function songSwap(s) {
 const TL_ROW = 58, TL_LANE = 36, TL_TOP = 18, TL_COLS = ['#ff6ac6', '#7f6bf0', '#00d0d4', '#ffb347', '#98ff98', '#ff7a6b', '#6aa8ff', '#e6e04a'];
 const TL_SHADES = ['#33507a', '#5a45a8', '#b0317d', '#0f7f86', '#a8622a', '#3f7d3a'];
 const TL_REPS = [[0, 'Once'], [0.25, 'Every 1/4 beat'], [0.5, 'Every 1/2 beat'], [1, 'Every beat'], [2, 'Every 2nd beat'], [4, 'Every bar'], [8, 'Every 2 bars'], [16, 'Every 4 bars']], TL_LENS = [[0.25, '1/4'], [0.5, '1/2'], [1, '1'], [2, '2'], [4, '4'], [8, '8']];
-const TL_GRIP = 30; // px from the end of the last copy to the middle of the grip that repeats
+const TL_CROP = 11; // px, how wide the handles at the start and end of a block are
+const TL_GRIP = 40; // px from the end of the last copy to the middle of the grip that repeats
 const svg = d => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
 const rowColor = (q, i) => (ACTIONS[q.w.action] || {}).color ? q.w.color || '#ffffff' : TL_COLS[i % TL_COLS.length];
 const rowName = w => w.label || (w.action ? (ACTIONS[w.action] || ACTIONS.power).n : mapsLabel(w.maps)) || 'Action';
@@ -3302,6 +3304,8 @@ function sheetOf(c, w, h) {
 }
 const xOf = b => (b - tl.x) * tl.p;
 // where the grip of block v is; at the end of the screen it stays on it, over the last copy
+// where the frame around block v starts and ends on the screen; the handles are outside of it, and stay in sight
+const cropX = (v, W, o) => { const a = Math.max(TL_CROP, xOf(v.b + o)); return [a, Math.max(a + 3, Math.min(xOf(endAt(v) + o), W - TL_CROP))]; };
 const offOf = q => (q.o || 0) * nowSong().bpm / 60000; // the offset of a row in beats
 const gripX = (v, W, o) => { const e = xOf(LSTime.endOf(v) + o); return e < W + 2 ? Math.min(e + TL_GRIP, W - 15) : e + TL_GRIP; };
 function rbox(x, a, y, w, h, r) { x.beginPath(); if (x.roundRect) x.roundRect(a, y, w, h, Math.min(r, w / 2)); else x.rect(a, y, w, h); }
@@ -3371,9 +3375,15 @@ function drawRows(s, W, beat) {
 				const many = tl.multi && tl.multi.has(v) && tl.multi.get(v).has(k);
 				if (many) { x.globalAlpha = 0.45; x.fillStyle = '#fff'; x.fill(); x.globalAlpha = 1; }
 				if (hit || many || (on && sel.k === k)) { x.strokeStyle = '#fff'; x.lineWidth = hit && !many ? 1 : 2; x.stroke(); x.lineWidth = 1; }
-				if (on && !k && w > 16) { x.fillStyle = '#000a'; x.fillRect(px + w - 7, top + 11, 2, TL_LANE - 22); x.fillRect(px + w - 4, top + 11, 2, TL_LANE - 22); }
+				if (on && !k && v.r && w > 16) { x.fillStyle = '#000a'; x.fillRect(px + w - 7, top + 11, 2, TL_LANE - 22); x.fillRect(px + w - 4, top + 11, 2, TL_LANE - 22); }
 			}
 			if (!on) return;
+			if (v.r || lasts(q.w)) { // a frame with a handle at the start and one at the end
+				const [a, z] = cropX(v, W, o);
+				x.fillStyle = '#fff'; x.fillRect(a, top - 1, z - a, 2); x.fillRect(a, top + TL_LANE - 1, z - a, 2);
+				[a - TL_CROP, z].forEach(px => { x.fillStyle = '#fff'; rbox(x, px, top - 1, TL_CROP, TL_LANE + 2, 4); x.fill(); x.fillStyle = '#0B0C0F'; x.fillRect(px + TL_CROP / 2 - 1, top + 11, 2, TL_LANE - 22); });
+			}
+			if (v.r) return;
 			const gx = gripX(v, W, o), gy = top + TL_LANE / 2; // the grip that repeats
 			x.strokeStyle = '#fff'; x.setLineDash([2, 3]); x.beginPath(); if (gx - 13 > xAt(LSTime.endOf(v)) + 2) { x.moveTo(xAt(LSTime.endOf(v)) + 2, gy); x.lineTo(gx - 13, gy); x.stroke(); } x.setLineDash([]);
 			x.fillStyle = '#ECEDEF'; x.beginPath(); x.arc(gx, gy, 13, 0, 7); x.fill();
@@ -3409,16 +3419,20 @@ function drawAll(s, beat) {
 // ---------- fingers on the timeline ----------
 /*
 	A tap on a free place puts a block there, on a block it selects it, on the name of a row it opens what it does.
-	The selected block moves with a finger; its right edge changes how long it is, a copy of it how far the copies are
-	apart, and the grip after the last one how many there are. Anywhere else a finger moves the song; two zoom.
+	The selected block moves with a finger. The handles at both ends of its frame crop it (of a repeating one: which copies there
+	are), the right edge of the first copy changes how long each is, another copy how far they are apart, and the round grip
+	makes one repeat. Anywhere else a finger moves the song; two zoom.
 */
 function tlHit(px, py) {
 	const i = Math.floor(py / TL_ROW), q = nowSong().tl[i], y = py - i * TL_ROW, o = q ? offOf(q) : 0, b = tl.x + px / tl.p - o, sel = tl.sel;
 	if (!q) return null;
 	if (sel && sel.q === q && y > 8) {
 		const v = sel.v, e0 = xOf(v.b + v.l + o), wide = v.l * tl.p, gap = v.r ? Math.max(0, v.r * tl.p - wide) : 24;
-		if (Math.abs(px - gripX(v, gId('tlC').clientWidth, o)) < 18) return { q, v, k: sel.k, at: 'rep' };
-		if (px > e0 - Math.min(10, wide / 3) && px < e0 + Math.min(12, gap / 2)) return { q, v, k: 0, at: 'len' };
+		const W = gId('tlC').clientWidth, crop = v.r || lasts(q.w), [a, z] = cropX(v, W, o), into = Math.min(6, (z - a) / 3);
+		if (crop && px > a - 26 && px < a + into && xOf(v.b + o) > -TL_CROP) return { q, v, k: 0, at: 'crop' };
+		if (crop && px > z - into && px < z + 26) return { q, v, k: 0, at: v.r ? 'rep' : 'len' };
+		if (!v.r && Math.abs(px - gripX(v, W, o)) < 18) return { q, v, k: sel.k, at: 'rep' };
+		if ((v.r || !crop) && px > e0 - Math.min(10, wide / 3) && px < e0 + Math.min(12, gap / 2)) return { q, v, k: 0, at: 'len' };
 	}
 	if (y < TL_TOP - 1) return { q, at: 'name' };
 	let best = null;
@@ -3446,7 +3460,7 @@ function tlBind() {
 		const h = tlHit(px, py), v = h && h.v, own = v && tl.sel && tl.sel.v === v;
 		g = { px, sx: e.clientX, sy: e.clientY, x0: tl.x, top: gId('tlBox').scrollTop, h, on: false, how: !own ? 'pan' : h.at !== 'body' ? h.at : h.k ? 'step' : 'move', was: v && Object.assign({}, v), off: v ? px - xOf(LSTime.endOf(v)) : 0, b0: tl.x + px / tl.p };
 		if (tl.multi) { g.how = v && tl.multi.has(v) && tl.multi.get(v).has(h.k) ? 'all' : 'box'; g.py = py; }
-		else if (v) hold = setTimeout(() => { if (!g || g.on || tl.drag) return; g = null; if (navigator.vibrate) navigator.vibrate(20); multiOn(v, h.k); }, 450); // held: several at once
+		else if (v && h.at === 'body') hold = setTimeout(() => { if (!g || g.on || tl.drag) return; g = null; if (navigator.vibrate) navigator.vibrate(20); multiOn(v, h.k); }, 450); // held: several at once
 	};
 	c.onpointermove = e => {
 		if (!down.has(e.pointerId)) return;
@@ -3482,19 +3496,20 @@ function tlBind() {
 			return;
 		}
 		if (!tl.drag || !tl.sel) return;
-		const v = g.h.v, W = c.clientWidth, was = g.was, k = g.h.k, b0 = g.b0, how = g.how, off = g.off;
+		const v = g.h.v, W = c.clientWidth, was = g.was, k = g.h.k, b0 = g.b0, how = g.how, off = g.off, g0 = g.h;
 		tl.drag.px = px;
 		tl.drag.edge = px > W - 26 ? 1 : px < 26 && tl.x > 0 ? -1 : 0;
 		tl.drag.go = () => {
 			const b = tl.x + tl.drag.px / tl.p, by = b - b0, end = songEnd();
 			if (how === 'move') { LSTime.move(v, Math.min(LSTime.snap(was.b + by, tl.grid), end - Math.min(tl.grid, 1))); if (v.r) v.e = Math.min(v.b + was.e - was.b, Math.max(end, v.b + v.r + LSTime.TINY)); tl.drag.say = beatName(v.b); }
-			else if (how === 'len') { v.l = Math.max(Math.min(tl.grid, was.l), LSTime.snap(was.l + by, tl.grid)); tl.drag.say = lenName(v.l); }
+			else if (how === 'crop') { cropStart(g0.q.w, v, LSTime.snap(was.b + by, tl.grid)); tl.drag.say = 'Start ' + posText(v.b); }
+			else if (how === 'len') { v.l = Math.max(Math.min(tl.grid, was.l), LSTime.snap(was.l + by, tl.grid)); tl.drag.say = 'End ' + posText(v.b + v.l) + ' · ' + lenName(v.l); }
 			else if (how === 'step') { v.r = Math.max(tl.grid, LSTime.snap(was.r + by / k, tl.grid)); v.e = Math.max(was.e, v.b + v.r + LSTime.TINY); delete v.x; tl.sel.k = Math.min(k, LSTime.count(v) - 1); tl.drag.say = cap1(LSTime.every(v.r)); }
 			else {
 				const r = was.r || Math.max(1, Math.ceil(v.l)), n = Math.max(1, Math.round((b - off / tl.p - v.b - v.l) / r) + 1);
 				v.r = r; LSTime.times(v, Math.min(n, Math.max(1, Math.ceil((end - v.b) / r - 1e-6))));
 				if (LSTime.count(v) === 1) { v.r = v.e = 0; tl.sel.k = 0; }
-				tl.drag.say = v.r ? cap1(LSTime.every(r)) + ', ' + LSTime.count(v) + ' times' : 'Once';
+				tl.drag.say = v.r ? cap1(LSTime.every(r)) + ', ' + LSTime.count(v) + ' times, to ' + posText(endAt(v)) : 'Once';
 			}
 			tl.dirty = true;
 		};
@@ -3769,8 +3784,77 @@ function tlDock() {
 		const list = [['end', isFree() ? 'End of loop' : 'End of song']].concat(pe !== end ? [['part', 'End of part']] : [], [2, 4, 8, 16, 32].filter(k => k <= max).map(k => [k, k + ' times']));
 		optSel(opts, 'Until', list, v.e === end ? 'end' : v.e === pe ? 'part' : n, k => k + ' times', x => x === 'end' ? to(end) : x === 'part' ? to(pe) : times(x), times);
 	}
-	if (lasts(w)) optSel(opts, 'Length', TL_LENS.map(([l]) => [l, lenName(l)]), +v.l.toFixed(3), lenName, l => change(() => { v.l = clamp(l, LSTime.TINY, 1e4); }));
+	if (lasts(w)) optSel(opts, 'Length', TL_LENS.map(([l]) => [l, lenName(l)]), v.l, lenName, l => change(() => { v.l = clamp(l, LSTime.TINY, 1e4); }));
+	posRow(d, w, v);
 	offBox(d, 'Offset', q.o || 0, -OFF_SLIDE, tlMark, n => { if (n) q.o = n; else delete q.o; tl.dirty = true; tlPlay(); }, () => { songSoon(); tlDock(); });
+}
+// a place in the song as bar.beat, with a part of a beat behind it: 49.1, 49.2.5
+const posText = b => { b = Math.round(b * 1000) / 1000; const n = Math.floor(b / LSSong.BAR); return (n + 1) + '.' + +(b - n * LSSong.BAR + 1).toFixed(3); };
+function posRead(t) {
+	const m = /^\s*(\d+)(?:[.,:\s]+(\d+)(?:[.,](\d+))?)?\s*$/.exec(t);
+	return m && +m[1] > 0 ? (m[1] - 1) * LSSong.BAR + (m[2] ? Math.max(0, m[2] - 1) + (m[3] ? +('0.' + m[3]) : 0) : 0) : null;
+}
+/*
+	A number that slides: a finger moves it sideways, SLIDE_PX for a step of the grid and faster further out; a tap types.
+	at(): the place now in beats; set(beat) puts it as near as it can go and gives back where that is. One drag is one
+	step of undo.
+*/
+const SLIDE_PX = 14;
+function posBox(to, name, at, set) {
+	const d = to.appendChild(mk('label', 'pos')), i = mk('input');
+	let g = null;
+	const show = b => { i.value = posText(b); }, put = (b, exact) => { const x = set(b, exact); show(x); const v = tlVis(); if (x < tl.x || x > tl.x + v) tl.x = x - v * (x < tl.x ? 0.2 : 0.8); tl.touch = performance.now(); tl.dirty = true; tlPlay(); }, done = () => { songSoon(); tlDock(); };
+	d.append(mk('span', 'cap', name), i);
+	i.type = 'text'; i.inputMode = 'decimal'; i.readOnly = true; i.setAttribute('aria-label', name + ', bar and beat'); i.title = 'Slide, or tap to type';
+	show(at());
+	i.onpointerdown = e => { if (!i.readOnly) return; e.preventDefault(); i.setPointerCapture(e.pointerId); g = { x: e.clientX, b: at(), on: false, n: 0 }; };
+	i.onpointermove = e => {
+		if (!g) return;
+		const dx = e.clientX - g.x;
+		if (!g.on) { if (Math.abs(dx) < 6) return; g.on = true; tlMark(); d.classList.add('on'); }
+		const far = Math.max(0, Math.abs(dx) - 90), n = Math.trunc(dx / SLIDE_PX) + Math.sign(dx) * Math.floor(far * far / 400);
+		if (n !== g.n) { g.n = n; put(g.b + n * tl.grid); }
+	};
+	i.onpointerup = () => { const was = g; g = null; d.classList.remove('on'); if (!was) return; if (was.on) done(); else { i.readOnly = false; i.focus(); i.select(); } };
+	i.onpointercancel = () => { const was = g; g = null; if (was && was.on) done(); };
+	i.onkeydown = e => { if (e.key === 'Enter') i.blur(); else if (i.readOnly && /^Arrow(Up|Right|Down|Left)$/.test(e.key)) { e.preventDefault(); tlMark(); put(at() + (/Up|Right/.test(e.key) ? 1 : -1) * tl.grid); songSoon(); } };
+	i.onblur = () => {
+		if (i.readOnly) return;
+		i.readOnly = true;
+		const b = posRead(i.value);
+		if (b == null || Math.abs(b - at()) < 1e-3) { show(at()); return; }
+		tlMark(); put(b, true); done();
+	};
+}
+// where block v ends: that of a repeating one is where it stops coming ("n times" ends half a step after the last one, LSTime.times)
+function endAt(v) {
+	if (!v.r) return v.b + v.l;
+	const full = v.b + LSTime.count(v) * v.r;
+	return Math.abs(v.e - (full - v.r / 2)) < 1e-3 ? Math.min(full, Math.max(songEnd(), v.e)) : v.e;
+}
+/*
+	Crops block v of w at its start or end; the other one stays where it is, and so do the copies between them, so the
+	start of a repeating one goes from copy to copy. exact: the start as it is given, and the copies move with it.
+*/
+function cropStart(w, v, b, exact) {
+	const e = endAt(v), was = v.b, least = Math.min(tl.grid, v.l);
+	if (!v.r) { v.b = clamp(b, 0, lasts(w) ? e - least : songEnd() - LSTime.TINY); if (lasts(w)) v.l = e - v.b; return v.b; }
+	let n = (b - was) / v.r;
+	if (!exact) n = clamp(Math.round(n), -Math.floor(was / v.r + 1e-6), Math.ceil((e - was) / v.r - 1e-6) - 2);
+	v.b = clamp(was + n * v.r, 0, e - v.r - LSTime.TINY); v.e = e;
+	n = (v.b - was) / v.r;
+	if (v.x && Math.abs(n - Math.round(n)) < 1e-6) v.x = v.x.map(k => k - Math.round(n)).filter(k => k > 0);
+	return v.b;
+}
+function cropEnd(v, b) {
+	if (v.r) { v.e = clamp(b, v.b + v.r + LSTime.TINY, songEnd()); return v.e; }
+	v.l = clamp(b, v.b + Math.min(tl.grid, v.l), songEnd()) - v.b;
+	return v.b + v.l;
+}
+function posRow(to, w, v) {
+	const r = to.appendChild(mk('div', 'poss'));
+	posBox(r, 'Start', () => v.b, (b, exact) => cropStart(w, v, b, exact));
+	if (v.r || lasts(w)) posBox(r, 'End', () => endAt(v), b => cropEnd(v, b));
 }
 /*
 	ms a row comes later, or earlier with a minus: a slider for up to half a second, and a number for more. begin() runs
