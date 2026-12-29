@@ -40,12 +40,16 @@
 	}
 	const read = db => (db && Array.isArray(db.songs) ? db.songs : []).slice(0, MAX_SONGS).map(clean).filter(s => s.t);
 	const find = (songs, s) => songs.find(x => keyOf(x) === keyOf(s));
+	// are x and s ({t, a, d in s}) one recording: the title loosely, the artist and the length
+	function same(x, s) {
+		const t = bare(s.t || ''), a = bare(s.a || ''), b = bare(x.a || '');
+		return !!t && bare(x.t || '') === t && (!a || !b || a.includes(b) || b.includes(a)) && (!x.d || !s.d || Math.abs(x.d - s.d) < 3);
+	}
 	// The same song under another name ("Title (Extended Mix)", tags of a file and what a music app says): s with the grid and
 	// all that is on it from there, null without one. Lengths too far apart are other versions.
 	const bare = t => t.toLowerCase().replace(/\(.*?\)|\[.*?\]| - .*$/g, '').replace(/[^\p{L}\p{N}]/gu, '');
 	function like(songs, s) {
-		const t = bare(s.t || ''), a = bare(s.a || '');
-		const x = t && songs.find(x => { const b = bare(x.a); return x.bpm && !x.n && bare(x.t) === t && (!a || !b || a.includes(b) || b.includes(a)) && (!x.d || !s.d || Math.abs(x.d - s.d) < 3); });
+		const x = songs.find(x => x.bpm && !x.n && same(x, s));
 		return x ? clean(Object.assign(JSON.parse(JSON.stringify(x)), { t: s.t, a: s.a, d: s.d || x.d })) : null;
 	}
 	// songs with s as the one used last
@@ -249,6 +253,6 @@
 		return fetch(base + '/upload', { method: 'POST', body: fd }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); });
 	}
 	const clock = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-	return { BAR, LOOPS, NUDGE_MAX, clean, read, find, like, put, keyOf, beatAt, timeOf, place, tapped, exact, retempo, setOne, slide, markAt, partAt, nextIn, tidy, follower, app, poll, tell, allow, shelf, files, ears, STEPS, prefs, load, save, clock };
+	return { BAR, LOOPS, NUDGE_MAX, clean, read, find, like, put, keyOf, beatAt, timeOf, place, tapped, exact, retempo, setOne, slide, markAt, partAt, nextIn, tidy, follower, app, poll, tell, allow, shelf, files, ears, STEPS, prefs, load, save, clock, same };
 });
 // AI: end
