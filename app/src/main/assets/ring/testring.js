@@ -1389,8 +1389,10 @@ function start(HOST, KEY, SEED) {
 	if (!db || db.seed !== SEED.v) db = { seed: SEED.v, state: copy(SEED.state), cfg: copy(SEED.cfg), files: {}, boot: Date.now() };
 	let saveTimer = 0;
 	function save() { clearTimeout(saveTimer); saveTimer = 0; try { keep(JSON.stringify(db)); } catch (e) {} }
-	const saveSoon = () => { if (!saveTimer) saveTimer = setTimeout(save, SAVE_MS); };
-	addEventListener('pagehide', () => { if (saveTimer) save(); });
+	let gone = false; // the page is closing: what it still asks for is saved at once
+	const saveSoon = () => { if (gone) save(); else if (!saveTimer) saveTimer = setTimeout(save, SAVE_MS); };
+	addEventListener('pagehide', () => { gone = true; if (saveTimer) save(); });
+	addEventListener('pageshow', () => { gone = false; });
 	// a file the ring has: one that was uploaded, or one it came with; null = deleted
 	const readFile = name => name in db.files ? db.files[name] : name in SEED.files ? SEED.files[name] : null;
 	function writeFile(name, text) { db.files[name] = text; if (/^palette\d+\.json$/.test(name)) lutCache = {}; saveSoon(); }
@@ -1808,7 +1810,7 @@ function start(HOST, KEY, SEED) {
 		if (/^\/json/.test(path)) {
 			const what = path.slice(6).replace(/\/$/, '');
 			if (post) {
-				const o = JSON.parse(await new Response(body).text());
+				const o = JSON.parse(typeof body === 'string' ? body : await new Response(body).text()); // at once, so it still counts when the page closes
 				if (what === 'cfg') { merge(db.cfg, o); S.seg.forEach(g => { g.stop = Math.min(g.stop, ledCount()); g.len = g.stop - g.start; }); saveSoon(); tellAll(); return json({ success: true }); }
 				applyState(o);
 				tellAll();

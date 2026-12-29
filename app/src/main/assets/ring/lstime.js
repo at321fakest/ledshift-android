@@ -2,7 +2,7 @@
 /*
 	The timeline of a song: what happens on which beat. It is kept with the song (lssong.js) as
 
-	  tl  [{w, ev}, ...]   a row: w = what it does, a button of the Play page without a place on the board
+	  tl  [{w, ev, o}, ...] o = ms all of the row comes later (or, below 0, earlier), left out when 0; a row: w = what it does, a button of the Play page without a place on the board
 	                       (lsplay.js, perform.htm), ev = its blocks
 	  ev  {b, l, r, e, x}  b the beat it starts on, l its length in beats, r it comes again every r beats
 	                       (0 = once) as long as that starts before beat e, x numbers of the copies left out
@@ -14,7 +14,7 @@
 	else root.LSTime = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
 	'use strict';
-	const MAX_ROWS = 24, MAX_BLOCKS = 80, TINY = 1 / 16, FAR = 1e5, EPS = 1e-6;
+	const MAX_ROWS = 24, MAX_BLOCKS = 80, MAX_OFF = 2000, TINY = 1 / 16, FAR = 1e5, EPS = 1e-6;
 	const W_KEYS = ['id', 'label', 'mode', 'action', 'maps', 'part', 'host', 'color', 'in', 'out', 'hz', 'duty', 'bpm', 'through', 'value', 'target', 'momentary'];
 	const num = (v, lo, hi, def) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
 	const fine = v => Math.round(v * 768) / 768; // halves and thirds of 1/16 and up are exact
@@ -33,7 +33,8 @@
 			W_KEYS.forEach(k => { if (q.w[k] !== undefined) w[k] = q.w[k]; });
 			if (typeof w.id !== 'string' || ids.has(w.id)) w.id = 'tl' + i + '-' + ids.size;
 			ids.add(w.id);
-			return { w, ev: (Array.isArray(q.ev) ? q.ev : []).slice(0, MAX_BLOCKS).map(block).sort((x, y) => x.b - y.b) };
+			const o = Math.round(num(q.o, -MAX_OFF, MAX_OFF, 0));
+			return Object.assign(o ? { o } : {}, { w, ev: (Array.isArray(q.ev) ? q.ev : []).slice(0, MAX_BLOCKS).map(block).sort((x, y) => x.b - y.b) });
 		});
 	}
 	const newId = tl => { let i = 1; while (tl.some(q => q.w.id === 'tl' + i)) i++; return 'tl' + i; };
@@ -76,6 +77,11 @@
 		}));
 		return n;
 	}
+	/*
+		The beat that row q is at when the song is at `beat`, ms = length of a beat; len: of the loop (0 = none), in which
+		a row that comes later runs on into the next round.
+	*/
+	const rowBeat = (q, beat, ms, len) => { const b = beat - (q.o || 0) / ms; return len ? ((b % len) + len) % len : b; };
 	const snap = (b, grid) => Math.max(0, Math.round(b / grid) * grid);
 	// repeats block v every r beats until beat `to` (0 = once)
 	function repeat(v, r, to) {
@@ -105,6 +111,6 @@
 		const t = r % 100, u = r % 10;
 		return 'every ' + r + (t > 10 && t < 14 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th') + ' beat';
 	}
-	return { MAX_ROWS, MAX_BLOCKS, TINY, clean, block, newId, count, copyAt, startOf, endOf, left, active, last, next, snap, repeat, times, move, split, moved, every };
+	return { MAX_ROWS, MAX_BLOCKS, MAX_OFF, rowBeat, TINY, clean, block, newId, count, copyAt, startOf, endOf, left, active, last, next, snap, repeat, times, move, split, moved, every };
 });
 // AI: end
