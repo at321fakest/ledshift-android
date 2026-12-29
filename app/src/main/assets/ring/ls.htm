@@ -4749,7 +4749,7 @@ function drawSong() {
 			if (file) box.querySelector('[data-g=time]').onclick = () => songKey('time');
 			return;
 		}
-		if (!has) { box.innerHTML = '<b>Follow a song</b><span class="mut">Play something in Spotify or another music app. It shows up here.</span>'; return; }
+		if (!has) { box.innerHTML = '<b>Spotify is connected</b><span class="mut">Play something in Spotify or another music app. It shows up here.</span>'; return; }
 		const icon = d => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
 		box.innerHTML = `<div class="line"><div class="who"><b>${esc(n.t)}</b><span class="mut">${esc([n.a, n.app].filter(Boolean).join(' · '))}</span></div><b id="sgAt"></b><label class="sw" title="Follow this song"><input type="checkbox" id="sgOn"${on ? ' checked' : ''} aria-label="Follow this song"><span></span></label></div>
 			<input type="range" id="sgPos" min="0" max="1000" aria-label="Where the song is">

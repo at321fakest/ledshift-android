@@ -2510,7 +2510,8 @@ async function songTick() {
 	if (song !== before || !!(was && was.t) !== has) { if (!freePick) { tlRelease(); free.on = false; tlPick(null); tl.undo = []; earReset(); } if (tlOpen) tlDraw(); }
 	else if (!isFree() && was && Math.abs(songSt.pos - was.pos - (was.on ? (songSt.at - was.at) / 1000 : 0)) > 0.25) earReset(); // moved: what was heard belongs elsewhere
 	if (was && has && was.on !== songSt.on) { tlTop(); if (!isFree()) earReset(); }
-	if (was && songSt && was.perm !== songSt.perm) { if (songSt.perm) { closeForm(); toast('Connected. Play something in Spotify or another music app'); } if (tlOpen) tlDraw(); }
+	if (was && songSt && was.perm !== songSt.perm) { if (tlOpen) tlDraw(); if (songSt.perm) { closeForm(); if (tlOpen && !has) askSong(); else toast('Spotify is connected'); } }
+	if (has && songWait) { songWait = false; closeForm(); }
 	fileTick();
 	hear();
 	tlPlay();
@@ -2643,7 +2644,18 @@ function waveAll(s, W, end) {
 	return w.all;
 }
 // Android lets an app that did not come from its store see what others play only after some steps
+let songWait = false; // the sheet that waits for a music app to play is open
 function askSong() {
+	if (songSt && songSt.perm) {
+		const box = sheetForm('Spotify is connected', () => { songWait = false; closeForm(); }, 'Close');
+		songWait = true;
+		box.appendChild(mk('p', '', 'Android lets LEDshift see which song plays. Now start a song in Spotify or another music app on this phone, then come back here. The song shows up at the top by itself.'));
+		box.appendChild(mk('p', '', 'A song is playing and nothing shows up? Turn LEDshift off and on again in Android\'s list.'));
+		const b = mk('button', '', 'Open the list');
+		b.onclick = () => LSSong.allow(false);
+		box.appendChild(b);
+		return;
+	}
 	const body = sheetForm('Follow Spotify or another music app', closeForm, 'Close'), ol = mk('ol', 'steps');
 	body.appendChild(mk('p', '', 'Android asks for notification access. LEDshift only looks at which song plays and where in it it is.'));
 	LSSong.STEPS.forEach(([t, name, page], i) => { const li = mk('li'), b = mk('button', '', name); b.onclick = () => LSSong.allow(page); li.append(mk('b', '', String(i + 1)), mk('span', '', t), b); ol.appendChild(li); });
@@ -2770,16 +2782,16 @@ function tlDraw() {
 		g.label = 'Loaded songs';
 		l.forEach(f => opt(f.t + (f.a ? ' · ' + f.a : ''), 'f:' + f.id, g));
 		if (l.length) who.appendChild(g);
-		if (file) { opt('Remove this file from LEDshift', 'drop'); if (st.perm) opt('Back to Spotify or another app', 'app'); }
+		if (file) opt('Remove this file from LEDshift', 'drop');
 	}
-	if (LSSong.app() && st && !st.perm) opt('Follow Spotify…', 'allow');
+	if (LSSong.app() && st && (file || !st.t)) opt(!st.perm ? 'Follow Spotify…' : file ? 'Back to Spotify or another app' : 'Spotify: connected, no song yet', st.perm && file ? 'app' : 'allow');
 	const now = wait ? 'wait' : isFree() ? 'free' : 'song';
 	who.value = now;
 	who.onchange = () => {
 		const to = who.value, A = LSSong.shelf();
 		if (to === 'allow') { who.value = now; askSong(); return; }
 		if (to === 'load' || to.startsWith('f:')) { who.value = now; fileOpen(to === 'load' ? '' : to.slice(2)); return; }
-		if (to === 'app' || to === 'drop') { tlRelease(); if (to === 'app') A.songClose(); else { A.songDrop(file); toast('The file is gone. The grid and the timeline of the song stay'); } setTimeout(songTick, 150); return; }
+		if (to === 'app' || to === 'drop') { tlRelease(); if (to === 'app') A.songClose(); else { A.songDrop(file); toast('The file is gone. The grid and the timeline of the song stay'); } setTimeout(() => { songTick(); if (to === 'app' && songSt && !songSt.t) askSong(); }, 150); return; }
 		if (to === 'wait') return;
 		if (to === 'free' && file && st.on) LSSong.tell('pause');
 		tlRelease(); free.on = false; listen(false); tlPick(null);
