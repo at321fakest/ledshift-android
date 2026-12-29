@@ -4766,7 +4766,7 @@ function drawSong() {
 	if (!has) return;
 	const at = gId('sgPos'), sec = songSec();
 	if (at && !at.held) { at.value = n.d ? sec / n.d * 1000 : 0; at.disabled = !n.d; gId('sgAt').textContent = LSSong.clock(sec); }
-	const nd = gId('sgNudge'), ms = LSSong.prefs().nudge;
+	const nd = gId('sgNudge'), ms = LSSong.prefs().base;
 	if (nd) nd.textContent = ms ? Math.abs(ms) + ' ms ' + (ms > 0 ? 'earlier' : 'later') : 'Together';
 	const strip = gId('sgStrip');
 	if (strip) {
@@ -4776,7 +4776,7 @@ function drawSong() {
 	}
 }
 function songKey(k) {
-	if (k === 'late' || k === 'early') { LSSong.prefs({ nudge: LSSong.prefs().nudge + (k === 'early' ? 10 : -10) }); drawSong(); return; }
+	if (k === 'late' || k === 'early') { LSSong.prefs({ nudge: LSSong.prefs().base + (k === 'early' ? 10 : -10) }); drawSong(); return; }
 	if (k === 'time') { // the Play page has the timeline; what waits to be kept goes first
 		const go = () => { location.href = (homeHost ? '/perform' : 'perform.htm') + '#time'; };
 		if (!songSaveT) { go(); return; }

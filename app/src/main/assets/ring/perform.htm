@@ -137,6 +137,7 @@ body.editing #btnSet, body.editing #btnLay, body.editing #nav { display: none; }
 #nav button svg { width: 22px; height: 22px; } #nav button.on { color: var(--acc); }
 .laypop { position: fixed; z-index: 9; left: 12px; right: 12px; top: calc(56px + env(safe-area-inset-top)); max-width: 440px; margin-left: auto; max-height: 62vh; overflow-y: auto; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--bar); box-shadow: 0 14px 34px #000b; }
 .laypop button { display: grid; grid-template-columns: 20px 96px minmax(0, 1fr); gap: 12px; align-items: center; width: 100%; padding: 0 10px; border: 0; background: none; text-align: left; font-size: 14px; }
+.laypop .lr { display: grid; grid-template-columns: minmax(0, 1fr) 44px; } .laypop .pin { display: grid; place-items: center; padding: 0; color: var(--mut); } .laypop .pin svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; } .laypop .pin[aria-pressed=true] { color: var(--acc); } .laypop .pin[aria-pressed=true] svg { fill: currentColor; }
 .laypop span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .laypop canvas { display: block; width: 100%; height: 16px; } .laypop h3 { margin: 6px 10px 0; font-size: 12px; font-weight: 600; color: var(--mut); }
 .laypop i { display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--mut); border-radius: 6px; color: transparent; font: 700 13px/1 system-ui, sans-serif; }
 .laypop [aria-checked=true] i { border-color: var(--acc); background: var(--acc); color: var(--on-acc); } .laypop [aria-checked=false] span { color: var(--mut); }
@@ -157,20 +158,26 @@ body.editing #board { touch-action: pan-y; }
 #dock .line > .cap { flex: none; align-self: center; color: var(--mut); font-size: 13px; }
 /* the timeline of a song */
 #tl { position: fixed; inset: 0 0 calc(57px + env(safe-area-inset-bottom)); z-index: 8; display: flex; flex-direction: column; gap: 8px; background: var(--bg); padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
-#tlTune { display: grid; gap: 8px; } #tlTune .line { display: flex; gap: 6px; align-items: center; padding: 0 12px; } #tlTempo { flex: 1 1 0; min-width: 0; text-align: left; font-weight: 600; white-space: nowrap; }
+#tlTune { display: grid; gap: 8px; } #tlTune .line { display: flex; gap: 6px; align-items: center; padding: 0 12px; }
 #tl[hidden], #tl [hidden] { display: none !important; }
 #tl > .line { display: flex; gap: 6px; align-items: center; padding: 0 12px; }
 #tl button { padding: 0 10px; font-size: 13px; }
 #tl button.icon svg { width: 20px; height: 20px; fill: currentColor; vertical-align: middle; }
 #tl select { height: 44px; min-width: 0; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); color: var(--tx); padding: 0 8px; }
-#tlWho { flex: 1 1 0; font-weight: 600; font-size: 15px; }
 #tlTap { flex: 1 1 0; min-width: 0; min-height: 52px; text-align: left; line-height: 1.25; overflow: hidden; }
 #tlTap b { font-size: 20px; } #tlTap span { display: block; font-size: 12px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #tlTap.good span { color: var(--ok); }
 #tl .cap { color: var(--mut); font-size: 12px; }
-#tlAll { height: 24px; margin: 0 12px; flex: none; touch-action: none; display: block; width: calc(100% - 24px); }
-#tl.wave #tlAll { height: 36px; }
-#tlPos input { flex: 1 1 0; min-width: 0; height: 44px; } #tlPos .cap { min-width: 32px; text-align: center; font-variant-numeric: tabular-nums; }
+#tlHead { padding-top: 8px !important; } #tlSong { flex: 1 1 0; min-width: 0; display: flex; gap: 10px; align-items: center; position: relative; height: 48px; }
+#tlSong .art { flex: none; width: 46px; height: 46px; border-radius: 10px; display: grid; place-items: center; font: 20px/1 system-ui, sans-serif; color: #fffc; }
+#tlSong span { min-width: 0; } #tlSong b, #tlSong small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #tlSong b { font-size: 16px; line-height: 1.3; } #tlSong small { font-size: 12px; color: var(--mut); }
+#tlSong select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+#tl .round { flex: none; width: 46px; height: 46px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--acc); color: var(--on-acc); } #tl .round svg { width: 24px; height: 24px; fill: currentColor; vertical-align: middle; }
+#tlPos { gap: 4px !important; padding: 0 6px !important; } #tlPos button { width: 38px; min-height: 38px; border: 0; background: none; } #tlPos .cap { min-width: 30px; text-align: center; font-variant-numeric: tabular-nums; }
+#tlAll { flex: 1 1 0; min-width: 0; height: 36px; touch-action: none; display: block; }
+#tlFold { flex: none; min-height: 0; height: 20px; padding: 0; margin: -4px 0; border: 0; border-radius: 0; background: none; color: var(--mut); position: relative; } #tlFold svg { width: 22px; height: 16px; } #tlFold::after { content: ""; position: absolute; inset: -6px 0; }
+#tlLate input { width: 64px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); padding: 0 6px; text-align: center; }
+#tl.slim #tlView, #tl.slim #tlPos button, #tl.slim #tlPos .cap { display: none; } #tl.slim #tlPos { padding: 0 12px !important; } #tl.slim #tlAll { height: 16px; } #tl.slim #tlW { height: 32px; }
 #tlW { height: 56px; margin-bottom: -8px; flex: none; width: 100%; display: block; touch-action: none; }
 .steps { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; } .steps li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 8px 10px; } .steps li > b { font-size: 18px; } .steps li > button { grid-column: 2; }
 #tlR { height: 44px; flex: none; width: 100%; display: block; touch-action: none; }
@@ -180,7 +187,7 @@ body.editing #board { touch-action: pan-y; }
 #tlDock { display: grid; gap: 8px; padding: 10px 12px 12px; background: var(--bar); border-top: 1px solid var(--line); }
 #tlDock .top { display: flex; gap: 6px; align-items: center; } #tlDock .top > div { flex: 1; min-width: 0; } #tlDock .top b, #tlDock .top small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #tlDock .top small { color: var(--mut); font-size: 12px; }
 .lv { display: flex; gap: 10px; align-items: center; } .lv .art { flex: 0 0 auto; width: 34%; display: flex; gap: 6px; } .lv .art canvas { flex: 1 1 0; min-width: 0; width: 100%; display: block; } .lv .art:not(.ls-scene) canvas { height: 104px; }
-.lv .strips { flex: 1 1 0; min-width: 0; } .lv .strips > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 6px; align-items: center; height: 20px; } .lv .strips span { font-size: 11px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lv .strips canvas { display: block; width: 100%; height: 14px; }
+.lv .strips { flex: 1 1 0; min-width: 0; position: relative; max-height: 104px; overflow-y: auto; scrollbar-width: none; } .lv .strips::-webkit-scrollbar { display: none; } .lv .strips > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 6px; align-items: center; height: 20px; } .lv .strips span { font-size: 11px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lv .strips canvas { display: block; width: 100%; height: 14px; }
 .lv .ls-scene { position: relative; height: 104px; } .lv .ls-scene canvas { position: absolute; inset: 0; margin: auto 0; }
 .plist .where { display: grid; grid-template-columns: 52px minmax(0, 1fr); } .plist .where span { color: var(--mut); } .plist .where select, .addl select { color: var(--tx); }
 #tlView { padding: 0 12px; flex: none; }
@@ -721,6 +728,10 @@ function layOpen() {
 			b.append(mk('i', '', '✓'), mk('span', '', l), cv);
 			b.setAttribute('role', 'switch');
 			b.onclick = () => { set(c.host, l, !is()); say(); };
+			const r = el.appendChild(mk('div', 'lr')), p = mk('button', 'pin'), k = pinKey(c.host, l), pinned = () => { p.setAttribute('aria-pressed', pins.includes(k)); };
+			p.innerHTML = '<svg viewBox="0 0 24 24"><path d="M9 3h6l-1 7 4 4H6l4-4zM12 14v7"/></svg>'; p.setAttribute('aria-label', 'Pin ' + l + ' to the timeline');
+			p.onclick = () => { pin(k); pinned(); };
+			r.append(b, p); pinned();
 			live.push(LSLive.attach(cv, c.host, { mode: 'strip', len: c.info.leds.count, from: g.start, to: g.stop, stripH: 16 }));
 			rows.push({ b, is, on: v => set(c.host, l, v) });
 		});
@@ -2438,7 +2449,11 @@ function groupSel(opts, val, say, on) {
 	The lights next to what is being made: the fixtures as rings (or where they were placed) and a strip for every layer.
 	over(host, LED, color) can give LEDs another color; mark(host, layer) the color of a layer that is meant, or ''.
 */
-const viewKey = () => LSLive.isPlaced() + hosts.map(h => h + (conns[h] && conns[h].info ? 1 : 0) + layersOf(conns[h]).map(g => [LSUI.segName(g), g.start, g.stop]).join()).join('|');
+const PIN_KEY = 'ls-pins', pinKey = (h, l) => h + '\t' + l; // layers that are the only ones with a strip on the timeline
+let pins = [];
+try { pins = JSON.parse(localStorage.getItem(PIN_KEY)) || []; } catch (e) {}
+function pin(k) { pins = pins.includes(k) ? pins.filter(x => x !== k) : pins.concat(k); try { localStorage.setItem(PIN_KEY, JSON.stringify(pins)); } catch (e) {} }
+const viewKey = () => pins.join() + LSLive.isPlaced() + hosts.map(h => h + (conns[h] && conns[h].info ? 1 : 0) + layersOf(conns[h]).map(g => [LSUI.segName(g), g.start, g.stop]).join()).join('|');
 function lightView(box, over, mark) {
 	const live = [], names = [], on = hosts.map(h => conns[h]).filter(c => c && c.segs && c.info && c.info.leds && layersOf(c).length);
 	const count = c => c.info.leds.count, view = LSUI.get().bgView, tall = 104;
@@ -2456,13 +2471,17 @@ function lightView(box, over, mark) {
 		live.push(LSLive.attach(cv, c.host, { len: count(c), rings: r, maxH: tall, view }));
 	});
 	box.append(rows);
-	on.forEach(c => layersOf(c).slice(0, 8).forEach(g => {
+	const all = [].concat(...on.map(c => layersOf(c).map(g => [c, g]))), only = mark ? [] : all.filter(([c, g]) => pins.includes(pinKey(c.host, LSUI.segName(g))));
+	(only.length ? only : all).forEach(([c, g]) => {
 		const d = rows.appendChild(mk('div')), n = d.appendChild(mk('span', '', LSUI.segName(g))), cv = d.appendChild(mk('canvas'));
 		live.push(LSLive.attach(cv, c.host, { mode: 'strip', len: count(c), from: g.start, to: g.stop, stripH: 14 }));
 		names.push([n, c.host, LSUI.segName(g)]);
-	}));
+	});
 	live.forEach(s => { if (over && s.canvas) s.over = (i, col) => over(s.host, i, col); });
-	return { say: () => names.forEach(([n, h, l]) => { n.style.color = mark ? mark(h, l) : ''; }), stop: () => { live.forEach(s => s.stop()); live.length = 0; } };
+	return { say: () => {
+		const lit = names.filter(([n, h, l]) => (n.style.color = mark ? mark(h, l) : '')), k = lit.map(x => x[2]).join(), last = lit[lit.length - 1];
+		if (k !== rows.k) { rows.k = k; if (last) rows.scrollTop = last[0].parentNode.offsetTop - 42; } // what was picked is in sight
+	}, stop: () => { live.forEach(s => s.stop()); live.length = 0; } };
 }
 /*
 	The same in a sheet, for what is picked there: Solid color, Strobe color and Blackout are shown as they will play, on
@@ -2878,29 +2897,29 @@ async function fileGrid() {
 }
 // the sound over the grid: all of it, and the bass in front
 function drawWave(s, W, beat) {
-	const x = sheetOf(gId('tlW'), W, 56), w = wave;
+	const H = gId('tlW').clientHeight, x = sheetOf(gId('tlW'), W, H), w = wave;
 	if (!w || !s.bpm) return;
 	const at = px => (LSSong.timeOf(s, tl.x + px / tl.p) - w.first) * w.fps;
-	eachBeat(W, (b, px, one) => { x.fillStyle = one ? '#4a5060' : '#22262e'; x.fillRect(px, 0, 1, 56); });
+	eachBeat(W, (b, px, one) => { x.fillStyle = one ? '#4a5060' : '#22262e'; x.fillRect(px, 0, 1, H); });
 	[[w.loud, '#6b7280'], [w.bass, getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#ff6ac6']].forEach(([v, col]) => {
 		x.fillStyle = col;
 		for (let px = 0; px < W; px += 2) {
 			let m = 0;
 			for (let i = Math.max(0, Math.floor(at(px))), e = Math.max(i + 1, at(px + 2)); i < e && i < v.length; i++) if (v[i] > m) m = v[i];
 			m /= w.top || 1;
-			if (m > 0.01) x.fillRect(px, 28 - m * 27, 1.5, m * 54);
+			if (m > 0.01) x.fillRect(px, H / 2 - m * (H / 2 - 1), 1.5, m * (H - 2));
 		}
 	});
-	if (beat != null) { x.fillStyle = '#fff'; x.fillRect(xOf(beat) - 1, 0, 2, 56); }
+	if (beat != null) { x.fillStyle = '#fff'; x.fillRect(xOf(beat) - 1, 0, 2, H); }
 }
-// how loud the song is over its length, one number a pixel
-function waveAll(s, W, end) {
-	const w = wave, key = [W, end, s.bpm, s.b0, (w.n || 0) >> 7].join('|');
+// how loud the song is over its length (d s), a number for every 3 pixels
+function waveAll(W, d) {
+	const w = wave, key = [W, d, (w.n || 0) >> 7].join('|');
 	if (w.key !== key) {
-		const at = px => (LSSong.timeOf(s, px / W * end) - w.first) * w.fps;
+		const at = px => (px / W * d - w.first) * w.fps;
 		w.key = key;
-		w.all = Array.from({ length: Math.floor(W / 2) }, (_, k) => { let t = 0, n = 0; for (let i = Math.max(0, Math.floor(at(k * 2))), e = at(k * 2 + 2); i < e && i < w.loud.length; i++) { t += w.loud[i] * w.loud[i]; n++; } return n ? Math.sqrt(t / n) : 0; });
-		const top = Math.max(0.05, ...w.all);
+		w.all = Array.from({ length: Math.floor(W / 3) }, (_, k) => { let t = 0, n = 0; for (let i = Math.max(0, Math.floor(at(k * 3))), e = at(k * 3 + 3); i < e && i < w.loud.length; i++) { t += w.loud[i] * w.loud[i]; n++; } return n ? Math.sqrt(t / n) : 0; });
+		const top = Math.max(0.01, ...w.all);
 		w.all = w.all.map(v => v / top);
 	}
 	return w.all;
@@ -2923,6 +2942,84 @@ function askSong() {
 	LSSong.STEPS.forEach(([t, name, page], i) => { const li = mk('li'), b = mk('button', '', name); b.onclick = () => LSSong.allow(page); li.append(mk('b', '', String(i + 1)), mk('span', '', t), b); ol.appendChild(li); });
 	body.append(ol);
 	if (LSSong.shelf()) body.appendChild(mk('p', '', 'A song from a file needs none of this: Load a song.'));
+}
+
+// ---------- the head of the timeline ----------
+const SLIM_KEY = 'ls-tlslim', EYE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" style="fill:none;vertical-align:middle"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const slim = v => { try { if (v != null) localStorage.setItem(SLIM_KEY, v ? 1 : 0); return localStorage.getItem(SLIM_KEY) === '1'; } catch (e) { return false; } };
+function foldSay() {
+	const b = gId('tlFold'), on = slim();
+	gId('tl').classList.toggle('slim', on);
+	b.innerHTML = `<svg viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2"><path d="${on ? 'M5 9l7 6 7-6' : 'M5 15l7-6 7 6'}"/></svg>`;
+	b.setAttribute('aria-label', on ? 'Show the lights' : 'Fold the lights away');
+	tl.dirty = true;
+}
+// covers: song -> picture; it can come a little after the name of the song. Without one, colors made from the name
+const covers = new Map();
+function coverSay(tries = 4) {
+	const el = gId('tlSong') && gId('tlSong').querySelector('.art');
+	if (!el) return;
+	const k = isFree() ? '' : LSSong.keyOf(song);
+	if (k && !covers.get(k)) {
+		const p = LSSong.cover();
+		if (p) { covers.set(k, p); if (covers.size > 30) covers.delete(covers.keys().next().value); }
+		else if (tries) setTimeout(() => { if (tlOpen && !isFree() && LSSong.keyOf(song) === k) coverSay(tries - 1); }, 700);
+	}
+	const h = [...(k || 'loop')].reduce((x, c) => (x * 31 + c.charCodeAt(0)) % 360, 7), p = covers.get(k);
+	el.style.background = p ? `center / cover url(${p})` : `linear-gradient(135deg, hsl(${h} 70% 55%), hsl(${(h + 70) % 360} 65% 35%))`;
+	el.textContent = p ? '' : isFree() ? '↻' : '♪';
+}
+/*
+	How late the sound comes out: a Bluetooth speaker or a cast one plays a song later than the phone says it is. The
+	lights wait that long. Kept for each speaker by its name (LSSong.prefs). Measuring listens with the mic for some
+	seconds: with the sound of a file it finds any delay (LSBeat.lag); else it goes by the beat, so it takes the
+	nearest beat to the delay that was set, and without one the first that is not early.
+*/
+let gauging = null;
+const outName = o => o === 'cast' ? 'casting' : o ? o.replace(/^bt:/, '') : 'this phone';
+function lateSay() {
+	const d = gId('tlLate'), p = LSSong.prefs(), i = d && d.querySelector('input');
+	if (!d) return;
+	d.hidden = isFree();
+	d.querySelector('.cap').textContent = gauging ? gauging.say : 'Sound delay, ms · ' + outName(p.out);
+	if (document.activeElement !== i) i.value = p.delay;
+	const b = d.querySelector('[data-t=gauge]');
+	b.textContent = gauging ? 'Stop' : 'Measure'; b.classList.toggle('on', !!gauging);
+	b.hidden = !LSBeat.ears();
+}
+function lateSet(ms) { LSSong.delay(ms); if (songRun) songRun.reset(); tlPlay(); lateSay(); tl.dirty = true; }
+async function gauge() {
+	if (gauging) { gauging.stop = true; return; }
+	const s = song;
+	if (!s.bpm) { toast('First a beat grid: tap Listen, or tap the tempo'); return; }
+	if (!songSt.on) { toast('Play the song first, on the speaker you want to use'); return; }
+	listen(false);
+	const g = gauging = { say: 'Listening…', stop: false }, list = [], from = performance.now() + 300;
+	LSBeat.listen(true); lateSay();
+	let n = 0, det = null, found = null, why = 'Not clear enough. Turn it up or hold the phone closer to the speaker';
+	while (!g.stop && !found && performance.now() - from < 14000) {
+		await new Promise(f => setTimeout(f, 250));
+		if (song !== s || isFree() || !songSt.on || !tlOpen) { why = 'The song stopped, so nothing was measured'; break; }
+		const r = LSBeat.poll(n);
+		if (!r || !r.perm) { g.say = 'The mic is not allowed yet'; lateSay(); continue; }
+		if (!r.on) continue;
+		if (!det) { det = LSBeat.detector(r.rate); det.hint(s.bpm); }
+		const st = songSt, at = t => st.pos + (st.on ? (t - st.at) / 1000 : 0), fresh = [];
+		r.f.forEach((q, i) => { const t = r.t - (r.f.length - 1 - i) * 1000 / r.rate; if (t >= from) { list.push([at(t), q[0] + q[1] + q[2]]); fresh.push(q); } });
+		if (fresh.length) det.push(fresh, r.t);
+		n = r.n;
+		const secs = (performance.now() - from) / 1000;
+		g.say = 'Listening… ' + Math.max(0, Math.round(secs)) + ' s'; lateSay();
+		if (secs < 6 || Math.round(secs * 4) % 4) continue;
+		if (canRead()) { const x = LSBeat.lag(list, wave.fr, wave.fps, wave.first); if (x && x.sure) found = { ms: x.d * 1000 }; }
+		else {
+			const b = det.read(), beat = 60 / s.bpm;
+			if (b && b.sure) { const x = (at(b.t) - s.b0) / beat, off = (x - Math.round(x)) * beat, was = LSSong.prefs().delay / 1000; found = { ms: (off + (was ? Math.round((was - off) / beat) : off < -0.04 ? 1 : 0) * beat) * 1000 }; } // speakers are late, not early
+		}
+	}
+	LSBeat.listen(false);
+	gauging = null;
+	if (found) { lateSet(found.ms); toast(`The sound on ${outName(LSSong.prefs().out)} is ${LSSong.prefs().delay} ms late: the lights wait for it`); } else { if (!g.stop) toast(why, true); lateSay(); }
 }
 
 // ---------- hearing the beat ----------
@@ -3026,12 +3123,14 @@ function tlShow(on) {
 const navSay = () => gId('nav').querySelectorAll('button').forEach(b => { const on = b.dataset.go === (tlOpen ? 'time' : 'play'); b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
 function tlDraw() {
 	const box = gId('tl'), s = nowSong();
-	box.innerHTML = `<div class="line" style="height:52px"><select id="tlWho" aria-label="Song"></select><button class="icon" data-t="lay" data-lay aria-label="Layers on and off"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" style="fill:none;vertical-align:middle"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button><button class="icon" data-t="undo" aria-label="Undo">↶</button><button class="icon" data-t="play" aria-label="Play"></button><button data-t="on">Auto</button></div>
-		<div class="line"><button id="tlTempo" data-t="tune"></button><select id="tlSnap" aria-label="Blocks snap to" style="flex:1 1 0">${SNAPS.slice(1).map(([v, n]) => `<option value="${v}">Snap ${n}</option>`).join('')}</select><button class="icon" data-t="out" aria-label="Show more">−</button><button class="icon" data-t="in" aria-label="Show less">+</button></div>
+	box.innerHTML = `<div class="line" id="tlHead"><label id="tlSong"><i class="art"></i><span><b></b><small></small></span><select id="tlWho" aria-label="Song"></select></label><button class="round" data-t="play" aria-label="Play"></button><button class="icon" data-t="lay" data-lay aria-label="Layers on and off">${EYE}</button><button class="icon" data-t="tune" aria-label="Tempo, grid and sound delay">⋯</button></div>
 		<div id="tlTune"><div class="line"><button id="tlTap"><b></b><span></span></button><button data-t="ear">Listen</button><button data-t="half" aria-label="Half the tempo">½</button><button data-t="twice" aria-label="Twice the tempo">×2</button></div>
-		<div class="line"><button class="icon" data-t="left" aria-label="Move the grid earlier">‹</button><span class="cap">Grid</span><button class="icon" data-t="right" aria-label="Move the grid later">›</button><button data-t="one" style="flex:1 1 0">This is 1</button></div></div>
-		<div class="line" id="tlPos"><button class="icon" data-t="prev" aria-label="Previous song">${svg('M6 5h2v14H6zM20 5v14L9 12z')}</button><span class="cap"></span><input type="range" min="0" max="1000" step="1" aria-label="Where the song is"><span class="cap"></span><button class="icon" data-t="next" aria-label="Next song">${svg('M16 5h2v14h-2zM4 5v14l11-7z')}</button></div>
-		<div id="tlView"></div><canvas id="tlAll"></canvas><div class="line" id="tlLoop"><span class="cap">Loop, bars</span><div class="chips"></div></div>
+		<div class="line"><button class="icon" data-t="left" aria-label="Move the grid earlier">‹</button><span class="cap">Grid</span><button class="icon" data-t="right" aria-label="Move the grid later">›</button><button data-t="one" style="flex:1 1 0">This is 1</button><button data-t="on">Auto</button></div>
+		<div class="line"><select id="tlSnap" aria-label="Blocks snap to" style="flex:1 1 0">${SNAPS.slice(1).map(([v, n]) => `<option value="${v}">Snap ${n}</option>`).join('')}</select><span class="cap">Zoom</span><button class="icon" data-t="out" aria-label="Show more">−</button><button class="icon" data-t="in" aria-label="Show less">+</button></div>
+		<div class="line" id="tlLate"><span class="cap" style="flex:1 1 0"></span><button class="icon" data-t="sooner" aria-label="10 ms less">−</button><input type="number" step="10" aria-label="Sound delay in milliseconds"><button class="icon" data-t="later" aria-label="10 ms more">+</button><button data-t="gauge">Measure</button></div>
+		<div class="line" id="tlLoop"><span class="cap">Loop, bars</span><div class="chips"></div></div></div>
+		<div class="line" id="tlPos"><button class="icon" data-t="prev" aria-label="Previous song">${svg('M6 5h2v14H6zM20 5v14L9 12z')}</button><span class="cap"></span><canvas id="tlAll" role="slider" aria-label="Where the song is"></canvas><span class="cap"></span><button class="icon" data-t="next" aria-label="Next song">${svg('M16 5h2v14h-2zM4 5v14l11-7z')}</button></div>
+		<div id="tlView"></div><button id="tlFold" data-t="fold"></button>
 		<canvas id="tlW"></canvas><canvas id="tlR"></canvas><div id="tlBox"><canvas id="tlC"></canvas><div id="tlSay" hidden></div></div><div id="tlDock"></div>`;
 	if (!s) { box.querySelectorAll('button, select').forEach(b => { b.disabled = true; }); return; }
 	box.querySelectorAll('[data-t]').forEach(b => { b.onclick = () => tlKey(b.dataset.t); });
@@ -3071,14 +3170,16 @@ function tlDraw() {
 	};
 	const snapTo = gId('tlSnap');
 	snapTo.value = tl.grid; snapTo.onchange = () => { tl.grid = +snapTo.value; tl.dirty = true; };
-	gId('tlAll').style.display = isFree() ? 'none' : '';
 	gId('tlW').hidden = !hasWave();
 	gId('tlPos').hidden = isFree();
 	gId('tlLoop').hidden = !isFree();
 	LOOP_BARS.forEach(n => { const b = mk('button', freeSong.n === n ? 'on' : '', String(n)); b.onclick = () => { freeSong.n = n; songSoon(); tlDraw(); }; gId('tlLoop').lastChild.appendChild(b); });
 	gId('tlTap').onpointerdown = tlTap;
 	tlBind();
-	tlDock(); tlFit(); tlTop();
+	const late = gId('tlLate').querySelector('input');
+	late.onfocus = () => late.select();
+	late.onchange = () => lateSet(+late.value);
+	tlDock(); tlFit(); tlTop(); foldSay(); coverSay();
 }
 // what the buttons at the top say
 function tlTop() {
@@ -3096,7 +3197,7 @@ function tlTop() {
 	b('ear').setAttribute('aria-label', reads ? 'Read the beat from the file' : 'Hear the beat with the mic');
 	b('ear').classList.toggle('on', !!ear);
 	['half', 'twice', 'left', 'right', 'one'].forEach(k => { b(k).disabled = !s.bpm; });
-	b('undo').disabled = !tl.undo.length;
+	if (b('undo')) b('undo').disabled = !tl.undo.length;
 	tlSay(); tl.dirty = true;
 }
 // are the tempo tools open: by themselves until there is a tempo, and while the mic listens
@@ -3107,14 +3208,16 @@ function tlSay() {
 	const open = tlTuning();
 	if (gId('tlTune').hidden === open) tl.dirty = true;
 	gId('tlTune').hidden = !open;
-	gId('tlTempo').textContent = (s.bpm ? +s.bpm.toFixed(1) + ' BPM ' : 'Tempo ') + (open ? '▴' : '▾');
-	gId('tlTempo').setAttribute('aria-expanded', open);
+	const more = gId('tlHead').querySelector('[data-t=tune]'), [nm, sub] = gId('tlSong').querySelectorAll('b, small'), busy = shelf && shelf.busy >= 0;
+	more.classList.toggle('on', open); more.setAttribute('aria-expanded', open);
+	nm.textContent = busy ? 'Loading the song… ' + shelf.busy + '%' : isFree() ? 'Free loop' : s.t;
+	sub.textContent = [gridSay && canRead() ? gridSay : ear ? ear.say : s.bpm ? +s.bpm.toFixed(1) + ' BPM' : 'No tempo', isFree() ? s.n + (s.n > 1 ? ' bars' : ' bar') : !LSSong.prefs().on ? 'Lights do not follow' : songSt.app || s.a].filter(Boolean).join(' · ') + ' ▾';
 	if (!isFree()) {
-		const [a, b] = gId('tlPos').querySelectorAll('.cap'), i = gId('tlPos').querySelector('input'), sec = songSec(performance.now());
-		i.disabled = !songSt.d;
-		if (!i.held) { i.value = songSt.d ? sec / songSt.d * 1000 : 0; a.textContent = LSSong.clock(sec); }
+		const [a, b] = gId('tlPos').querySelectorAll('.cap'), f = gId('tlAll').f;
+		a.textContent = LSSong.clock(f != null ? f * songSt.d : songSec(performance.now()));
 		b.textContent = LSSong.clock(songSt.d);
 	}
+	lateSay();
 	t.querySelector('b').textContent = s.bpm ? +s.bpm.toFixed(1) + ' BPM' : 'No tempo';
 	const exact = !isFree() && s.at.length > 1, n = tl.taps && performance.now() - tl.tapT < 2500 ? tl.taps.n : 0;
 	t.querySelector('span').textContent = gridSay && canRead() ? gridSay : ear ? ear.say : n && n < LSSeq.TAP_MIN ? `Tap ${LSSeq.TAP_MIN - n} more` : exact ? 'Exact. Tap to change' : 'Tap to the beat';
@@ -3142,6 +3245,9 @@ function tlKey(k) {
 	const s = nowSong(), now = performance.now();
 	if (k === 'lay') layOpen();
 	else if (k === 'tune') { tl.tune = !tlTuning(); tlSay(); }
+	else if (k === 'fold') { slim(!slim()); foldSay(); }
+	else if (k === 'gauge') gauge();
+	else if (k === 'sooner' || k === 'later') lateSet(LSSong.prefs().delay + (k === 'later' ? 10 : -10))
 	else if (k === 'undo') { if (tl.undo.length) { tlRelease(); s.tl = LSTime.clean(JSON.parse(tl.undo.pop())); tlPick(null); songSoon(); tlPlay(); tlTop(); } }
 	else if (k === 'play') {
 		if (isFree()) {
@@ -3280,16 +3386,19 @@ function drawRows(s, W, beat) {
 }
 // the whole song: its parts, what is on the rows, and which piece of it shows
 function drawAll(s, beat) {
-	const c = gId('tlAll'), W = c.clientWidth, H = c.clientHeight, x = sheetOf(c, W, H), end = songEnd(), at = b => b / end * W, y = H - 24;
-	if (!s.bpm) return;
-	x.fillStyle = '#16181D'; x.fillRect(0, 2, W, H - 4);
-	s.parts.forEach((p, i) => { x.fillStyle = TL_SHADES[i % TL_SHADES.length]; x.globalAlpha = 0.7; x.fillRect(at(Math.max(0, p.b)), 2, at((i + 1 < s.parts.length ? s.parts[i + 1].b : end) - p.b) - 1, H - 4); });
+	const c = gId('tlAll'), W = c.clientWidth, H = c.clientHeight, x = sheetOf(c, W, H), d = songSt && songSt.d, big = H > 20;
+	if (!d || !W) return;
+	const at = b => LSSong.timeOf(s, b) / d * W, now = (c.f != null ? c.f : clamp(songSec(performance.now()) / d, 0, 1)) * W, acc = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#ff6ac6';
+	if (s.bpm) s.parts.forEach((p, i) => { x.fillStyle = TL_SHADES[i % TL_SHADES.length]; x.globalAlpha = 0.6; const a = Math.max(0, at(Math.max(0, p.b))); x.fillRect(a, 0, (i + 1 < s.parts.length ? at(s.parts[i + 1].b) : W) - a - 1, H); });
 	x.globalAlpha = 1;
-	if (hasWave()) { x.fillStyle = '#7d8490'; waveAll(s, W, end).forEach((v, i) => x.fillRect(i * 2, H / 2 - v * (H / 2 - 3), 1.5, v * (H - 6))); }
-	const h = Math.min(5, 18 / Math.max(1, s.tl.length));
-	s.tl.forEach((q, i) => q.ev.forEach(v => { x.fillStyle = rowColor(q, i); x.fillRect(at(v.b), y + 3 + i * h, Math.max(1.5, at(LSTime.endOf(v) - v.b)), Math.max(1, h - 1)); }));
-	x.strokeStyle = '#fff'; x.strokeRect(at(tl.x) + 0.5, 0.5, Math.max(6, at(tlVis())) - 1, H - 1);
-	if (beat != null) { x.fillStyle = '#fff'; x.fillRect(at(clamp(beat, 0, end)) - 1, 0, 2, H); }
+	const mid = big ? H / 2 - 2 : H / 2;
+	if (hasWave() && big) waveAll(W, d).forEach((v, i) => { const h = Math.max(1.5, v * (H - 9)); x.fillStyle = i * 3 < now ? acc : '#6b7280'; x.fillRect(i * 3, mid - h / 2, 2, h); });
+	else { x.fillStyle = '#2A2E36'; x.fillRect(0, mid - 1.5, W, 3); x.fillStyle = acc; x.fillRect(0, mid - 1.5, now, 3); }
+	if (s.bpm && big) {
+		s.tl.forEach((q, i) => q.ev.forEach(v => { x.fillStyle = rowColor(q, i); x.fillRect(at(v.b), H - 3, Math.max(1.5, at(LSTime.endOf(v)) - at(v.b)), 3); })); // where there are actions
+		x.strokeStyle = '#fff8'; x.strokeRect(at(tl.x) + 0.5, 0.5, Math.max(6, at(tl.x + tlVis()) - at(tl.x)) - 1, H - 5);
+	}
+	x.fillStyle = '#fff'; x.fillRect(now - 1, 0, 2, big ? H - 4 : H);
 }
 
 // ---------- fingers on the timeline ----------
@@ -3376,9 +3485,6 @@ function tlBind() {
 		else if (h.v) tlPick({ q: h.q, v: h.v, k: h.k });
 		else tlPut(h.q, Math.floor((tl.x + q0.px / tl.p) / tl.grid + 1e-6) * tl.grid);
 	};
-	const pos = gId('tlPos').querySelector('input'); // held, the timeline goes along; let go, the song goes there
-	pos.oninput = () => { pos.held = true; const t = pos.value / 1000 * songSt.d; gId('tlPos').querySelector('.cap').textContent = LSSong.clock(t); if (song.bpm) { tl.x = LSSong.beatAt(song, t) - tlVis() / 2; tl.touch = performance.now(); tl.dirty = true; } };
-	pos.onchange = () => { tlRelease(); LSSong.tell('seek', pos.value / 1000 * songSt.d * 1000); tl.touch = 0; setTimeout(() => { pos.held = false; songTick(); }, 250); };
 	const a = gId('tlAll');
 	let rx = null;
 	[gId('tlR'), gId('tlW')].forEach(r => {
@@ -3387,9 +3493,12 @@ function tlBind() {
 		r.onpointerup = e => { const s = rx; rx = null; if (s && !s.on && nowSong().bpm) tlSeek(tl.x + (e.clientX - r.getBoundingClientRect().left) / tl.p); };
 		r.onpointercancel = () => { rx = null; };
 	});
-	const go = e => { const q = a.getBoundingClientRect(); tl.x = clamp((e.clientX - q.left) / q.width, 0, 1) * songEnd() - tlVis() / 2; tl.touch = performance.now(); tl.dirty = true; };
-	a.onpointerdown = e => { if (!nowSong().bpm) return; a.setPointerCapture(e.pointerId); go(e); };
-	a.onpointermove = e => { if (e.buttons && nowSong().bpm) go(e); };
+	// on the picture of the whole song: held, the timeline goes along; let go, the song goes there
+	const go = e => { const q = a.getBoundingClientRect(); a.f = clamp((e.clientX - q.left) / q.width, 0, 1); clearTimeout(a.t); if (song.bpm) { tl.x = LSSong.beatAt(song, a.f * songSt.d) - tlVis() / 2; tl.touch = performance.now(); } tl.dirty = true; tlSay(); };
+	a.onpointerdown = e => { if (!songSt.d) return; a.setPointerCapture(e.pointerId); a.held = true; go(e); };
+	a.onpointermove = e => { if (a.held) go(e); };
+	a.onpointerup = () => { if (!a.held) return; a.held = false; tlRelease(); LSSong.tell('seek', Math.max(0, a.f * songSt.d - LSSong.prefs().nudge / 1000) * 1000); tl.touch = 0; a.t = setTimeout(() => { a.f = null; songTick(); tl.dirty = true; }, 250); };
+	a.onpointercancel = () => { a.held = false; a.f = null; tl.dirty = true; };
 }
 // the song, or the loop, goes to a beat
 function tlSeek(b) {
@@ -3505,11 +3614,13 @@ function tlDock() {
 	if (!d || !s) return;
 	d.innerHTML = '';
 	const btn = (to, t, fn, on) => { const b = mk('button', on ? 'on' : '', t); b.onclick = fn; to.appendChild(b); return b; };
-	if (!sel) { if (isFree() && !free.on && LSSong.shelf()) btn(d, 'Load a song (MP3)', () => fileOpen('')); btn(d, '+ Add action', tlAdd); return; }
+	const back = to => { const b = btn(to, '↶', () => tlKey('undo')); b.dataset.t = 'undo'; b.setAttribute('aria-label', 'Undo'); b.disabled = !tl.undo.length; };
+	if (!sel) { if (isFree() && !free.on && LSSong.shelf()) btn(d, 'Load a song (MP3)', () => fileOpen('')); const r = d.appendChild(mk('div', 'top')); btn(r, '+ Add action', tlAdd).style.flex = '1'; back(r); return; }
 	const { q, v } = sel, w = q.w, change = fn => { tlMark(); fn(); songSoon(); tlDock(); tlPlay(); };
 	const top = d.appendChild(mk('div', 'top')), name = top.appendChild(mk('div'));
 	name.append(mk('b', '', rowName(w)), mk('small', '', [beatName(LSTime.startOf(v, sel.k)), rowWhere(w)].filter(Boolean).join(' · ')));
 	btn(top, '+', tlAdd).setAttribute('aria-label', 'Add action');
+	back(top);
 	const more = {
 		Edit: () => openWidget(w),
 		[LSTime.left(v, sel.k) ? 'Bring back this one' : 'Skip this one']: sel.k && (() => change(() => { const x = v.x || []; v.x = x.includes(sel.k) ? x.filter(k => k !== sel.k) : x.concat(sel.k); if (!v.x.length) delete v.x; })),

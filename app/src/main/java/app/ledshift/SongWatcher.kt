@@ -5,6 +5,9 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Bitmap
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
@@ -14,7 +17,11 @@ import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
+import android.util.Base64
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Android only tells an app what others play when it has "notification access", which needs a service like this
@@ -44,10 +51,11 @@ class SongWatcher(private val activity: Activity, private val file: SongFile) {
 
 	/** {"perm":allowed,"t":title,"a":artist,"app":name,"on":playing,"pos":ms now,"dur":ms}; only "perm" without a song. A file that is open (SongFile) comes before the music apps. */
 	fun state(): String {
-		val o = JSONObject().put("perm", allowed())
+		val o = JSONObject().put("perm", allowed()).put("out", bluetooth())
 		if (file.isOpen) { file.state(o); return o.toString() }
 		if (!o.getBoolean("perm")) return o.toString()
 		val c = current() ?: return o.toString()
+		if (c.playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE) o.put("out", "cast")
 		val m = c.metadata
 		val s = c.playbackState
 		var pos = s?.position ?: 0L
@@ -58,6 +66,29 @@ class SongWatcher(private val activity: Activity, private val file: SongFile) {
 		o.put("t", title(m)).put("a", m?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: m?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: "")
 		o.put("app", appName(c.packageName)).put("on", plays(s)).put("pos", pos.coerceAtLeast(0)).put("dur", dur.coerceAtLeast(0))
 		return o.toString()
+	}
+
+	private val audio = activity.getSystemService(AudioManager::class.java)
+
+	/** "bt:" and the name of the Bluetooth speaker or headphones that are connected (music goes there then), else "". */
+	private fun bluetooth(): String = try {
+		audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type in BLE }?.let { "bt:" + it.productName } ?: ""
+	} catch (_: Exception) { "" }
+
+	/** The picture of the song as a small JPEG in a data: address, or "" when there is none. */
+	fun cover(): String {
+		val b = try {
+			if (file.isOpen) file.cover()
+			else if (!allowed()) null
+			else current()?.metadata?.let { m -> m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: m.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON) }
+		} catch (_: Exception) { null } ?: return ""
+		return try {
+			val k = COVER_PX.toFloat() / max(1, min(b.width, b.height))
+			val small = if (k < 1) Bitmap.createScaledBitmap(b, max(1, (b.width * k).toInt()), max(1, (b.height * k).toInt()), true) else b
+			val out = ByteArrayOutputStream()
+			small.compress(Bitmap.CompressFormat.JPEG, 82, out)
+			"data:image/jpeg;base64," + Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+		} catch (_: Exception) { "" }
 	}
 
 	private var named = "" to ""
@@ -99,6 +130,8 @@ class SongWatcher(private val activity: Activity, private val file: SongFile) {
 	}
 
 	private companion object {
+		const val COVER_PX = 144
+		val BLE = listOf(26, 27, 30) // AudioDeviceInfo.TYPE_BLE_HEADSET, _SPEAKER, _BROADCAST, newer than this app's oldest Android
 		val KNOWN = mapOf("com.spotify.music" to "Spotify", "com.google.android.apps.youtube.music" to "YouTube Music", "com.google.android.youtube" to "YouTube",
 			"com.apple.android.music" to "Apple Music", "com.soundcloud.android" to "SoundCloud", "com.aspiro.tidal" to "TIDAL", "deezer.android.app" to "Deezer",
 			"com.amazon.mp3" to "Amazon Music", "com.android.chrome" to "Chrome")

@@ -13,7 +13,8 @@
 	        parts [{b, n, k, v}, ...] from beat b on: its name, and what plays: k "" goes on, "seq" the saved
 	              sequence or "look" the look called v, "none" only the layers
 	        tl    what happens on which beat (lstime.js)   n  bars of a loop that plays without a song, else 0
-	The nudge (ms, + = the lights come earlier) belongs to the speaker, so it stays on the phone.
+	The nudge (ms, + = the lights come earlier) stays on the phone, and so does the delay of the sound for each speaker
+	(delay: {name: ms}; '' = the phone itself). prefs().nudge has both in it, base is without the delay.
 */
 (function (root, factory) {
 	if (typeof module === 'object' && module.exports) module.exports = factory(require('./lstime.js'));
@@ -22,7 +23,7 @@
 	'use strict';
 	const FILE = 'lssong.json', KEY = 'lssong', MAX_SONGS = 60, MAX_PARTS = 24, BAR = 4;
 	const LOOPS = 720720; // beats: whole loops of every length from 1 to 16, so a beat before the first one has a place too
-	const NUDGE_MAX = 500;
+	const NUDGE_MAX = 500, DELAY = [-500, 4000]; // ms
 	const mod = (a, n) => ((a % n) + n) % n;
 	const text = (v, n) => String(v == null ? '' : v).slice(0, n);
 	const keyOf = s => (text(s.t, 80) + '\n' + text(s.a, 60)).toLowerCase();
@@ -212,9 +213,11 @@
 	function poll() {
 		const A = app();
 		if (!A) return null;
-		try { const at = performance.now(), s = JSON.parse(A.songState()); return { perm: !!s.perm, t: text(s.t, 80), a: text(s.a, 60), app: text(s.app, 30), file: text(s.file, 20), on: !!s.on, pos: (s.pos || 0) / 1000, d: (s.dur || 0) / 1000, at }; } catch (e) { return null; }
+		try { const at = performance.now(), s = JSON.parse(A.songState()); out = text(s.out, 60); return { perm: !!s.perm, t: text(s.t, 80), a: text(s.a, 60), app: text(s.app, 30), file: text(s.file, 20), on: !!s.on, pos: (s.pos || 0) / 1000, d: (s.dur || 0) / 1000, at }; } catch (e) { return null; }
 	}
 	const tell = (what, ms) => { const A = app(); if (A && A.songDo) A.songDo(what, Math.round(ms || 0)); };
+	// the picture of the song that plays, as a data: address, or ''
+	const cover = () => { const A = app(); try { const p = A && A.songCover ? A.songCover() : ''; return /^data:image\/jpeg;base64,[\w+/=]+$/.test(p) ? p : ''; } catch (e) { return ''; } };
 	const allow = page => { const A = app(); if (A && A.songAllow) A.songAllow(!!page); };
 
 	// songs from files on the phone (SongFile.kt): {list: [{id, t, a, d, fps, first}], now, busy (percent, -1: no), err}; null: not in this app
@@ -238,7 +241,14 @@
 		let p = {};
 		try { p = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
 		if (patch) { Object.assign(p, patch); try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) {} }
-		return { on: !!p.on, nudge: Math.max(-NUDGE_MAX, Math.min(NUDGE_MAX, +p.nudge || 0)) };
+		const base = Math.max(-NUDGE_MAX, Math.min(NUDGE_MAX, +p.nudge || 0)), delay = Math.max(DELAY[0], Math.min(DELAY[1], (p.delay && +p.delay[out]) || 0));
+		return { on: !!p.on, base, delay, out, nudge: base - delay };
+	}
+	let out = ''; // what plays the sound now: '', 'bt:name' or 'cast'
+	function delay(ms) {
+		let p = {};
+		try { p = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+		prefs({ delay: Object.assign({}, p.delay, { [out]: Math.round(Math.max(DELAY[0], Math.min(DELAY[1], ms || 0))) }) });
 	}
 	async function load(base) {
 		const r = await fetch(base + '/' + FILE, { cache: 'no-store' });
@@ -253,6 +263,6 @@
 		return fetch(base + '/upload', { method: 'POST', body: fd }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); });
 	}
 	const clock = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-	return { BAR, LOOPS, NUDGE_MAX, clean, read, find, like, put, keyOf, beatAt, timeOf, place, tapped, exact, retempo, setOne, slide, markAt, partAt, nextIn, tidy, follower, app, poll, tell, allow, shelf, files, ears, STEPS, prefs, load, save, clock, same };
+	return { BAR, LOOPS, NUDGE_MAX, clean, read, find, like, put, keyOf, beatAt, timeOf, place, tapped, exact, retempo, setOne, slide, markAt, partAt, nextIn, tidy, follower, app, poll, tell, allow, shelf, files, ears, STEPS, prefs, load, save, clock, same, delay, cover };
 });
 // AI: end

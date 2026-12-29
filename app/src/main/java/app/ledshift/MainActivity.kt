@@ -261,6 +261,7 @@ class MainActivity : Activity() {
 
 		/** The song a music app plays, for the sequence (SongWatcher): what and where, its buttons, and asking for the access. */
 		@JavascriptInterface fun songState(): String = song.state()
+		@JavascriptInterface fun songCover(): String = song.cover()
 		@JavascriptInterface fun songDo(what: String, ms: Int) = runOnUiThread { song.act(what, ms) }
 		@JavascriptInterface fun songAllow(page: Boolean) = runOnUiThread { song.askAccess(page) }
 

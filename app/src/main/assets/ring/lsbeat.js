@@ -205,6 +205,26 @@
 		const x = (sec - song.b0) * song.bpm / 60, off = x - Math.round(x), same = Math.abs(bpm / song.bpm - 1) < SAME;
 		return { off, same, fits: same && Math.abs(off) < 0.25 };
 	}
+	/*
+		How late the sound of a file is heard: mic = [[place in the song (s), how much louder], ...] against the frames of the
+		file, for every delay from LAG[0] to LAG[1] s. sure: one of them fits well, and clearly better than the others.
+	*/
+	const LAG = [-0.5, 4];
+	function lag(mic, fr, fps, first) {
+		const n = mic.length, sum = fr.map(f => f[0] + f[1] + f[2]), at = [], best = { d: 0, r: -1 };
+		if (n < 200) return null;
+		const m = mic.map(x => Math.sqrt(x[1])), mean = m.reduce((a, b) => a + b, 0) / n, dev = Math.sqrt(m.reduce((a, b) => a + (b - mean) * (b - mean), 0));
+		if (!dev) return null;
+		for (let k = Math.round(LAG[0] * fps); k <= LAG[1] * fps; k++) {
+			let sx = 0, sxx = 0, sxy = 0;
+			for (let i = 0; i < n; i++) { const v = Math.sqrt(sum[Math.round((mic[i][0] - first) * fps) - k] || 0); sx += v; sxx += v * v; sxy += v * m[i]; }
+			const q = sxx - sx * sx / n, r = q > 0 ? (sxy - sx * mean) / Math.sqrt(q) / dev : 0;
+			at.push([k, r]);
+			if (r > best.r) { best.r = r; best.d = k / fps; }
+		}
+		const next = Math.max(...at.filter(x => Math.abs(x[0] / fps - best.d) > 0.06).map(x => x[1]));
+		return { d: best.d, r: best.r, next, sure: best.r > 0.3 && best.r - next > 0.04 };
+	}
 	// frames from the app since frame number `from`: {rate, n: number after the last, t: ms, f: [...]} or null
 	const ears = () => typeof LSApp !== 'undefined' && LSApp.beatFrames ? LSApp : null;
 	function poll(from) {
@@ -213,6 +233,6 @@
 		try { const now = performance.now(), r = JSON.parse(A.beatFrames(from)); return { on: !!r.on, perm: !!r.perm, rate: r.rate, n: r.n, t: now - r.ago, f: r.f }; } catch (e) { return null; }
 	}
 	const listen = on => { const A = ears(); if (A) A.beatListen(!!on); };
-	return { LO, HI, KEEP_S, MIN_S, LATE_MS, detector, find, whole, unpack, against, ears, poll, listen };
+	return { LO, HI, KEEP_S, MIN_S, LATE_MS, detector, find, whole, unpack, against, lag, ears, poll, listen };
 });
 // AI: end
