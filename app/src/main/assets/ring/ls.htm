@@ -4691,7 +4691,7 @@ async function songTick() {
 	const open = !gId('seqSheet').hidden, on = LSSong.prefs().on;
 	if (!open && !on) return;
 	songNow = LSSong.poll();
-	if (songNow && songNow.t && songs && (!song || LSSong.keyOf(song) !== LSSong.keyOf(songNow))) { song = LSSong.find(songs, songNow) || LSSong.clean(songNow); songTapWas = null; }
+	if (songNow && songNow.t && songs && (!song || LSSong.keyOf(song) !== LSSong.keyOf(songNow))) { song = LSSong.find(songs, songNow) || LSSong.like(songs, songNow) || LSSong.clean(songNow); songTapWas = null; }
 	if (songNow && songNow.t && song && songNow.d) song.d = songNow.d;
 	if (open) drawSong();
 	if (!on || songBusy || !ctl[cur] || !ctl[cur].state) return;
@@ -4742,17 +4742,18 @@ function drawSong() {
 	if (key !== songUi) {
 		songUi = key;
 		box.className = on && has ? 'on' : '';
-		if (!n.perm) {
-			box.innerHTML = '<b>Follow a song</b><span class="mut">The sequence stays on the beat of what Spotify or another music app plays. For that, Android asks for notification access: LEDshift only looks at which song plays and where in it it is.</span><button class="pri" data-g="allow">Allow</button><span class="mut">Is the switch gray? Open App info, tap ⋮ at the top, choose Allow restricted settings, then come back and tap Allow.</span><button data-g="info">App info</button>';
-			box.querySelector('[data-g=allow]').onclick = () => LSSong.allow(false);
-			box.querySelector('[data-g=info]').onclick = () => LSSong.allow(true);
+		if (!n.perm && !has) {
+			const file = !!LSSong.shelf();
+			box.innerHTML = '<b>Follow a song</b><span class="mut">The sequence stays on the beat of a song.' + (file ? ' Load one from a file:</span><button class="pri" data-g="time">Load a song (MP3)</button>' : '</span>') + '<details><summary>Follow Spotify or another music app</summary><div style="display:grid;gap:10px;padding-top:12px"><span class="mut">Android asks for notification access for that: LEDshift only looks at which song plays and where in it it is.</span>' + LSSong.STEPS.map(([t, name], i) => `<span>${i + 1}. ${esc(t)}</span><button data-s="${i}">${name}</button>`).join('') + '</div></details>';
+			box.querySelectorAll('[data-s]').forEach(b => { b.onclick = () => LSSong.allow(LSSong.STEPS[b.dataset.s][2]); });
+			if (file) box.querySelector('[data-g=time]').onclick = () => songKey('time');
 			return;
 		}
 		if (!has) { box.innerHTML = '<b>Follow a song</b><span class="mut">Play something in Spotify or another music app. It shows up here.</span>'; return; }
 		const icon = d => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
 		box.innerHTML = `<div class="line"><div class="who"><b>${esc(n.t)}</b><span class="mut">${esc([n.a, n.app].filter(Boolean).join(' · '))}</span></div><b id="sgAt"></b><label class="sw" title="Follow this song"><input type="checkbox" id="sgOn"${on ? ' checked' : ''} aria-label="Follow this song"><span></span></label></div>
 			<input type="range" id="sgPos" min="0" max="1000" aria-label="Where the song is">
-			<div class="sgkeys"><button data-g="prev" aria-label="Previous song">${icon('M6 5h2v14H6zM20 5v14L9 12z')}</button><button data-g="${n.on ? 'pause' : 'play'}" aria-label="${n.on ? 'Pause' : 'Play'}">${icon(n.on ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M7 4v16l13-8z')}</button><button data-g="next" aria-label="Next song">${icon('M16 5h2v14h-2zM4 5v14l11-7z')}</button></div>
+			<div class="sgkeys"><button data-g="prev" aria-label="Previous song">${icon('M6 5h2v14H6zM20 5v14L9 12z')}</button><button data-g="${n.on ? 'pause' : 'play'}" aria-label="${n.on ? 'Pause' : 'Play'}">${icon(n.on ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M7 4v16l13-8z')}</button><button data-g="next" aria-label="Next song"${n.file ? ' disabled' : ''}>${icon('M16 5h2v14h-2zM4 5v14l11-7z')}</button></div>
 			${!on ? '<span class="mut">Turn on Follow, and the sequence stays on the beat of this song.</span>' : !song.bpm ? '<span class="mut">Tap to the beat below, 8 times or more: LEDshift remembers the tempo of this song.</span>' : '<div class="sgset"><button data-g="late" aria-label="Lights later">‹</button><span><b id="sgNudge"></b><span class="mut" style="display:block">Lights against the sound</span></span><button data-g="early" aria-label="Lights earlier">›</button><button data-g="one">This is 1</button></div><div id="sgParts" style="display:grid;gap:8px"></div>'}<button data-g="time">Timeline: actions on the beat</button>`;
 		box.querySelectorAll('[data-g]').forEach(b => { b.onclick = () => songKey(b.dataset.g); });
 		gId('sgOn').onchange = e => songFollow(e.target.checked);

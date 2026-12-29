@@ -26,7 +26,7 @@ class SongAccess : NotificationListenerService()
  * Which song a music app (Spotify, YouTube Music, ...) plays and where in it it is, from Android's media controls,
  * the ones on the lock screen. No sound is recorded and nothing is kept.
  */
-class SongWatcher(private val activity: Activity) {
+class SongWatcher(private val activity: Activity, private val file: SongFile) {
 	private val me = ComponentName(activity, SongAccess::class.java)
 	private val sessions = activity.getSystemService(MediaSessionManager::class.java)
 
@@ -42,9 +42,10 @@ class SongWatcher(private val activity: Activity) {
 	private fun plays(s: PlaybackState?) = s?.state == PlaybackState.STATE_PLAYING
 	private fun title(m: MediaMetadata?) = m?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: m?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: ""
 
-	/** {"perm":allowed,"t":title,"a":artist,"app":name,"on":playing,"pos":ms now,"dur":ms}; only "perm" without a song. */
+	/** {"perm":allowed,"t":title,"a":artist,"app":name,"on":playing,"pos":ms now,"dur":ms}; only "perm" without a song. A file that is open (SongFile) comes before the music apps. */
 	fun state(): String {
 		val o = JSONObject().put("perm", allowed())
+		if (file.isOpen) { file.state(o); return o.toString() }
 		if (!o.getBoolean("perm")) return o.toString()
 		val c = current() ?: return o.toString()
 		val m = c.metadata
@@ -70,6 +71,7 @@ class SongWatcher(private val activity: Activity) {
 
 	/** [what]: play, pause, next, prev or seek (to [ms]). */
 	fun act(what: String, ms: Int) {
+		if (file.isOpen) { file.act(what, ms); return }
 		val t = current()?.transportControls ?: return
 		when (what) {
 			"play" -> t.play()
@@ -80,13 +82,17 @@ class SongWatcher(private val activity: Activity) {
 		}
 	}
 
-	/** Opens Android's switch for the access, or, with [page], the page of this app, where a blocked switch is freed. */
+	/**
+	 * Opens Android's list for the access, or, with [page], the page of this app, where a blocked switch is freed.
+	 * The list, not the page of this one switch: Android 13 and later free it only after it was tried in vain once,
+	 * and on some phones only the list counts as that.
+	 */
 	fun askAccess(page: Boolean) {
 		val list = buildList {
 			if (page) add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null)))
 			else {
-				if (Build.VERSION.SDK_INT >= 30) add(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, me.flattenToString()))
 				add(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+				if (Build.VERSION.SDK_INT >= 30) add(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, me.flattenToString()))
 			}
 		}
 		for (i in list) try { activity.startActivity(i); return } catch (_: ActivityNotFoundException) {} catch (_: SecurityException) {}

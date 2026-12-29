@@ -38,7 +38,10 @@ class MainActivity : Activity() {
 	private var clearHistoryOnLoad = false
 	private var fileCallback: ValueCallback<Array<Uri>>? = null
 	private val mic = MicStreamer()
-	private val song by lazy { SongWatcher(this) }
+	private val file by lazy { SongFile(this) { plays -> runOnUiThread { songPlays = plays; keepAwake() } } }
+	private var songPlays = false
+	private var onPlayPage = false
+	private val song by lazy { SongWatcher(this, file) }
 	private val prefs by lazy { getSharedPreferences("ledshift", MODE_PRIVATE) }
 
 	@SuppressLint("SetJavaScriptEnabled")
@@ -86,7 +89,7 @@ class MainActivity : Activity() {
 		updater.onInstallIntent(intent)
 		firmware = FirmwareInstaller(cacheDir) { j ->
 			toLauncher("lsFirmware", j.toString())
-			runOnUiThread { keepScreenOn(firmware.busy) }
+			runOnUiThread { keepAwake() }
 		}
 
 		if (Build.VERSION.SDK_INT >= 33) {
@@ -121,6 +124,9 @@ class MainActivity : Activity() {
 		if (onLauncher) web.evaluateJavascript("window.$fn&&$fn($arg)", null)
 	}
 
+	/** The Play page has to stay awake for its lights, and so has a song that plays from a file. */
+	private fun keepAwake() = keepScreenOn(onPlayPage || songPlays || firmware.busy)
+
 	private fun keepScreenOn(on: Boolean) {
 		if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 		else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -141,6 +147,9 @@ class MainActivity : Activity() {
 	}
 	override fun onPause() { mic.stopAll(); web.onPause(); super.onPause() }
 
+	// what a song sets off comes from the page on the screen, so neither goes on without the other
+	override fun onStop() { file.pause(); super.onStop() }
+
 	@Volatile private var beatWanted = false // a page asked to hear the beat and waits for the permission
 	private fun micWanted() = prefs.getBoolean("mic", false)
 	private fun micHosts(json: String?): List<String> = try {
@@ -157,6 +166,7 @@ class MainActivity : Activity() {
 
 	override fun onDestroy() {
 		mic.stopAll()
+		file.end()
 		finder.close()
 		web.destroy()
 		super.onDestroy()
@@ -165,6 +175,7 @@ class MainActivity : Activity() {
 	@Deprecated("startActivityForResult is enough for a single file picker")
 	@Suppress("DEPRECATION")
 	override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+		if (req == PICK_SONG) { if (res == RESULT_OK) data?.data?.let { file.add(it) }; return }
 		if (req != PICK_FILE) return super.onActivityResult(req, res, data)
 		fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data))
 		fileCallback = null
@@ -253,6 +264,16 @@ class MainActivity : Activity() {
 		@JavascriptInterface fun songDo(what: String, ms: Int) = runOnUiThread { song.act(what, ms) }
 		@JavascriptInterface fun songAllow(page: Boolean) = runOnUiThread { song.askAccess(page) }
 
+		/** Songs from files on the phone (SongFile): which there are, picking, opening, leaving and forgetting one, and what is in it. */
+		@JavascriptInterface fun songFiles(): String = file.files()
+		@JavascriptInterface fun songPick() = runOnUiThread {
+			try { @Suppress("DEPRECATION") startActivityForResult(SongFile.PICK, PICK_SONG) } catch (_: ActivityNotFoundException) {}
+		}
+		@JavascriptInterface fun songOpen(id: String) = runOnUiThread { file.open(id) }
+		@JavascriptInterface fun songClose() = runOnUiThread { file.close() }
+		@JavascriptInterface fun songDrop(id: String) = runOnUiThread { file.drop(id) }
+		@JavascriptInterface fun songEars(id: String): String = file.ears(id)
+
 		/** {"on":streaming,"want":switched on,"perm":allowed,"lv":[six levels 0..1]} */
 		@JavascriptInterface fun micState(): String {
 			val o = org.json.JSONObject()
@@ -297,7 +318,9 @@ class MainActivity : Activity() {
 			onLauncher = url.startsWith(LAUNCHER)
 			beatWanted = false
 			mic.listen(false)
-			keepScreenOn(!onLauncher && Uri.parse(url).path?.startsWith("/perform") == true)
+			if (onLauncher) file.pause() // it has no button for it
+			onPlayPage = !onLauncher && Uri.parse(url).path?.startsWith("/perform") == true
+			keepAwake()
 		}
 
 		override fun onPageFinished(view: WebView, url: String) {
@@ -336,6 +359,7 @@ class MainActivity : Activity() {
 		private const val LAUNCHER = ASSET_ROOT + "launcher.html"
 		private const val PICK_FILE = 7
 		private const val MIC_PERMISSION = 8
+		private const val PICK_SONG = 9
 		private const val BG = 0xFF0C0C0C.toInt()
 		private val HOST_RE = Regex("^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$")
 		private const val TEST_MAX = 4_000_000

@@ -106,6 +106,97 @@
 	}
 
 	/*
+		The grid of a whole song from a file (SongFile.kt gives its frames). Every stretch of it says a tempo; the one most
+		agree on is then made exact with all beats from the first to the last, which tells it to about 0.01 BPM.
+		fr: frames, loud, bass: how loud each is, all and only the bass; tick: awaited now and then, so the page goes on.
+		Gives null without a beat, else {bpm, b0: where a bar starts, s, sure: 0..1 part of the song that is on it,
+		loose: ms the beats lie beside the grid (more in a song played by people)}.
+	*/
+	const BLOCK_S = 8, FINE = 0.01, ROUND = 0.03, ON_GRID = 0.12, TWICE = 0.8; // s between two stretches; BPM; BPM a whole tempo may be off; part of a beat; how clear twice the tempo must be next to it
+	async function whole(fr, rate, loud, bass, tick) {
+		const n = fr.length, len = Math.round(KEEP_S * rate), said = [], at = [];
+		if (n < MIN_S * rate) return null;
+		for (let i = 0; i === 0 || i + len * 0.6 < n; i += Math.round(BLOCK_S * rate)) {
+			const r = find(fr.slice(i, i + len), rate, 0);
+			if (r && r.clear >= SURE) said.push(r);
+			if (tick) await tick(i / n * 0.45);
+		}
+		if (!said.length) return null;
+		// half and double the tempo are one family: first the family, then which of it most say
+		const like = (a, b) => Math.abs(a / b - 1) < SAME, sum = (l, v) => l.reduce((q, x) => q + v(x), 0);
+		const votes = t => sum(said, x => like(x.bpm, t) ? x.clear : 0), family = t => votes(t) + votes(t * 2) + votes(t / 2);
+		let bpm = said.reduce((b, x) => family(x.bpm) > family(b.bpm) + 1e-6 ? x : b, said[0]).bpm;
+		[bpm * 2, bpm / 2].forEach(t => { if (votes(t) > votes(bpm)) bpm = t; });
+		const near = said.filter(x => like(x.bpm, bpm)).map(x => x.bpm).sort((a, b) => a - b);
+		if (near.length) bpm = near[near.length >> 1];
+		// Fast music repeats after two beats as well, and then the slow answer lies on the beat here and between two there.
+		if (bpm * 2 <= HI) {
+			let one = 0, two = 0;
+			for (let i = 0; i + len / 2 < n; i += len) { const w = fr.slice(i, i + len), a = find(w, rate, bpm), b = find(w, rate, bpm * 2); if (a && b && a.clear >= SURE) { one += a.clear; two += b.clear; } if (tick) await tick(0.45); }
+			if (two > one * TWICE) bpm *= 2;
+		}
+		// all of the song in step
+		const e = outline(fr, rate, WEIGHT), low = outline(fr, rate, [1, 0, 0]);
+		const wave = (e, f) => { // how strongly e repeats f times a second, and where
+			const w = 2 * Math.PI * f / rate, c = Math.cos(w), s = Math.sin(w);
+			let x = 1, y = 0, a = 0, b = 0;
+			for (let i = 0; i < n; i++) { a += e[i] * x; b += e[i] * y; const t = x * c - y * s; y = x * s + y * c; x = t; }
+			return Math.hypot(a, b);
+		};
+		const score = t => wave(e, t / 60) + wave(e, t / 30) + 0.5 * wave(e, t / 15);
+		let best = { v: -1, bpm };
+		const scan = async (mid, by, step, from, to) => { let i = 0; for (let t = mid - by; t <= mid + by; t += step) { const v = score(t); if (v > best.v) best = { v, bpm: t }; if (tick && ++i % 12 === 0) await tick(from + (to - from) * (t - mid + by) / 2 / by); } };
+		await scan(bpm, bpm * 0.012, Math.max(FINE, 8 * rate / n), 0.45, 0.8);
+		await scan(best.bpm, 0.12, FINE, 0.8, 0.95);
+		bpm = best.bpm;
+		// music made on a computer has whole tempos, or halves
+		const half = Math.round(bpm * 2) / 2;
+		if (Math.abs(half - bpm) < ROUND) bpm = half;
+		// where the beats are
+		const l = 60 / bpm * rate, STEPS = 96, add = [];
+		const soft = (x, i) => { let s = 0; for (let k = -2; k <= 2; k++) s += (x[i + k] || 0) * [0.5, 0.8, 1, 0.8, 0.5][k + 2]; return s; };
+		for (let p = 0; p < STEPS; p++) { let s = 0; for (let i = p * l / STEPS; i < n; i += l) { const j = Math.round(i); s += soft(e, j) + BASS * soft(low, j); } add.push(s); }
+		let p = add.indexOf(Math.max(...add)), a = 0, w = 0;
+		for (let k = -8; k <= 8; k++) { const v = Math.max(0, add[(p + k + STEPS) % STEPS] - 0.4 * add[p]); a += v * k; w += v; }
+		let first = (p + a / w) * l / STEPS;
+		if (first >= l) first -= l; else if (first < 0) first += l;
+		// each stretch by itself: is it on this grid?
+		let on = 0, all = 0;
+		for (let i = 0; i + len / 2 < n; i += len) {
+			const r = find(fr.slice(i, i + len), rate, bpm);
+			if (!r || r.clear < SURE) continue;
+			const x = (i + r.at - first) / l, off = Math.abs(x - Math.round(x));
+			all++;
+			if (off < ON_GRID) { on++; at.push(off * 60000 / bpm); }
+		}
+		at.sort((x, y) => x - y);
+		// Which beat a bar starts on: a new part (the sound changes for long) begins with a bar, and the bass is often there.
+		const beats = Math.floor((n - 1 - first) / l), level = [], hit = [0, 0, 0, 0], turn = [0, 0, 0, 0], cnt = [0, 0, 0, 0];
+		for (let b = 0; b < beats; b++) {
+			const i = Math.round(first + b * l), j = Math.round(first + (b + 1) * l), v = [0, 0, 0];
+			for (let k = i; k < j; k++) { v[0] += (loud ? loud[k] : fr[k][0]) / (j - i); v[1] += (bass ? bass[k] : fr[k][0]) / (j - i); v[2] += fr[k][2] / (j - i); }
+			level.push(v);
+			for (let k = i; k < i + (j - i) / 2; k++) hit[b % 4] += (bass ? bass[k] : low[k]) / (j - i);
+			cnt[b % 4]++;
+		}
+		const top = [0, 1, 2].map(k => Math.max(1e-6, ...level.map(v => v[k])));
+		for (let b = 8; b + 8 <= beats; b++) {
+			let d = 0;
+			for (let k = 0; k < 3; k++) { let x = 0; for (let i = 1; i <= 8; i++) x += level[b + i - 1][k] - level[b - i][k]; d += Math.pow(x / 8 / top[k], 2); }
+			turn[b % 4] += d * d;
+		}
+		const part = l => { const s = l.reduce((x, y) => x + y, 0) || 1; return l.map(x => x / s); };
+		const h = part(hit.map((v, i) => v / Math.max(1, cnt[i]))), t = part(turn), one = h.map((v, i) => v + t[i]), bar = one.indexOf(Math.max(...one));
+		return { bpm: Math.round(bpm * 100) / 100, b0: Math.round(((first + bar * l) / rate - LATE_MS / 1000) * 1e4) / 1e4, sure: all ? on / all : 0, loose: at.length ? at[at.length >> 1] : 0 };
+	}
+	// what SongFile.kt keeps of a file: for each frame three numbers of 16 bits (thousandths) and two of 8, how loud all and the bass are
+	function unpack(bytes) {
+		const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), n = bytes.byteLength >> 3, o = { fr: [], loud: new Float32Array(n), bass: new Float32Array(n) };
+		for (let i = 0; i < n; i++) { const p = i * 8; o.fr.push([v.getUint16(p, true) / 1000, v.getUint16(p + 2, true) / 1000, v.getUint16(p + 4, true) / 1000]); o.loud[i] = v.getUint8(p + 6) / 255; o.bass[i] = v.getUint8(p + 7) / 255; }
+		return o;
+	}
+
+	/*
 		Beats that were heard, on a song: is this the grid the song has already? off: how far beside a beat it lies,
 		-0.5 to 0.5; fits: near enough to make the tempo exact with. Half a beat off is the ear's mistake, not the song's.
 	*/
@@ -122,6 +213,6 @@
 		try { const now = performance.now(), r = JSON.parse(A.beatFrames(from)); return { on: !!r.on, perm: !!r.perm, rate: r.rate, n: r.n, t: now - r.ago, f: r.f }; } catch (e) { return null; }
 	}
 	const listen = on => { const A = ears(); if (A) A.beatListen(!!on); };
-	return { LO, HI, KEEP_S, MIN_S, LATE_MS, detector, find, against, ears, poll, listen };
+	return { LO, HI, KEEP_S, MIN_S, LATE_MS, detector, find, whole, unpack, against, ears, poll, listen };
 });
 // AI: end
