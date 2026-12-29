@@ -495,6 +495,12 @@
 		const ms = 60000 / bpm, over = (pos / grid - Math.floor(pos / grid)) * grid;
 		return over < 1e-6 || (late && over * ms <= Math.min(SNAP_LATE_MS, grid * ms / 4)) ? 0 : (grid - over) * ms;
 	}
+	// message m waited since t before it went out: the beat it tells is ms old, and moves on
+	function aged(m, t, bpm) {
+		const q = m.ls && m.ls.sq;
+		if (!t || !q || typeof q.p !== 'number') return m;
+		return Object.assign({}, m, { ls: Object.assign({}, m.ls, { sq: Object.assign({}, q, { p: q.p + (performance.now() - t) / 60000 * (q.bpm || bpm || 0) }) }) });
+	}
 	// when the finger of this event landed, on the clock of performance.now(): a busy page hears of it later
 	function when(e) { const now = performance.now(), t = e && e.timeStamp; return t > now - 500 && t <= now ? t : now; }
 
@@ -512,6 +518,6 @@
 		if (r.ok) kept[base] = text;
 	}
 
-	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, snap, when, TAP_MIN, keep };
+	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
 });
 // AI: end

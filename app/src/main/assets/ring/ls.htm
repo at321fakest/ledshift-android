@@ -408,6 +408,24 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 #seqDark { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border: 1px solid var(--acc); border-radius: 14px; }
 #seqDark[hidden] { display: none; }
 #seqDark button { flex: none; white-space: nowrap; }
+#seqSong { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; }
+#seqSong[hidden] { display: none; }
+#seqSong.on { border-color: var(--acc); }
+#seqSong .who { min-width: 0; flex: 1; } #seqSong .who > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sgAt { font-variant-numeric: tabular-nums; }
+#seqSong input[type=range] { width: 100%; }
+.sgkeys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.sgkeys button { padding: 0; min-height: 44px; }
+.sgkeys svg { width: 20px; height: 20px; fill: currentColor; vertical-align: middle; }
+.sgset { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px 96px; gap: 8px; align-items: center; text-align: center; }
+.sgset button { padding: 0; min-height: 44px; font-size: 14px; }
+#sgStrip { position: relative; height: 46px; border-radius: 10px; overflow: hidden; background: var(--s1); touch-action: none; cursor: pointer; }
+#sgStrip span { position: absolute; top: 0; bottom: 0; overflow: hidden; padding: 6px 0 0 5px; border-left: 2px solid var(--bg); font-size: 11px; font-weight: 600; white-space: nowrap; border-radius: 6px; color: #fff; }
+#sgStrip span.now { outline: 2px solid var(--tx); outline-offset: -2px; }
+#sgStrip u { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--tx); }
+.sgpart { display: flex; align-items: center; gap: 10px; min-height: 48px; width: 100%; padding: 0 12px; text-align: left; }
+.sgpart i { width: 6px; height: 26px; border-radius: 3px; flex: none; } .sgpart .grow { min-width: 0; flex: 1; }
+.sgpart.now { border-color: var(--tx); }
 #seqTempo { display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; gap: 8px; }
 #seqTempo button { padding: 0; height: 60px; font-size: 22px; touch-action: manipulation; }
 #seqTap { display: flex; flex-direction: column; align-items: center; justify-content: center; }
@@ -502,6 +520,7 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 <script src="lsgraph.js"></script>
 <script src="lsstack.js"></script>
 <script src="lsseq.js"></script>
+<script src="lssong.js"></script>
 <script src="lsplay.js"></script>
 <script>
 window.__noDevBanner = true;
@@ -571,13 +590,14 @@ function send(host, obj) {
 		else if (k === 'ls' && obj.ls && (obj.ls.sq || obj.ls.pt)) ['sq', 'pt'].forEach(b => { if (obj.ls[b]) q.top.ls = Object.assign({}, q.top.ls, { [b]: (b === 'sq' ? LSSeq.patched : (x, y) => Object.assign({}, x, y))(q.top.ls && q.top.ls[b], obj.ls[b]) }); });
 		else q.top[k] = obj[k];
 	}
+	if (obj.ls && obj.ls.sq && obj.ls.sq.p != null) q.beat = performance.now();
 	pump(c);
 }
 function pump(c) {
 	if (!c.q || c.busy || c.wait) return;
 	const gap = SEND_MS - (Date.now() - (c.last || 0));
 	if (gap > 0) { c.wait = setTimeout(() => { c.wait = 0; pump(c); }, gap); return; }
-	const q = c.q, msg = Object.assign({}, q.top), segs = Object.values(q.segs);
+	const q = c.q, msg = LSSeq.aged(Object.assign({}, q.top), q.beat, c.state && c.state.ls && c.state.ls.sq && c.state.ls.sq.bpm), segs = Object.values(q.segs);
 	if (segs.length) msg.seg = segs;
 	c.q = null;
 	if (q.gp) { // one slot per request; the others wait for the next
@@ -1589,7 +1609,7 @@ function layerFx(g0) {
 	} };
 }
 let seqSaved = {}; // host -> the saved sequence that was started or saved last
-const seqLike = id => { const p = presets[id]; return !!p && LSPlay.savedKind(p) === 'seq' && LSSeq.same(Object.assign({}, p.ls.sq, { on: 1 }), Object.assign(seqOut()[cur], { on: 1 })); };
+const seqLike = id => { const p = presets[id]; return !!p && LSPlay.savedKind(p) === 'seq' && LSSeq.same(Object.assign({}, p.ls.sq, { on: 1 }, songOn() ? { bpm: seq.bpm } : null), Object.assign(seqOut()[cur], { on: 1 })); }; // a song sets the tempo
 function seqKeep(id, n) {
 	if (LSSeq.isEmpty(LSSeq.write(seqAll))) { toast('The sequence is empty', true); return 0; }
 	const out = seqOut(), lsa = seqWide ? (id && presets[id].lsa) || newShare() : undefined, body = h => ({ n, lsp: ['seq'], lsa, ls: { sq: Object.assign(out[h], { on: 1 }) } });
@@ -4086,7 +4106,7 @@ async function setSeqWide(on) {
 	drawSeq();
 }
 // plays saved sequence k of the current controller, and its parts on the others
-async function seqUse(k) {
+async function seqUse(k, at = 0) { // at: the beat to start on
 	const p = presets[k], all = seqHosts(), was = seqWide, wide = !!p.ls.sq.ld && all.length > 1, list = [[cur, p.ls.sq]];
 	if (wide) for (const h of all.filter(x => x !== cur)) {
 		let q = null;
@@ -4098,11 +4118,12 @@ async function seqUse(k) {
 	seqWide = wide;
 	seqTake(wide ? LSSeq.gather(list) : LSSeq.read(p.ls.sq), 0);
 	seq.on = true;
+	if (songOn() && song && song.bpm) seq.bpm = song.bpm;
 	seqSaved[cur] = k; seqPat = ''; seqPage = 0;
 	if (wide) await seqGrads();
 	seqFit();
-	seqSend(null, 0);
-	drawSeq();
+	seqSend(null, at);
+	if (!gId('seqSheet').hidden) drawSeq();
 }
 function seqNames(c) { return [...new Set(looks(c, '').slice().sort((a, b) => (a.startY || 0) - (b.startY || 0) || a.start - b.start).map(segName))]; }
 // three pieces of a strip are drawn as rings, first one outside
@@ -4128,6 +4149,7 @@ function seqSend(patch, at) { // patch: only these settings of the one that is e
 		c.seqAt = performance.now();
 		send(h, { ls: { sq: Object.assign({}, msg, at != null ? { p: at } : null) } });
 	});
+	if (patch && patch.includes('bpm')) songTempo(seq.bpm);
 }
 function seqRename(c, was, now) {
 	const q = c.state.ls && c.state.ls.sq;
@@ -4293,6 +4315,7 @@ function drawSeq() {
 	box.innerHTML = `<div class="top"><button class="icon" data-a="back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg></button>
 		<div><input id="seqName" maxlength="32" aria-label="Name of the sequence" value="${esc(seqTitle(seqAll, seqI))}"><div class="mut" id="seqHint"></div></div><button data-a="play"></button></div>
 		<div id="seqSaved"></div>
+		<div id="seqSong" hidden></div>
 		${all.length > 1 ? `<div class="modes" id="seqWho"><button data-w="0">${esc(hostName(cur))}</button><button data-w="1">All controllers</button></div>` : ''}
 		<div id="seqView">${shown.map(() => '<canvas class="live"></canvas>').join('')}</div>
 		${seqWide && all.some(h => ctl[h].info.ls.seq < 2) ? `<div class="mut">${esc(all.filter(h => ctl[h].info.ls.seq < 2).map(hostName).join(', '))} needs the new LEDshift firmware to stay on the beat with the others.</div>` : ''}
@@ -4315,7 +4338,7 @@ function drawSeq() {
 	if (gId('seqWho')) gId('seqWho').querySelectorAll('button').forEach(b => { b.classList.toggle('on', !!+b.dataset.w === seqWide); b.onclick = () => setSeqWide(!!+b.dataset.w); });
 	const act = (a, fn) => { box.querySelector(`[data-a=${a}]`).onclick = fn; };
 	act('back', () => { if (history.state && history.state.fx) history.back(); else closeSeq(); });
-	act('play', () => { seq.on = !seq.on; seqSend(['on']); drawSeqTop(); });
+	act('play', () => { seq.on = !seq.on; seqSend(['on']); if (!seq.on) songFollow(false); drawSeqTop(); }); // Stop also lets go of the song
 	act('light', seqLight);
 	act('less', () => seqBeats(-1)); act('more', () => seqBeats(1));
 	act('prev', () => seqGo(seqPage - 1)); act('next', () => seqGo(seqPage + 1));
@@ -4336,7 +4359,9 @@ function drawSeq() {
 	act('clear', () => { seq.rows = []; seqPat = ''; if (!seqAll.x.length) seq.on = false; seqSend(); drawSeqTop(); drawSeqGrid(); });
 	const tap = LSSeq.tapper(), nudge = d => { seq.bpm = Math.max(LSSeq.RANGE.bpm[0], Math.min(LSSeq.RANGE.bpm[1], Math.round(seq.bpm) + d)); seqSend(['bpm']); drawSeqVals(); };
 	gId('seqTap').onpointerdown = e => { // when the finger lands, not when it lifts
-		const t = LSSeq.when(e), ago = (performance.now() - t) / 60000, r = tap(t, Math.max(0, seqPos(c) - ago * seq.bpm));
+		const t = LSSeq.when(e);
+		if (songTap(tap, t)) return;
+		const ago = (performance.now() - t) / 60000, r = tap(t, Math.max(0, seqPos(c) - ago * seq.bpm));
 		if (r) { seq.bpm = r.bpm; seqSend(['bpm'], seq.on ? r.p + ago * r.bpm : null); drawSeqVals(); }
 		gId('seqTap').querySelector('span').textContent = tapSay(tap, 'Tap to the beat') + (r && tap.n < 16 ? ', more make it steadier' : '');
 	};
@@ -4354,6 +4379,7 @@ function drawSeq() {
 	});
 	bindSeqGrid();
 	drawSeqSaved();
+	songUi = ''; drawSong();
 	drawSeqTop(); drawSeqGrid(); drawSeqBrush(); drawSeqVals();
 }
 const seqCells = () => seq.n * LSSeq.TICKS / seqUnit;
@@ -4619,6 +4645,183 @@ function seqLight() {
 		send(h, msg);
 	});
 	drawSeqDark();
+}
+// ---------- on the time of a song ----------
+/*
+	With the app: the song a music app plays, at the top of the sequence screen. While Follow is on, the
+	sequence stays on its beat, also on the other screens of this page, and the parts of the song start
+	their sequences and looks (lssong.js). songs: null until the home controller answered.
+*/
+const SONG_MS = 250, SONG_SHADES = ['#33507a', '#5a45a8', '#b0317d', '#0f7f86', '#a8622a', '#3f7d3a'], PART_NAMES_SONG = ['Intro', 'Verse', 'Build', 'Drop', 'Break', 'Calm', 'End'];
+let songs = null, song = null, songNow = null, songUi = '', songRun = null, songSaveT = 0, songTapWas = null, songBusy = false, songParts = false; // songParts: the list of parts is unfolded
+const songOn = () => LSSong.prefs().on && !!(songNow && songNow.t);
+const songSec = (t = performance.now()) => songNow ? songNow.pos + (songNow.on ? (t - songNow.at) / 1000 : 0) : 0; // where the song is at time t
+function songSoon() { // the song changed: kept on the home controller
+	songs = LSSong.put(songs || [], song);
+	clearTimeout(songSaveT);
+	songSaveT = setTimeout(() => LSSong.save(homeHost ? '' : 'http://' + hosts[0], songs).catch(() => toast('The song was not saved', true)), 1200);
+	songUi = ''; drawSong();
+}
+async function songStart() {
+	if (!LSSong.app()) return;
+	songRun = LSSong.follower({
+		seq: () => { const c = ctl[cur], q = c && c.state && seqRaw(cur); return q && !LSSeq.isEmpty(q) ? { on: !!q.on, bpm: q.bpm, pos: Math.max(0, seqPos(c)) } : null; },
+		put: m => {
+			const wide = !!(seqRaw(cur) || {}).ld;
+			(wide ? seqHosts().filter(h => (seqRaw(h) || {}).ld) : [cur]).forEach(h => {
+				const c = ctl[h];
+				c.state.ls = Object.assign({}, c.state.ls, { sq: Object.assign({}, seqRaw(h), m) });
+				c.seqAt = performance.now();
+				send(h, { ls: { sq: m } });
+			});
+			if (seqAll && m.on != null) seqAll.on = !!m.on;
+			if (seqAll && m.bpm) seqAll.bpm = m.bpm;
+			if (!gId('seqSheet').hidden) { drawSeqTop(); drawSeqBpm(); } else if (m.on != null && tab === 'tLayers') updLayers();
+		},
+		play: songPart
+	});
+	setInterval(songTick, SONG_MS);
+	for (let i = 0; i < 4 && !songs; i++) try { songs = await LSSong.load(homeHost ? '' : 'http://' + hosts[0]); } catch (e) { await new Promise(r => setTimeout(r, 1500)); }
+	songs = songs || [];
+	song = null;
+}
+async function songTick() {
+	if (document.hidden) return;
+	const open = !gId('seqSheet').hidden, on = LSSong.prefs().on;
+	if (!open && !on) return;
+	songNow = LSSong.poll();
+	if (songNow && songNow.t && songs && (!song || LSSong.keyOf(song) !== LSSong.keyOf(songNow))) { song = LSSong.find(songs, songNow) || LSSong.clean(songNow); songTapWas = null; }
+	if (songNow && songNow.t && song && songNow.d) song.d = songNow.d;
+	if (open) drawSong();
+	if (!on || songBusy || !ctl[cur] || !ctl[cur].state) return;
+	songBusy = true;
+	try { for (let i = 0; i < 2 && await songRun(performance.now(), song, songNow = LSSong.poll(), LSSong.prefs().nudge); i++); } finally { songBusy = false; }
+	const next = LSSong.nextIn(song, songNow, LSSong.prefs().nudge); // a part is to start on its beat, not at the next look
+	if (next < SONG_MS) setTimeout(songTick, next + 2);
+}
+// plays a part of the song; is there a sequence to run after it
+async function songPart(p) {
+	if (p.k === 'none') return false;
+	const id = p.k === 'seq' ? savedList('seq').find(i => presets[i].n === p.v) : +Object.keys(presets).find(i => +i > 0 && isLook(presets[i]) && presets[i].n === p.v);
+	if (!id) { toast(`${p.n || 'This part'}: ${p.v} is not saved on this controller`, true); return true; }
+	if (p.k === 'seq') { await seqUse(id, LSSong.place(LSSong.beatAt(song, songSec()))); return true; }
+	await playLook(id);
+	const q = seqRaw(cur);
+	if (!gId('seqSheet').hidden) { seqLoad(); drawSeq(); }
+	return !!(q && q.on);
+}
+function songFollow(on) {
+	if (LSSong.prefs().on === on) return;
+	LSSong.prefs({ on });
+	if (songRun) songRun.reset();
+	songUi = ''; drawSong();
+}
+// taps on the tempo button belong to the song while it is followed
+function songTap(tap, t) {
+	if (!songOn() || !song || !songNow.on) return false;
+	const r = tap(t, 1000 + tap.n), say = gId('seqTap').querySelector('span');
+	if (tap.n <= 1 || !songTapWas) songTapWas = LSSong.clean(song);
+	if (r) {
+		song = LSSong.tapped(songTapWas, songSec(t) + LSSong.prefs().nudge / 1000 - (r.p - Math.round(r.p)) * 60 / r.bpm, r.bpm);
+		songSoon();
+	}
+	say.textContent = tapSay(tap, 'Tap to the beat') + (r && tap.n < 16 ? ', more make it steadier' : '');
+	return true;
+}
+// the tempo was set by hand: it is that of the song
+function songTempo(bpm) { if (songOn() && song && song.bpm && Math.abs(song.bpm - bpm) > 1e-3) { LSSong.retempo(song, bpm, songSec()); songSoon(); } }
+const songShade = i => SONG_SHADES[i % SONG_SHADES.length];
+const partWhat = p => p.k === 'none' ? 'Layers only' : p.k ? p.v : 'Goes on';
+function drawSong() {
+	const box = gId('seqSong'), n = songNow;
+	if (!box) return;
+	box.hidden = !n;
+	if (!n) return;
+	const on = LSSong.prefs().on, has = !!n.t && !!song, key = [n.perm, has && n.t + n.a, n.on, on, has && song.bpm > 0].join('|');
+	if (key !== songUi) {
+		songUi = key;
+		box.className = on && has ? 'on' : '';
+		if (!n.perm) {
+			box.innerHTML = '<b>Follow a song</b><span class="mut">The sequence stays on the beat of what Spotify or another music app plays. For that, Android asks for notification access: LEDshift only looks at which song plays and where in it it is.</span><button class="pri" data-g="allow">Allow</button><span class="mut">Is the switch gray? Open App info, tap ⋮ at the top, choose Allow restricted settings, then come back and tap Allow.</span><button data-g="info">App info</button>';
+			box.querySelector('[data-g=allow]').onclick = () => LSSong.allow(false);
+			box.querySelector('[data-g=info]').onclick = () => LSSong.allow(true);
+			return;
+		}
+		if (!has) { box.innerHTML = '<b>Follow a song</b><span class="mut">Play something in Spotify or another music app. It shows up here.</span>'; return; }
+		const icon = d => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
+		box.innerHTML = `<div class="line"><div class="who"><b>${esc(n.t)}</b><span class="mut">${esc([n.a, n.app].filter(Boolean).join(' · '))}</span></div><b id="sgAt"></b><label class="sw" title="Follow this song"><input type="checkbox" id="sgOn"${on ? ' checked' : ''} aria-label="Follow this song"><span></span></label></div>
+			<input type="range" id="sgPos" min="0" max="1000" aria-label="Where the song is">
+			<div class="sgkeys"><button data-g="prev" aria-label="Previous song">${icon('M6 5h2v14H6zM20 5v14L9 12z')}</button><button data-g="${n.on ? 'pause' : 'play'}" aria-label="${n.on ? 'Pause' : 'Play'}">${icon(n.on ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M7 4v16l13-8z')}</button><button data-g="next" aria-label="Next song">${icon('M16 5h2v14h-2zM4 5v14l11-7z')}</button></div>
+			${!on ? '<span class="mut">Turn on Follow, and the sequence stays on the beat of this song.</span>' : !song.bpm ? '<span class="mut">Tap to the beat below, 8 times or more: LEDshift remembers the tempo of this song.</span>' : '<div class="sgset"><button data-g="late" aria-label="Lights later">‹</button><span><b id="sgNudge"></b><span class="mut" style="display:block">Lights against the sound</span></span><button data-g="early" aria-label="Lights earlier">›</button><button data-g="one">This is 1</button></div><div id="sgParts" style="display:grid;gap:8px"></div>'}`;
+		box.querySelectorAll('[data-g]').forEach(b => { b.onclick = () => songKey(b.dataset.g); });
+		gId('sgOn').onchange = e => songFollow(e.target.checked);
+		const at = gId('sgPos');
+		at.oninput = () => { at.held = true; gId('sgAt').textContent = LSSong.clock(at.value / 1000 * n.d); };
+		at.onchange = () => { at.held = false; LSSong.tell('seek', at.value / 1000 * songNow.d * 1000); };
+		drawParts();
+	}
+	if (!has) return;
+	const at = gId('sgPos'), sec = songSec();
+	if (at && !at.held) { at.value = n.d ? sec / n.d * 1000 : 0; at.disabled = !n.d; gId('sgAt').textContent = LSSong.clock(sec); }
+	const nd = gId('sgNudge'), ms = LSSong.prefs().nudge;
+	if (nd) nd.textContent = ms ? Math.abs(ms) + ' ms ' + (ms > 0 ? 'earlier' : 'later') : 'Together';
+	const strip = gId('sgStrip');
+	if (strip) {
+		const i = LSSong.partAt(song, LSSong.beatAt(song, sec));
+		strip.querySelector('u').style.left = n.d ? sec / n.d * 100 + '%' : 0;
+		box.querySelectorAll('[data-p]').forEach(x => x.classList.toggle('now', +x.dataset.p === i));
+	}
+}
+function songKey(k) {
+	if (k === 'late' || k === 'early') { LSSong.prefs({ nudge: LSSong.prefs().nudge + (k === 'early' ? 10 : -10) }); drawSong(); return; }
+	if (k === 'one') { LSSong.setOne(song, songSec() - 0.05); songSoon(); toast('The bars start here'); return; }
+	LSSong.tell(k);
+}
+// the parts of the song: a strip over its length, a button to start one here, and a line for each
+function drawParts() {
+	const box = gId('sgParts');
+	if (!box) return;
+	const ps = song.parts, end = song.d || 1, from = i => Math.max(0, LSSong.timeOf(song, ps[i].b)), to = i => i + 1 < ps.length ? from(i + 1) : end;
+	box.innerHTML = (ps.length ? `<div id="sgStrip">${ps.map((p, i) => `<span data-p="${i}" style="left:${from(i) / end * 100}%;width:${Math.max(0, to(i) - from(i)) / end * 100}%;background:${songShade(i)}">${esc(p.n)}</span>`).join('')}<u></u></div>` : '<span class="mut">Split the song into parts, and give each its own sequence or look.</span>') + `<div class="pairbtns"><button data-g="mark">+ New part here</button>${ps.length ? `<button data-g="fold" aria-expanded="${songParts}">${ps.length === 1 ? '1 part' : ps.length + ' parts'} ${songParts ? '▴' : '▾'}</button>` : ''}</div>`;
+	if (ps.length) box.querySelector('[data-g=fold]').onclick = () => { songParts = !songParts; songUi = ''; drawSong(); };
+	if (songParts) ps.forEach((p, i) => {
+		const b = el('button', 'sgpart', `<i style="background:${songShade(i)}"></i><span class="grow"><b>${esc(p.n || 'Part ' + (i + 1))}</b><span class="mut" style="display:block">${LSSong.clock(from(i))} · ${esc(partWhat(p))}</span></span><span class="mut">›</span>`);
+		b.dataset.p = i; b.onclick = () => openPart(p);
+		box.appendChild(b);
+	});
+	box.querySelector('[data-g=mark]').onclick = () => {
+		const b = LSSong.markAt(song, songSec()), had = ps.find(x => x.b === b);
+		if (had) { openPart(had); return; }
+		song.parts = LSSong.tidy(ps.concat({ b, n: 'Part ' + (ps.length + 1), k: '', v: '' }));
+		songSoon();
+		toast('A part starts at ' + LSSong.clock(LSSong.timeOf(song, b)));
+	};
+	const strip = gId('sgStrip');
+	if (strip) strip.onclick = e => { const r = strip.getBoundingClientRect(); if (song.d) LSSong.tell('seek', (e.clientX - r.left) / r.width * song.d * 1000); };
+}
+function openPart(p) {
+	const sh = gId('saveSheet'), card = sh.querySelector('.card'), again = () => { song.parts = LSSong.tidy(song.parts); songSoon(); songRun.reset(); openPart(p); };
+	const looksOf = Object.keys(presets).filter(k => +k > 0 && isLook(presets[k])).map(k => presets[k].n), seqs = savedList('seq').map(k => presets[k].n);
+	card.innerHTML = '<h2>Part of the song</h2>';
+	const name = el('div', 'line', `<input id="psName" class="grow" maxlength="24" aria-label="Name" value="${esc(p.n)}">`), chips = el('div', 'chips');
+	name.firstChild.onchange = e => { p.n = e.target.value.trim(); songSoon(); };
+	PART_NAMES_SONG.forEach(n => { const b = el('button', p.n === n ? 'on' : '', n); b.onclick = () => { p.n = n; again(); }; chips.appendChild(b); });
+	const move = el('div', 'sgset', `<button aria-label="One beat earlier">‹</button><span><b>${LSSong.clock(LSSong.timeOf(song, p.b))}</b><span class="mut" style="display:block">Bar ${Math.floor(p.b / LSSong.BAR) + 1}, beat ${((p.b % LSSong.BAR) + LSSong.BAR) % LSSong.BAR + 1}</span></span><button aria-label="One beat later">›</button><button>Play</button>`), mb = move.querySelectorAll('button');
+	[[0, -1], [1, 1]].forEach(([i, d]) => { mb[i].onclick = () => { if (song.parts.some(x => x.b === p.b + d)) return; p.b += d; again(); }; });
+	mb[2].onclick = () => { LSSong.tell('seek', Math.max(0, LSSong.timeOf(song, p.b) - 2) * 1000); LSSong.tell('play'); };
+	card.append(name, chips, move, el('div', 'mut', 'What plays from here:'));
+	const row = (k, v, n, sub) => { const r = el('div', 'lkrow'), b = el('button', p.k === k && p.v === v ? 'on' : '', `<b>${esc(n)}</b><span class="mut" style="display:block">${sub}</span>`); b.onclick = () => { p.k = k; p.v = v; again(); }; r.appendChild(b); card.appendChild(r); };
+	row('', '', 'Goes on', 'What played before');
+	row('none', '', 'Layers only', 'No sequence');
+	seqs.forEach(n => row('seq', n, n, 'Sequence'));
+	looksOf.forEach(n => row('look', n, n, 'Look'));
+	if (!seqs.length) card.appendChild(el('div', 'mut', 'Save sequences under a name with Save at the top of the sequence screen, and they show up here.'));
+	const foot = el('div', 'pairbtns', '<button>Delete part</button><button class="pri">Done</button>');
+	foot.firstChild.onclick = () => { song.parts = song.parts.filter(x => x !== p); songSoon(); sh.hidden = true; };
+	foot.lastChild.onclick = () => { sh.hidden = true; };
+	card.appendChild(foot);
+	if (sh.hidden) card.scrollTop = 0;
+	sh.hidden = false;
 }
 // AI: end
 function drawSeqBpm() { gId('seqTap').querySelector('b').textContent = +seq.bpm.toFixed(1) + ' BPM'; }
@@ -5029,6 +5232,7 @@ async function init() {
 	useNewGraph();
 	useNodeStep();
 	loadOthers();
+	songStart();
 	setInterval(async () => {
 		if (document.hidden) return;
 		if (tab === 'tLayers' && hosts.length > 1 && !opening) { // what the others play now

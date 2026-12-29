@@ -38,6 +38,7 @@ class MainActivity : Activity() {
 	private var clearHistoryOnLoad = false
 	private var fileCallback: ValueCallback<Array<Uri>>? = null
 	private val mic = MicStreamer()
+	private val song by lazy { SongWatcher(this) }
 	private val prefs by lazy { getSharedPreferences("ledshift", MODE_PRIVATE) }
 
 	@SuppressLint("SetJavaScriptEnabled")
@@ -230,6 +231,11 @@ class MainActivity : Activity() {
 			prefs.edit().putBoolean("mic", false).apply()
 			mic.stop()
 		}
+
+		/** The song a music app plays, for the sequence (SongWatcher): what and where, its buttons, and asking for the access. */
+		@JavascriptInterface fun songState(): String = song.state()
+		@JavascriptInterface fun songDo(what: String, ms: Int) = runOnUiThread { song.act(what, ms) }
+		@JavascriptInterface fun songAllow(page: Boolean) = runOnUiThread { song.askAccess(page) }
 
 		/** {"on":streaming,"want":switched on,"perm":allowed,"lv":[six levels 0..1]} */
 		@JavascriptInterface fun micState(): String {

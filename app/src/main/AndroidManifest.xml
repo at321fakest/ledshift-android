@@ -31,5 +31,19 @@
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity>
+
+		<!-- Notification access lets the app see which song plays (SongWatcher.kt); it asks for no notifications. -->
+		<service
+			android:name=".SongAccess"
+			android:exported="false"
+			android:label="LEDshift"
+			android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+			<intent-filter>
+				<action android:name="android.service.notification.NotificationListenerService" />
+			</intent-filter>
+			<meta-data
+				android:name="android.service.notification.disabled_filter_types"
+				android:value="conversations|alerting|ongoing|silent" />
+		</service>
 	</application>
 </manifest>
