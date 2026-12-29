@@ -3474,7 +3474,7 @@ function tlBind() {
 			D.go = () => {
 				const b = tl.x + D.px / tl.p;
 				if (q.how === 'box') { D.box[1] = [b, py]; const m = multiBox(...D.box); D.had.forEach((ks, v) => { const s = m.get(v) || new Set(); ks.forEach(k => s.add(k)); m.set(v, s); }); tl.multi = m; }
-				else { const by = Math.max(LSTime.snap(q.first + b - q.b0, tl.grid), 0) - q.first; q.all.forEach(([v, b0, e0]) => { v.b = Math.max(0, b0 + by); if (v.r) v.e = e0 + by; }); D.say = beatName(q.first + by); }
+				else { const by = Math.max(Math.round((b - q.b0) / tl.grid) * tl.grid, -Math.floor(q.first / tl.grid + 1e-6) * tl.grid); /* by whole steps, so what is off the beat stays off it */ q.all.forEach(([v, b0, e0]) => { v.b = Math.max(0, b0 + by); if (v.r) v.e = e0 + by; }); D.say = beatName(q.first + by); }
 				tl.dirty = true;
 			};
 			D.go();
