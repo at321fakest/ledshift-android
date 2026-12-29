@@ -191,7 +191,8 @@ body.editing #board { touch-action: pan-y; }
 .lv .ls-scene { position: relative; height: 104px; } .lv .ls-scene canvas { position: absolute; inset: 0; margin: auto 0; }
 .plist .where { display: grid; grid-template-columns: 52px minmax(0, 1fr); } .plist .where span { color: var(--mut); } .plist .where select, .addl select { color: var(--tx); }
 #tlView { padding: 0 12px; flex: none; }
-.opts { display: flex; gap: 6px; } .opts > label { flex: 1 1 0; } .opts > .ms { flex: 0 0 62px; } .plist .opts > .ms { flex-basis: 92px; }
+.opts { display: flex; gap: 6px; } .opts > label { flex: 1 1 0; }
+.ms { display: grid; grid-template-columns: auto minmax(0, 1fr) 62px auto; gap: 10px; align-items: center; } .ms .cap { color: var(--mut); font-size: 12px; } .ms input[type=number] { width: 100%; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); color: var(--tx); padding: 0 4px; text-align: center; font-size: 14px; }
 .opts > label, .plist .opts > label { display: grid; justify-content: stretch; gap: 4px; min-width: 0; } .opts .cap { color: var(--mut); font-size: 12px; } .opts select, .opts input { width: 100%; min-width: 0; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); color: var(--tx); padding: 0 2px 0 8px; font-size: 13px; }
 #tlDock .dots { width: 44px; flex: none; appearance: none; -webkit-appearance: none; text-align: center; text-align-last: center; font-size: 18px; padding: 0; }
 .addl { display: flex; gap: 6px; align-items: center; } .addl select { flex: 1 1 0; min-width: 0; } .addl input { flex: none; width: 44px; height: 44px; padding: 4px; border-radius: 10px; border: 1px solid var(--line); background: var(--s1); } .addl button { flex: none; width: 40px; justify-content: center; padding: 0; }
@@ -3590,7 +3591,7 @@ function tlAdd() {
 		const two = body.appendChild(mk('div', 'opts')), held = ws.find(lasts);
 		optSel(two, 'Repeat', TL_REPS, rep == null ? (ws[0].action === 'flash' ? 1 : 0) : rep, everyName, v => { rep = v; draw(); });
 		if (held) optSel(two, 'Length', TL_LENS.map(([l]) => [l, lenName(l)]), len == null ? newLen(held) : len, lenName, v => { len = v; draw(); });
-		if (lines.length > 1) offBox(two, off, v => { off = v; draw(); }, 'Each later, ms');
+		if (lines.length > 1) offBox(body, 'Each later', off, 0, () => {}, v => { off = v; shown.lines.forEach((q, i) => { q.o = i * off; }); }, () => {});
 		shown = { rep: rep == null ? (ws[0].action === 'flash' ? 1 : 0) : rep, len: len == null ? held && newLen(held) : len, lines: lines.map((q, i) => ({ o: i * off, at: q.at, act: ws[i].action, get color() { return q.color; } })) };
 		ok.textContent = lines.length > 1 ? 'Add ' + lines.length + ' actions' : 'Add';
 		ok.onclick = () => {
@@ -3769,15 +3770,24 @@ function tlDock() {
 		optSel(opts, 'Until', list, v.e === end ? 'end' : v.e === pe ? 'part' : n, k => k + ' times', x => x === 'end' ? to(end) : x === 'part' ? to(pe) : times(x), times);
 	}
 	if (lasts(w)) optSel(opts, 'Length', TL_LENS.map(([l]) => [l, lenName(l)]), +v.l.toFixed(3), lenName, l => change(() => { v.l = clamp(l, LSTime.TINY, 1e4); }));
-	offBox(opts, q.o || 0, n => change(() => { if (n) q.o = n; else delete q.o; }));
+	offBox(d, 'Offset', q.o || 0, -OFF_SLIDE, tlMark, n => { if (n) q.o = n; else delete q.o; tl.dirty = true; tlPlay(); }, () => { songSoon(); tlDock(); });
 }
-// ms a row comes later, or earlier with a minus; more: name of the field
-function offBox(to, val, fn, more) {
-	const d = to.appendChild(mk('label', 'ms')), i = mk('input');
-	d.append(mk('span', 'cap', more || 'Offset, ms'), i);
-	i.type = 'number'; i.step = 5; i.value = val; i.setAttribute('aria-label', (more || 'Offset') + ' in milliseconds, minus is earlier');
+/*
+	ms a row comes later, or earlier with a minus: a slider for up to half a second, and a number for more. begin() runs
+	before the first change of a drag, fn(ms) for every one, end() after the last. lo: where the slider starts.
+*/
+const OFF_SLIDE = 500, OFF_STEP = 5;
+function offBox(to, name, val, lo, begin, fn, end) {
+	const d = to.appendChild(mk('div', 'ms')), r = mk('input'), i = mk('input');
+	let on = false;
+	const set = n => { if (!on) { on = true; begin(); } fn(n); };
+	d.append(mk('span', 'cap', name), r, i, mk('span', 'cap', 'ms'));
+	r.type = 'range'; r.min = lo; r.max = OFF_SLIDE; r.step = OFF_STEP; r.value = val; r.setAttribute('aria-label', name);
+	i.type = 'number'; i.step = OFF_STEP; i.value = val; i.setAttribute('aria-label', name + ' in milliseconds, minus is earlier');
+	r.oninput = () => { let n = +r.value; if (Math.abs(n) < 12) r.value = n = 0; i.value = n; set(n); }; // 0 is easy to hit
+	r.onchange = () => { on = false; end(); };
 	i.onfocus = () => i.select();
-	i.onchange = () => fn(Math.round(clamp(parseFloat(i.value) || 0, -LSTime.MAX_OFF, LSTime.MAX_OFF)));
+	i.onchange = () => { const n = Math.round(clamp(parseFloat(i.value) || 0, -LSTime.MAX_OFF, LSTime.MAX_OFF)); i.value = r.value = n; i.value = n; set(n); on = false; end(); };
 }
 // AI: end
 
