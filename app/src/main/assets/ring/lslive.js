@@ -219,7 +219,8 @@
 		sub.at = p => pos(p); // where a dot is on the canvas, for paint()
 		sub.gap = Math.min(...[lay.pts[0], lay.pts[n - 1]].map(pitchPx));
 		lay.pts.forEach(p => {
-			const col = c && (p.phs ? groupColor(c, p.phs, lay.len) : colorOf(c, p.ph, lay.len));
+			let col = c && (p.phs ? groupColor(c, p.phs, lay.len) : colorOf(c, p.ph, lay.len));
+			if (sub.over) col = sub.over(p.ph, col);
 			p.col = col;
 			if (!col) return;
 			const lum = Math.max(col[0], col[1], col[2]) / 255;
@@ -278,6 +279,7 @@
 	*/
 	function attach(canvas, host, opts = {}) {
 		const sub = { canvas, host, scene: opts.scene || null, mode: opts.mode || 'auto', len: opts.len || 0, maxH: opts.maxH || 140, stripH: opts.stripH || 30, style: opts.style || '', from: opts.from || 0, to: opts.to || 0, rings: opts.rings || null, view: opts.view || '' };
+		sub.over = null; // (LED, color) -> color: what is shown instead
 		sub.lay = layout(sub);
 		subs.add(sub);
 		openWs(connect(host));
