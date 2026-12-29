@@ -3079,6 +3079,7 @@ function hear() {
 // the song with a new grid takes the place of the one before; what is selected stays
 function songSwap(s) {
 	const old = song, q = tl.sel;
+	if (tl.multi) tlPick(null);
 	old.tl.forEach(x => x.ev.sort((a, b) => a.b - b.b));
 	song = s;
 	if (q && old.tl.includes(q.q)) { const row = s.tl[old.tl.indexOf(q.q)], v = row && row.ev[q.q.ev.indexOf(q.v)]; tl.sel = v ? { q: row, v, k: q.k } : null; if (tlOpen) tlDock(); }
@@ -3248,7 +3249,7 @@ function tlKey(k) {
 	else if (k === 'fold') { slim(!slim()); foldSay(); }
 	else if (k === 'gauge') gauge();
 	else if (k === 'sooner' || k === 'later') lateSet(LSSong.prefs().delay + (k === 'later' ? 10 : -10))
-	else if (k === 'undo') { if (tl.undo.length) { tlRelease(); s.tl = LSTime.clean(JSON.parse(tl.undo.pop())); tlPick(null); songSoon(); tlPlay(); tlTop(); } }
+	else if (k === 'undo') { if (tl.undo.length) { tlRelease(); s.tl = LSTime.clean(JSON.parse(tl.undo.pop())); if (tl.multi) multiOn(); else tlPick(null); songSoon(); tlPlay(); tlTop(); } }
 	else if (k === 'play') {
 		if (isFree()) {
 			if (free.on) { free.at = 0; free.on = false; } else { free.from = Math.ceil((now / 1000 - free.b0) * s.bpm / 60 - 0.2) - free.at; free.on = true; } // on the next beat of the grid
@@ -3288,7 +3289,7 @@ function tlZoom(f, px) {
 }
 // 16 beats, or the whole loop, on the screen
 function tlFit() { const w = gId('tlC') ? gId('tlC').clientWidth : 0; if (!w) return; tl.p = w / Math.min(32, loopLen() || 16); if (loopLen()) tl.x = 0; tl.dirty = true; }
-function tlPick(sel) { tl.sel = sel; tl.dirty = true; if (tlOpen) tlDock(); }
+function tlPick(sel) { tl.sel = sel; tl.multi = null; tl.dirty = true; if (tlOpen) tlDock(); }
 function tlMark() { tl.undo.push(JSON.stringify(nowSong().tl)); if (tl.undo.length > MAX_UNDO) tl.undo.shift(); const b = gId('tl').querySelector('[data-t=undo]'); if (b) b.disabled = false; }
 // clears canvas c of w by h CSS pixels and gives its context
 function sheetOf(c, w, h) {
@@ -3319,7 +3320,7 @@ function tlFrame() {
 	if (!s || !c || !c.clientWidth) return;
 	const now = performance.now(), plays = isFree() ? free.on : songSt.on, all = songBeat(now), len = loopLen(), beat = all == null ? null : len ? mod(all, len) : all, W = c.clientWidth;
 	if (tl.drag && tl.drag.edge) { tl.x += tl.drag.edge * 6 / tl.p; tl.drag.go(); }
-	else if (plays && beat != null && (!len || tlVis() < len) && !tl.sel && !tl.drag && now - tl.touch > 3000) tl.x = beat - tlVis() * 0.35;
+	else if (plays && beat != null && (!len || tlVis() < len) && !tl.sel && !tl.multi && !tl.drag && now - tl.touch > 3000) tl.x = beat - tlVis() * 0.35;
 	else if (!plays && !tl.dirty) return;
 	tl.dirty = false;
 	tl.x = s.bpm ? clamp(tl.x, 0, Math.max(0, songEnd() + (len ? 0 : 4) - tlVis())) : 0;
@@ -3366,7 +3367,9 @@ function drawRows(s, W, beat) {
 				rbox(x, px + 0.75, top + 2, w, TL_LANE - 4, 5);
 				if (off) { x.setLineDash([3, 3]); x.stroke(); x.setLineDash([]); } else x.fill();
 				x.globalAlpha = 1;
-				if (hit || (on && sel.k === k)) { x.strokeStyle = '#fff'; x.lineWidth = hit ? 1 : 2; x.stroke(); x.lineWidth = 1; }
+				const many = tl.multi && tl.multi.has(v) && tl.multi.get(v).has(k);
+				if (many) { x.globalAlpha = 0.45; x.fillStyle = '#fff'; x.fill(); x.globalAlpha = 1; }
+				if (hit || many || (on && sel.k === k)) { x.strokeStyle = '#fff'; x.lineWidth = hit && !many ? 1 : 2; x.stroke(); x.lineWidth = 1; }
 				if (on && !k && w > 16) { x.fillStyle = '#000a'; x.fillRect(px + w - 7, top + 11, 2, TL_LANE - 22); x.fillRect(px + w - 4, top + 11, 2, TL_LANE - 22); }
 			}
 			if (!on) return;
@@ -3377,9 +3380,10 @@ function drawRows(s, W, beat) {
 			x.beginPath(); x.moveTo(gx + 6.5, gy - 8); x.lineTo(gx + 4, gy - 4); x.lineTo(gx - 0.5, gy - 5.5); x.stroke(); x.lineWidth = 1;
 		});
 	});
-	if (tl.drag && tl.drag.say && tl.sel) { // what the finger does right now
+	if (tl.drag && tl.drag.box) { const [p, z] = tl.drag.box, a = xOf(Math.min(p[0], z[0])), y = Math.min(p[1], z[1]); x.fillStyle = '#ffffff22'; x.strokeStyle = '#fff'; x.setLineDash([4, 3]); x.beginPath(); x.rect(a, y, xOf(Math.max(p[0], z[0])) - a, Math.abs(z[1] - p[1])); x.fill(); x.stroke(); x.setLineDash([]); }
+	if (tl.drag && tl.drag.say && (tl.sel || tl.multi)) { // what the finger does right now
 		x.font = '600 13px system-ui, sans-serif';
-		const t = tl.drag.say, w = x.measureText(t).width + 20, px = clamp(tl.drag.px - w / 2, 4, W - w - 4), i = s.tl.indexOf(tl.sel.q), y = i ? i * TL_ROW - 14 : TL_ROW;
+		const t = tl.drag.say, w = x.measureText(t).width + 20, px = clamp(tl.drag.px - w / 2, 4, W - w - 4), i = tl.sel ? s.tl.indexOf(tl.sel.q) : tl.drag.row, y = i ? i * TL_ROW - 14 : TL_ROW;
 		x.fillStyle = '#ECEDEF'; rbox(x, px, y, w, 26, 8); x.fill(); x.fillStyle = '#0B0C0F'; x.fillText(t, px + 10, y + 13);
 	}
 	if (beat != null) { x.fillStyle = '#fff'; x.fillRect(xOf(beat) - 1, 0, 2, Math.min(H, s.tl.length * TL_ROW)); }
@@ -3429,31 +3433,53 @@ function tlHit(px, py) {
 const beatName = b => 'Bar ' + (Math.floor(b / LSSong.BAR) + 1) + ', beat ' + +(b % LSSong.BAR + 1).toFixed(3);
 function tlBind() {
 	const c = gId('tlC'), down = new Map();
-	let pinch = 0, g = null;
+	let pinch = 0, mid = 0, g = null, hold = 0;
 	const spot = e => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 	c.onpointerdown = e => {
 		if (!nowSong().bpm) return;
 		c.setPointerCapture(e.pointerId);
 		const [px, py] = spot(e);
-		down.set(e.pointerId, [px, py]); tl.touch = performance.now();
-		if (down.size === 2) { g = null; if (tl.drag) { tl.drag = null; songSoon(); tlDock(); } const [a, b] = [...down.values()]; pinch = Math.max(20, Math.abs(a[0] - b[0])); return; }
+		down.set(e.pointerId, [px, py]); tl.touch = performance.now(); clearTimeout(hold);
+		if (down.size === 2) { g = null; if (tl.drag) { const box = tl.drag.box; tl.drag = null; if (!box) songSoon(); tlDock(); } const [a, b] = [...down.values()]; mid = (a[0] + b[0]) / 2; pinch = Math.max(20, Math.abs(a[0] - b[0])); return; }
 		if (down.size > 2) return;
 		const h = tlHit(px, py), v = h && h.v, own = v && tl.sel && tl.sel.v === v;
 		g = { px, sx: e.clientX, sy: e.clientY, x0: tl.x, top: gId('tlBox').scrollTop, h, on: false, how: !own ? 'pan' : h.at !== 'body' ? h.at : h.k ? 'step' : 'move', was: v && Object.assign({}, v), off: v ? px - xOf(LSTime.endOf(v)) : 0, b0: tl.x + px / tl.p };
+		if (tl.multi) { g.how = v && tl.multi.has(v) && tl.multi.get(v).has(h.k) ? 'all' : 'box'; g.py = py; }
+		else if (v) hold = setTimeout(() => { if (!g || g.on || tl.drag) return; g = null; if (navigator.vibrate) navigator.vibrate(20); multiOn(v, h.k); }, 450); // held: several at once
 	};
 	c.onpointermove = e => {
 		if (!down.has(e.pointerId)) return;
 		const [px, py] = spot(e);
 		down.set(e.pointerId, [px, py]); tl.touch = performance.now();
-		if (down.size === 2) { const [a, b] = [...down.values()], d = Math.max(20, Math.abs(a[0] - b[0])); tlZoom(d / pinch, (a[0] + b[0]) / 2); pinch = d; return; }
+		if (down.size === 2) { const [a, b] = [...down.values()], d = Math.max(20, Math.abs(a[0] - b[0])); m = (a[0] + b[0]) / 2; tl.x -= (m - mid) / tl.p; mid = m; tlZoom(d / pinch, m); pinch = d; return; }
 		if (!g) return;
 		const dx = e.clientX - g.sx, dy = e.clientY - g.sy;
 		if (!g.on) {
 			if (Math.hypot(dx, dy) < 7) return;
-			g.on = true;
-			if (g.how !== 'pan') { tlMark(); tl.drag = { edge: 0, say: '', px }; }
+			g.on = true; clearTimeout(hold);
+			if (g.how === 'box') tl.drag = { edge: 0, px, box: [[g.b0, g.py], [g.b0, g.py]], had: tl.multi };
+			else if (g.how === 'all') {
+				const was = tl.multi;
+				tlMark();
+				const l = multiTake();
+				if (!l) { tl.undo.pop(); tl.multi = was; g = null; return; }
+				g.all = l.map(v => [v, v.b, v.e]); g.first = Math.min(...l.map(v => v.b));
+				tl.drag = { edge: 0, say: '', px, row: Math.floor(g.py / TL_ROW) };
+			} else if (g.how !== 'pan') { tlMark(); tl.drag = { edge: 0, say: '', px }; }
 		}
 		if (g.how === 'pan') { tl.x = g.x0 - dx / tl.p; gId('tlBox').scrollTop = g.top - dy; tl.dirty = true; return; }
+		if (tl.drag && (g.how === 'box' || g.how === 'all')) {
+			const q = g, D = tl.drag, W = c.clientWidth;
+			D.px = px; D.edge = px > W - 26 ? 1 : px < 26 && tl.x > 0 ? -1 : 0;
+			D.go = () => {
+				const b = tl.x + D.px / tl.p;
+				if (q.how === 'box') { D.box[1] = [b, py]; const m = multiBox(...D.box); D.had.forEach((ks, v) => { const s = m.get(v) || new Set(); ks.forEach(k => s.add(k)); m.set(v, s); }); tl.multi = m; }
+				else { const by = Math.max(LSTime.snap(q.first + b - q.b0, tl.grid), 0) - q.first; q.all.forEach(([v, b0, e0]) => { v.b = Math.max(0, b0 + by); if (v.r) v.e = e0 + by; }); D.say = beatName(q.first + by); }
+				tl.dirty = true;
+			};
+			D.go();
+			return;
+		}
 		if (!tl.drag || !tl.sel) return;
 		const v = g.h.v, W = c.clientWidth, was = g.was, k = g.h.k, b0 = g.b0, how = g.how, off = g.off;
 		tl.drag.px = px;
@@ -3475,11 +3501,13 @@ function tlBind() {
 	};
 	c.onpointerup = c.onpointercancel = e => {
 		if (!down.delete(e.pointerId)) return;
-		tl.touch = performance.now(); tl.dirty = true;
+		tl.touch = performance.now(); tl.dirty = true; clearTimeout(hold);
 		const q0 = g, h = g && g.h, drag = tl.drag;
 		g = null; tl.drag = null;
+		if (drag && drag.box) { tlDock(); return; }
 		if (drag) { songSoon(); tlDock(); tlPlay(); return; }
 		if (!q0 || q0.on || e.type !== 'pointerup') return;
+		if (tl.multi) { if (h && h.v) multiTap(h.v, h.k); return; }
 		if (!h) tlPick(null);
 		else if (h.at === 'name') { tlPick(null); openWidget(h.q.w); }
 		else if (h.v) tlPick({ q: h.q, v: h.v, k: h.k });
@@ -3608,6 +3636,105 @@ function optSel(to, name, opts, val, say, fn, ask) {
 		s.replaceWith(i); i.focus();
 	};
 }
+// ---------- several blocks at once ----------
+/*
+	tl.multi: block -> the numbers of its copies that are picked; null = one at a time. A tap picks a copy or lets it go, a
+	finger on a free place draws a box, one on a picked block moves them all. Before something is done to them, copies
+	that are only some of a block's leave it and become blocks of their own (LSTime.take). multi.rep: they were
+	repeated as a pattern already, so another choice changes that.
+*/
+const rowOf = v => nowSong().tl.find(q => q.ev.includes(v));
+function multiOn(v, k) { tl.sel = null; tl.multi = new Map(v ? [[v, new Set([k])]] : []); tl.dirty = true; tlDock(); }
+function multiTap(v, k) {
+	const m = tl.multi, s = m.get(v) || new Set();
+	if (s.has(k)) s.delete(k); else s.add(k);
+	if (s.size) m.set(v, s); else m.delete(v);
+	m.rep = false; tl.dirty = true; tlDock();
+}
+const multiAll = list => { const m = new Map(); list.forEach(v => m.set(v, new Set(LSTime.copies(v)))); return m; };
+// where the picked ones start and end
+function multiSpan() {
+	let a = Infinity, b = 0;
+	tl.multi.forEach((ks, v) => ks.forEach(k => { const x = LSTime.startOf(v, k); a = Math.min(a, x); b = Math.max(b, x + v.l); }));
+	return [a, b];
+}
+// the picked ones as blocks of their own, which are all picked then; null when a row has no room for them
+function multiTake() {
+	const need = new Map(), m = tl.multi;
+	m.forEach((ks, v) => { if (ks.size < LSTime.copies(v).length) need.set(rowOf(v), (need.get(rowOf(v)) || 0) + ks.size); });
+	for (const [q, n] of need) if (q.ev.length + n > LSTime.MAX_BLOCKS) { toast('Too many single blocks for the row ' + rowName(q.w), true); return null; }
+	const out = [];
+	m.forEach((ks, v) => out.push(...LSTime.take(rowOf(v), v, ks)));
+	const rep = m.rep;
+	tl.multi = multiAll(out); tl.multi.rep = rep;
+	return out;
+}
+// changes the picked blocks as one step of undo; fn(blocks) can return the blocks to pick then
+function multiDo(fn) {
+	const was = tl.multi;
+	tlMark();
+	const l = multiTake();
+	if (!l) { tl.undo.pop(); tl.multi = was; return; }
+	const rep = tl.multi.rep, now = fn(l) || l;
+	tl.multi = multiAll(now); tl.multi.rep = rep;
+	songSoon(); tlDock(); tlPlay(); tl.dirty = true;
+}
+function multiRepeat(r, to) {
+	const [a] = multiSpan(), again = tl.multi.rep, s = nowSong(), end = to || partEnd(a);
+	if (r && !again) { // what repeats already gives its copies inside the first round
+		const n = new Map();
+		tl.multi.forEach((ks, v) => { const q = rowOf(v); n.set(q, (n.get(q) || 0) + [...ks].filter(k => LSTime.startOf(v, k) < a + r - 1e-6).length); });
+		for (const [q, k] of n) if (q.ev.length + k > LSTime.MAX_BLOCKS) { toast('Too many blocks for the row ' + rowName(q.w) + ': pick fewer, or a shorter repeat', true); tlDock(); return; }
+	}
+	multiDo(l => {
+		if (!r || again) { l.forEach(v => LSTime.repeat(v, r, to || (v.r ? v.e : end))); return l; }
+		return [].concat(...l.map(v => LSTime.pattern(s.tl.find(q => q.ev.includes(v)), v, r, a, end)));
+	});
+	tl.multi.rep = r > 0;
+	tlDock();
+}
+function multiDock(d, btn, back) {
+	const s = nowSong(), m = tl.multi, n = [...m.values()].reduce((x, k) => x + k.size, 0), top = d.appendChild(mk('div', 'top')), name = top.appendChild(mk('div'));
+	const every = () => { tl.multi = multiAll([].concat(...s.tl.map(q => q.ev))); tl.dirty = true; tlDock(); };
+	if (!n) {
+		name.append(mk('b', '', 'Select blocks'), mk('small', '', 'Tap them, or draw a box. Two fingers move the view'));
+		btn(top, 'All', every); back(top);
+		btn(top, '✕', () => tlPick(null)).setAttribute('aria-label', 'Close');
+		return;
+	}
+	const [a, b] = multiSpan(), bar = LSSong.BAR;
+	name.append(mk('b', '', n + (n === 1 ? ' block' : ' blocks')), mk('small', '', beatName(a) + ' · ' + +(b - a).toFixed(2) + (Math.abs(b - a - 1) < 0.005 ? ' beat' : ' beats')));
+	btn(top, 'Copy', () => {
+		const by = Math.max(1, Math.ceil((b - a) / bar - 1e-6)) * bar, left = songEnd() - a > by, rows = new Map();
+		if (!left) { toast('There is no room after them'); return; }
+		m.forEach((ks, v) => { const q = rowOf(v); rows.set(q, (rows.get(q) || 0) + (ks.size < LSTime.copies(v).length ? 2 * ks.size : 1)); });
+		for (const [q, k] of rows) if (q.ev.length + k > LSTime.MAX_BLOCKS) { toast('The row ' + rowName(q.w) + ' has no room for more blocks', true); return; }
+		multiDo(l => l.map(v => { const x = LSTime.block(v), q = rowOf(v); LSTime.move(x, v.b + by); if (x.b >= songEnd()) return null; q.ev.push(x); return x; }).filter(Boolean));
+		tl.x = Math.max(0, a + by - tlVis() * 0.2); tl.touch = performance.now();
+	}).setAttribute('aria-label', 'Copy them to after the last one');
+	btn(top, 'Delete', () => { multiDo(l => { s.tl.forEach(q => { q.ev = q.ev.filter(v => !l.includes(v)); }); s.tl = s.tl.filter(q => q.ev.length); return []; }); });
+	back(top);
+	btn(top, '✕', () => tlPick(null)).setAttribute('aria-label', 'Close');
+	const opts = d.appendChild(mk('div', 'opts')), vs = [...m.keys()], same = f => vs.every(v => f(v) === f(vs[0])) ? f(vs[0]) : null, r = m.rep ? same(v => v.r) : vs.every(v => !v.r) ? 0 : null, mixed = f => v => v === 'mixed' ? 'Choose…' : f(v);
+	optSel(opts, 'Repeat all', TL_REPS.concat([[32, 'Every 8 bars']]), r == null ? 'mixed' : r, mixed(everyName), x => { if (x !== 'mixed') multiRepeat(x); });
+	if (m.rep) {
+		const end = songEnd(), pe = partEnd(a), max = Math.ceil((end - a) / r), e = same(v => v.e), k = same(v => LSTime.count(v));
+		const list = [['end', isFree() ? 'End of loop' : 'End of song']].concat(pe !== end ? [['part', 'End of part']] : [], [2, 4, 8, 16, 32].filter(k => k <= max).map(k => [k, k + ' times'])), times = n => multiDo(l => { l.forEach(v => LSTime.times(v, Math.round(clamp(n, 1, max)))); });
+		optSel(opts, 'Until', list, e === end ? 'end' : e === pe ? 'part' : k || 'mixed', mixed(k => k + ' times'), x => x === 'end' ? multiRepeat(r, end) : x === 'part' ? multiRepeat(r, pe) : x !== 'mixed' && times(x), times);
+	}
+	const long = vs.filter(v => lasts(rowOf(v).w));
+	if (long.length) optSel(opts, 'Length', TL_LENS.map(([l]) => [l, lenName(l)]), long.every(v => v.l === long[0].l) ? +long[0].l.toFixed(3) : 'mixed', mixed(lenName), x => { if (x !== 'mixed') multiDo(l => { l.forEach(v => { if (lasts(rowOf(v).w)) v.l = clamp(x, LSTime.TINY, 1e4); }); }); });
+}
+// the copies that a box touches, [beat, y] to [beat, y]
+function multiBox(p, z) {
+	const m = new Map(), [a, b] = [p[0], z[0]].sort((x, y) => x - y), [t, u] = [p[1], z[1]].sort((x, y) => x - y);
+	nowSong().tl.forEach((q, i) => {
+		if (u < i * TL_ROW + TL_TOP || t > i * TL_ROW + TL_TOP + TL_LANE) return;
+		const o = offOf(q);
+		q.ev.forEach(v => { const ks = LSTime.copies(v).filter(k => { const x = LSTime.startOf(v, k) + o; return x < b && x + v.l > a; }); if (ks.length) m.set(v, new Set(ks)); });
+	});
+	return m;
+}
 // the panel at the bottom: how often the selected block comes, until when, and how long it is
 function tlDock() {
 	const d = gId('tlDock'), s = nowSong(), sel = tl.sel;
@@ -3615,7 +3742,8 @@ function tlDock() {
 	d.innerHTML = '';
 	const btn = (to, t, fn, on) => { const b = mk('button', on ? 'on' : '', t); b.onclick = fn; to.appendChild(b); return b; };
 	const back = to => { const b = btn(to, '↶', () => tlKey('undo')); b.dataset.t = 'undo'; b.setAttribute('aria-label', 'Undo'); b.disabled = !tl.undo.length; };
-	if (!sel) { if (isFree() && !free.on && LSSong.shelf()) btn(d, 'Load a song (MP3)', () => fileOpen('')); const r = d.appendChild(mk('div', 'top')); btn(r, '+ Add action', tlAdd).style.flex = '1'; back(r); return; }
+	if (tl.multi) { multiDock(d, btn, back); return; }
+	if (!sel) { if (isFree() && !free.on && LSSong.shelf()) btn(d, 'Load a song (MP3)', () => fileOpen('')); const r = d.appendChild(mk('div', 'top')); btn(r, '+ Add action', tlAdd).style.flex = '1'; if (s.tl.length) btn(r, 'Select', () => multiOn()); back(r); return; }
 	const { q, v } = sel, w = q.w, change = fn => { tlMark(); fn(); songSoon(); tlDock(); tlPlay(); };
 	const top = d.appendChild(mk('div', 'top')), name = top.appendChild(mk('div'));
 	name.append(mk('b', '', rowName(w)), mk('small', '', [beatName(LSTime.startOf(v, sel.k)), rowWhere(w)].filter(Boolean).join(' · ')));
@@ -3623,6 +3751,7 @@ function tlDock() {
 	back(top);
 	const more = {
 		Edit: () => openWidget(w),
+		'Select more': () => multiOn(v, sel.k),
 		[LSTime.left(v, sel.k) ? 'Bring back this one' : 'Skip this one']: sel.k && (() => change(() => { const x = v.x || []; v.x = x.includes(sel.k) ? x.filter(k => k !== sel.k) : x.concat(sel.k); if (!v.x.length) delete v.x; })),
 		'Split into single blocks': v.r && LSTime.count(v) + q.ev.length <= LSTime.MAX_BLOCKS && (() => change(() => { LSTime.split(q, q.ev.indexOf(v)); tl.sel = null; })),
 		Delete: () => change(() => { q.ev = q.ev.filter(x => x !== v); if (!q.ev.length) s.tl = s.tl.filter(x => x !== q); tl.sel = null; })

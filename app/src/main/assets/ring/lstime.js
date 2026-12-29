@@ -14,7 +14,7 @@
 	else root.LSTime = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
 	'use strict';
-	const MAX_ROWS = 24, MAX_BLOCKS = 80, MAX_OFF = 2000, TINY = 1 / 16, FAR = 1e5, EPS = 1e-6;
+	const MAX_ROWS = 24, MAX_BLOCKS = 80, MAX_OFF = 2000, MAX_LEFT = 400, TINY = 1 / 16, FAR = 1e5, EPS = 1e-6;
 	const W_KEYS = ['id', 'label', 'mode', 'action', 'maps', 'part', 'host', 'color', 'in', 'out', 'hz', 'duty', 'bpm', 'through', 'value', 'target', 'momentary'];
 	const num = (v, lo, hi, def) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
 	const fine = v => Math.round(v * 768) / 768; // halves and thirds of 1/16 and up are exact
@@ -22,7 +22,7 @@
 		e = e && typeof e === 'object' ? e : {};
 		const o = { b: fine(num(e.b, 0, FAR, 0)), l: fine(num(e.l, TINY, FAR, 1)), r: fine(num(e.r, 0, FAR, 0)), e: 0 };
 		if (o.r) { o.r = Math.max(TINY, o.r); o.e = fine(num(e.e, o.b, FAR, o.b)); }
-		const x = o.r && Array.isArray(e.x) ? e.x.filter(k => k > 0 && k % 1 === 0).slice(0, 200) : [];
+		const x = o.r && Array.isArray(e.x) ? e.x.filter(k => k > 0 && k % 1 === 0).slice(0, MAX_LEFT) : [];
 		if (x.length) o.x = x;
 		return o;
 	}
@@ -98,6 +98,25 @@
 		for (let k = 0; k < count(v) && q.ev.length - 1 + out.length < MAX_BLOCKS; k++) if (!left(v, k)) out.push({ b: startOf(v, k), l: v.l, r: 0, e: 0 });
 		q.ev.splice(i, 1, ...out);
 	}
+	// the numbers of the copies of v that play
+	const copies = v => { const o = []; for (let k = 0; k < count(v); k++) if (!left(v, k)) o.push(k); return o; };
+	// copies ks of block v in row q as blocks of their own; all of them: v itself. The rest of v goes on without them
+	function take(q, v, ks) {
+		if (ks.size >= copies(v).length) return [v];
+		const out = [...ks].sort((x, y) => x - y).map(k => block({ b: startOf(v, k), l: v.l }));
+		v.x = (v.x || []).concat([...ks]);
+		q.ev.push(...out);
+		return out;
+	}
+	/*
+		Block v is part of a pattern that starts at beat `from` and comes again every r beats until beat `to`. When it
+		repeats itself, its copies inside the first round are what comes again. Returns the blocks in its place.
+	*/
+	function pattern(q, v, r, from, to) {
+		const out = copies(v).filter(k => k === 0 || startOf(v, k) < from + r - EPS).map(k => repeat(block({ b: startOf(v, k), l: v.l }), r, to));
+		q.ev.splice(q.ev.indexOf(v), 1, ...out);
+		return out;
+	}
 	// the song counts its beats anew: k times as many, and `by` later. Blocks stay where they are in the song.
 	function moved(tl, k, by) {
 		(tl || []).forEach(q => q.ev.forEach(v => { const b = v.b; v.b = Math.max(0, fine(v.b * k + by)); v.l = Math.max(TINY, fine(v.l * k)); if (v.r) { v.r = Math.max(TINY, fine(v.r * k)); v.e = fine(v.e * k + by + (v.b - (b * k + by))); } }));
@@ -111,6 +130,6 @@
 		const t = r % 100, u = r % 10;
 		return 'every ' + r + (t > 10 && t < 14 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th') + ' beat';
 	}
-	return { MAX_ROWS, MAX_BLOCKS, MAX_OFF, rowBeat, TINY, clean, block, newId, count, copyAt, startOf, endOf, left, active, last, next, snap, repeat, times, move, split, moved, every };
+	return { MAX_ROWS, MAX_BLOCKS, MAX_OFF, rowBeat, TINY, clean, block, newId, count, copyAt, startOf, endOf, left, active, last, next, snap, repeat, times, move, split, copies, take, pattern, moved, every };
 });
 // AI: end
