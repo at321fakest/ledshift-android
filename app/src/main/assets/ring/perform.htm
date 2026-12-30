@@ -222,6 +222,8 @@ body.editing #dock { display: flex; }
 .addl .swatch { width: 44px; padding: 5px; } .plist .where .swatch { width: 100%; }
 .tints { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; } .tints > * { height: 44px; min-height: 44px; width: 100%; padding: 0; border-radius: 10px; border: 1px solid var(--line); } .tints label { position: relative; display: flex; align-items: center; justify-content: center; font-size: 13px; overflow: hidden; } .tints label input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 .tintpals { display: grid; gap: 6px; } .tintpals button { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px 10px; text-align: left; justify-content: stretch; font-size: 13px; } .tintpals .palbar { width: 100%; height: 18px; }
+.hithead { position: sticky; top: -16px; z-index: 2; background: var(--bar); margin: -16px -16px 0; padding: 16px 16px 10px; display: grid; gap: 10px; border-bottom: 1px solid var(--line); } .hithead canvas { width: 100%; height: 28px; display: block; } .hithead .top { display: flex; gap: 8px; } .hithead .kinds { flex: 1; } .hithead .top > button { min-height: 40px; padding: 0 16px; }
+.hitbody { display: flex; flex-direction: column; gap: 14px; } .hitbody .opt { display: grid; gap: 4px; } .hitbody .tick { display: flex; align-items: center; gap: 10px; font-size: 14px; } .hitbody .tick input { width: 22px; height: 22px; accent-color: var(--acc); }
 .tints .now, .tintpals .now { outline: 2px solid #fff; outline-offset: 1px; } #tintSheet { z-index: 11; } #tintSheet h2 { margin: 0; }
 .fades { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; font-size: 13px; color: var(--mut); }
 .fades.col { grid-template-columns: auto 1fr 1fr; }
@@ -1153,7 +1155,7 @@ const ACTIONS = {
 		const v = readFor(w, TARGETS.pal);
 		sendW(w, { seg: { pal: palIds[((v == null ? -1 : v) + 1) % palIds.length] } });
 	} },
-	flash: { n: 'Solid color', color: true, held: true, down: w => holdDown(w, hexRgb(w.color), c => flashFx(c, w)), up: w => holdUp(w) },
+	flash: { n: 'Solid color', color: true, held: true, down: w => flashDown(w), up: w => holdUp(w) },
 	strobe: { n: 'Strobe color', color: true, held: true, rate: true, down: w => holdDown(w, hexRgb(w.color), c => strobeFx(c, w)), up: w => holdUp(w) },
 	wipe: { n: 'Wipe', color: true, held: true, sweep: true, down: w => sweepDown(w), up: w => sweepUp(w) },
 	comet: { n: 'Comet', color: true, held: true, sweep: true, down: w => sweepDown(w), up: w => sweepUp(w) },
@@ -1231,7 +1233,7 @@ function sendW(w, obj) { send(obj, w.host, w.part); }
 // effects the next / previous / random buttons step through: not hidden in Settings, not reserved
 function fxIds(c) {
 	const names = (c && c.fxNames) || [], hid = new Set(LSUI.get().hideFx || []);
-	return names.map((n, i) => i).filter(i => { const n = names[i]; return n && n !== '-' && !n.startsWith('RSVD') && !/^LEDshift (Graph|Strobe|Sweep|Glow)$/.test(n) && (i === 0 || !hid.has(n)); });
+	return names.map((n, i) => i).filter(i => { const n = names[i]; return n && n !== '-' && !n.startsWith('RSVD') && !/^LEDshift (Graph|Strobe|Sweep|Glow|Hit)$/.test(n) && (i === 0 || !hid.has(n)); });
 }
 // d = 1 next, -1 previous, 0 random
 function stepFx(w, d) {
@@ -1348,9 +1350,13 @@ function holdRamp(h, w, to, secs, then) {
 */
 // a gradient w.pal as controller c numbers it, null: a plain color
 function tintPal(c, w) { const j = w.pal ? palNames.indexOf(w.pal) : -1; return j >= 0 ? palOn(c, j) : null; }
-// Solid color with a gradient: it stands still along the layer (LEDshift Ramp). A controller without the effect shows the plain color.
-function flashFx(c, w) {
-	const id = (c.fxNames || []).indexOf('LEDshift Ramp'), pal = tintPal(c, w);
+// Solid color with a gradient or a pattern (w.look, see LSSeq.hit): the LEDshift Hit effect. Without it the gradient stands still along the layer
+// (LEDshift Ramp), and a controller without that one shows the plain color. count: which hit it is.
+const hitCount = {}, seeBelow = l => !!l && !!l.b && !!l.b.m && l.b.m !== 'solid' && l.b.see !== 0;
+function flashDown(w) { const n = hitCount[w.id] = (hitCount[w.id] || 0) + 1; holdDown(w, hexRgb(w.color), c => flashFx(c, w, n - 1)); }
+function flashFx(c, w, count) {
+	const id = (c.fxNames || []).indexOf('LEDshift Ramp'), hit = (c.fxNames || []).indexOf('LEDshift Hit'), pal = tintPal(c, w);
+	if (w.look && hit >= 0) { const q = LSSeq.hitBytes(w.look, count, pal != null); return { fx: hit, sx: q.sx, ix: q.ix, c1: q.c1, c2: q.c2, c3: q.c3, col: [hexRgb(w.color), q.b, q.d], pal: pal == null ? 0 : pal, bm: seeBelow(w.look) ? 8 : 0 }; }
 	return id < 0 || pal == null ? {} : { fx: id, sx: 0, ix: 0, c1: 0, c2: 128, c3: 16, o1: false, o2: false, pal };
 }
 const HZ = { lo: 0.1, hi: 15, def: 8 }, DUTY = { lo: 0.05, hi: 0.95, def: 0.5 };
@@ -1419,7 +1425,7 @@ function holdDown(w, rgb, fxOf, least) {
 	const was = holds[w.id];
 	if (was && was.list.length) { // hit again while it falls
 		was.up = false; was.at = Date.now();
-		was.list.forEach(x => send({ tt: 0, seg: holdIds(x).map(id => ({ id, col: [rgb, [0, 0, 0], [0, 0, 0]] })) }, x.host));
+		was.list.forEach(x => { const fx = w.look && fxOf ? fxOf(conns[x.host]) : {}; send({ tt: 0, seg: holdIds(x).map(id => Object.assign({ id, col: [rgb, [0, 0, 0], [0, 0, 0]] }, fx)) }, x.host); });
 		holdRamp(was, w, 1, +w.in || 0, () => { if (was.up) holdFall(was, w); });
 		return;
 	}
@@ -2242,17 +2248,20 @@ function palPaint(el, name) { const s = palCss(name); el.style.backgroundImage =
 /*
 	The color of an action as a button that opens the choice of a color or a gradient. o: what has color and pal (the name of a
 	gradient; without: the plain color); before() runs before a change, after() when it was made. With a gradient o.color is one of its colors:
-	for the timeline and for controllers that cannot draw it.
+	for the timeline and for controllers that cannot draw it. hit: it is a Solid color, which also has o.look.
 */
-function tintBtn(o, say, before, after) {
+function tintBtn(o, say, before, after, hit) {
 	const b = mk('button', 'swatch'), paint = () => { b.pal = o.pal || ''; b.style.backgroundColor = o.color || '#ffffff'; palPaint(b, b.pal); b.setAttribute('aria-label', say + ': ' + (o.pal || o.color || '#ffffff')); };
 	b.type = 'button';
-	b.onclick = e => { e.preventDefault(); tintPick(o, say, () => { if (before) before(); }, () => { paint(); if (after) after(); }); };
+	b.onclick = e => { e.preventDefault(); tintPick(o, say, () => { if (before) before(); }, () => { paint(); if (after) after(); }, hit); };
 	paint();
 	return b;
 }
 const TINTS = ['#ffffff', '#ffd9a0', '#ff0000', '#ff6a00', '#ffc800', '#00ff40', '#00d0d4', '#0060ff', '#7f3bff', '#ff00d0', '#ff6ac6'];
-function tintPick(o, say, before, after) {
+// the color of q for w, which does what it does by now
+function tintTo(w, q) { w.color = q.color; if (q.pal) w.pal = q.pal; if (q.look && w.action === 'flash') w.look = JSON.parse(JSON.stringify(q.look)); }
+function tintPick(o, say, before, after, hit) {
+	if (hit) { hitPick(o, say, before, after); return; }
 	const s = gId('tintSheet'), f = gId('tintForm'), shut = () => { s.classList.remove('open'); f.innerHTML = ''; }, box = mk('div', 'tints'), list = mk('div', 'tintpals'), x = mk('button', '', 'Cancel');
 	const take = (color, pal) => { before(); o.color = color; if (pal) o.pal = pal; else delete o.pal; after(); };
 	f.innerHTML = '';
@@ -2272,10 +2281,84 @@ function tintPick(o, say, before, after) {
 	const now = list.querySelector('.now');
 	if (now) now.scrollIntoView({ block: 'center' });
 }
+/*
+	The same for a Solid color: also how the gradient lies on the layer and how bright each LED is, as in the stacks, with the hits on the beat above.
+	What is set is o.look (LSSeq.hit); one that is as plain as without is left out.
+*/
+const HIT_MODES = { Color: { k: 'c', m: [['ramp', 'Ramp'], ['noise', 'Noise'], ['solid', 'Solid'], ['bright', 'Brightness']] }, Brightness: { k: 'b', m: [['solid', 'Solid'], ['ramp', 'Ramp'], ['noise', 'Noise']] } };
+// key: name, lowest, highest, bend (more of the slider for low values), as % of
+const HIT_KEYS = { val: ['Value %', 0, 1, 1, 100], rep: ['Repeat', 0.25, 16, 2, 1], sc: ['Scale', 0.5, 20, 2, 1], ph: ['Phase', 0, 1, 1, 1], step: ['Phase per hit', 0, 1, 1, 1], spd: ['Speed', -2, 2, 1, 1], k: ['Contrast', 0, 6, 2, 1], off: ['Offset', -1, 1, 1, 1] };
+const HIT_SAY = { ramp: 'The gradient lies along the light', noise: 'Soft blobs of the gradient', solid: 'One color for all; each hit moves on by Phase per hit', bright: 'Dark parts take the start of the gradient, bright ones its end' };
+let hitTab = 'Color';
+function hitPick(o, say, before, after) {
+	const s = gId('tintSheet'), f = gId('tintForm'), shut = () => { s.classList.remove('open'); f.innerHTML = ''; }, head = mk('div', 'hithead'), body = mk('div', 'hitbody'), cv = mk('canvas'), ok = mk('button', '', 'Done'), top = mk('div', 'top');
+	const part = k => (o.look && o.look[k]) || { m: k === 'c' ? 'ramp' : 'solid', ...LSSeq.HIT[k][k === 'c' ? 'ramp' : 'solid'] };
+	// changes one half; the first change of a drag is announced
+	const put = (k, q) => { o.look = Object.assign({}, o.look, { [k]: q }); if (['c', 'b'].every(h => JSON.stringify(part(h)) === JSON.stringify({ m: h === 'c' ? 'ramp' : 'solid', ...LSSeq.HIT[h][h === 'c' ? 'ramp' : 'solid'] }))) delete o.look; };
+	const take = (color, pal) => { before(); o.color = color; if (pal) o.pal = pal; else delete o.pal; after(); };
+	const slider = (k, q, key) => {
+		const [n, lo, hi, bend, unit] = key === 'spd' && q.m === 'noise' ? ['Speed', 0, 3, 1, 1] : key === 'step' && q.m === 'noise' ? ['New per hit', 0, 1, 1, 1] : HIT_KEYS[key], box = mk('div'), cap = box.appendChild(mk('div', 'cap')), i = mk('input'), r = mk('input');
+		const to = x => lo + (hi - lo) * Math.pow(x, bend), of = v => Math.pow((v - lo) / (hi - lo), 1 / bend), tell = () => { i.value = +(q[key] * unit).toFixed(2); };
+		let fresh = true;
+		i.type = 'number'; i.step = 'any'; i.min = lo * unit; i.max = hi * unit; i.setAttribute('aria-label', n);
+		r.type = 'range'; r.min = 0; r.max = 1; r.step = 0.005; r.value = of(q[key]); r.setAttribute('aria-label', n);
+		const set = v => { v = clamp(v, lo, hi); q[key] = key === 'rep' ? Math.round(v * 4) / 4 : Math.abs(v) < 0.02 && lo < 0 ? 0 : +v.toFixed(3); put(k, q); tell(); };
+		r.oninput = () => { if (fresh) before(); fresh = false; set(to(+r.value)); };
+		r.onchange = () => { fresh = true; after(); };
+		i.onchange = () => { const v = parseFloat(i.value); if (isNaN(v)) { tell(); return; } before(); set(v / unit); r.value = of(q[key]); after(); };
+		cap.append(mk('span', '', n), i); box.appendChild(r); tell();
+		return box;
+	};
+	const pickOne = (k, q, key, n, names) => { const d = mk('label', 'opt'), e = groupSel(names.map((x, i) => ['', i, x]), q[key] || 0, n, v => { before(); q[key] = +v; put(k, q); after(); }); d.append(mk('span', 'cap', n), e); return d; };
+	const draw = () => {
+		body.innerHTML = '';
+		top.querySelectorAll('.kinds').forEach(x => x.remove());
+		top.prepend(kindBar(Object.keys(HIT_MODES), hitTab, t => { hitTab = t; draw(); f.scrollTop = 0; }));
+		const { k, m } = HIT_MODES[hitTab], color = k === 'c', q = Object.assign({}, part(k));
+		if (color) {
+			const box = body.appendChild(mk('div', 'tints'));
+			TINTS.forEach(c => { const b = box.appendChild(mk('button', !o.pal && o.color === c ? 'now' : '')); b.style.background = c; b.setAttribute('aria-label', 'Color ' + c); b.onclick = () => { take(c); draw(); }; });
+			const own = box.appendChild(mk('label', !o.pal && !TINTS.includes(o.color) ? 'now' : '', 'Own')), i = own.appendChild(mk('input'));
+			i.type = 'color'; i.value = o.color || '#ffffff'; i.setAttribute('aria-label', 'Own color');
+			i.oninput = () => take(i.value); i.onchange = () => { take(i.value); draw(); };
+		}
+		if (!color || o.pal) {
+			const now = m.find(x => x[0] === q.m) || m[0];
+			if (color) body.appendChild(mk('h2', '', 'Gradient as'));
+			body.appendChild(kindBar(m.map(x => x[1]), now[1], n => { const to = m.find(x => x[1] === n)[0]; before(); put(k, Object.assign({ m: to }, LSSeq.HIT[k][to], !color && q.see === 0 ? { see: 0 } : {})); after(); draw(); }));
+			if (color) body.appendChild(mk('p', '', HIT_SAY[now[0]]));
+			const g = body.appendChild(mk('div', 'fades')), full = Object.assign({}, LSSeq.HIT[k][now[0]], q);
+			Object.keys(HIT_KEYS).filter(x => x in LSSeq.HIT[k][now[0]]).forEach(x => g.appendChild(slider(k, full, x)));
+			if ('mir' in LSSeq.HIT[k][now[0]]) g.appendChild(pickOne(k, full, 'mir', 'Ends', ['Repeat', 'Mirror']));
+			if ('det' in LSSeq.HIT[k][now[0]]) g.appendChild(pickOne(k, full, 'det', 'Detail', ['Smooth', 'Soft', 'Rough', 'Gritty']));
+			if (!color && now[0] !== 'solid') { const l = body.appendChild(mk('label', 'tick')), c = mk('input'); c.type = 'checkbox'; c.checked = q.see !== 0; c.onchange = () => { before(); if (c.checked) delete full.see; else full.see = 0; put(k, full); after(); }; l.append(c, 'Show the layer below in the dark parts'); }
+		}
+		if (!color) return;
+		body.appendChild(mk('h2', '', 'Gradients'));
+		const list = body.appendChild(mk('div', 'tintpals'));
+		palIds.filter(p => p > 5).forEach(p => {
+			const n = palNames[p], b = list.appendChild(mk('button', o.pal === n ? 'now' : '')), bar = b.appendChild(mk('div', 'palbar'));
+			bar.pal = n; b.appendChild(mk('span', '', n)); palPaint(bar, n);
+			b.onclick = () => { const l = palLut(p), was = o.pal; take(l ? showColor(l, 0.5) : o.color || '#ffffff', n); if (was) { list.querySelectorAll('.now').forEach(x => x.classList.remove('now')); b.classList.add('now'); } else { draw(); f.scrollTop = 0; } };
+		});
+		list.querySelectorAll('.palbar').forEach(b => palPaint(b, b.pal));
+	};
+	f.innerHTML = '';
+	top.appendChild(ok); head.append(mk('h2', '', say), cv, top); f.append(head, body);
+	ok.onclick = shut; s.onclick = e => { if (e.target === s) shut(); };
+	s.classList.add('open'); draw(); f.scrollTop = 0;
+	(function frame() {
+		if (!cv.isConnected || !s.classList.contains('open')) return;
+		requestAnimationFrame(frame);
+		const W = cv.clientWidth, H = cv.clientHeight, x = sheetOf(cv, W, H), t = performance.now(), song1 = tlOpen && nowSong(), ms = 60000 / ((song1 && song1.bpm) || clock.bpm || 120), n = 36, b = t / ms, into = b % 1;
+		const lut = o.pal ? palLut(palNames.indexOf(o.pal)) : null, at = LSSeq.hit(LSSeq.hitBytes(o.look, Math.floor(b), !!lut), Math.round(t), n, LSGraph.noise3), lev = into < 0.5 ? 1 : Math.max(0.25, 1 - (into - 0.5) * ms / 200), r = Math.min(W / n * 0.38, H / 3);
+		for (let i = 0; i < n; i++) { const [m, p] = at(i), c = p == null ? hexRgb(o.color || '#ffffff') : lut(p); x.fillStyle = rgbHex(c.map(v => 18 + v * m * lev * 0.93)); x.beginPath(); x.arc((i + 0.5) * W / n, H / 2, r, 0, 7); x.fill(); }
+	})();
+}
 const hasFades = w => w.type === 'button' && (w.action ? !!(ACTIONS[w.action] || {}).held : (w.maps || []).some(m => !specOf(m).sw));
 function fadeRow(w, edit, tinted) {
 	const tint = w.action && ACTIONS[w.action].color, d = mk('div', 'fades' + (tint ? ' col' : '') + (w.action && ACTIONS[w.action].sweep ? ' sweep' + (w.action === 'comet' ? ' five' : '') : ''));
-	if (tint) d.appendChild(tintBtn(w, 'Color', edit, tinted || (() => { saveBoard(false); drawW(w); })));
+	if (tint) d.appendChild(tintBtn(w, 'Color', edit, tinted || (() => { saveBoard(false); drawW(w); }), w.action === 'flash'));
 	const time = { lo: 0, hi: FADE_MAX, def: 0, unit: 1, to: x => x * x * FADE_MAX, of: v => Math.sqrt(v / FADE_MAX) };
 	const rate = Object.assign({ unit: w.bpm ? 60 : 1, to: x => HZ.lo * Math.pow(HZ.hi / HZ.lo, x), of: v => Math.log(v / HZ.lo) / Math.log(HZ.hi / HZ.lo) }, HZ);
 	const lit = Object.assign({ unit: 100, to: x => DUTY.lo + (DUTY.hi - DUTY.lo) * x, of: v => (v - DUTY.lo) / (DUTY.hi - DUTY.lo) }, DUTY);
@@ -2463,7 +2546,7 @@ function openWidget(w) {
 		if (a.val) row(a.val, inp(w.value, v => w.value = v, 'number'));
 		if (a.color) { // the lights with it, as it is set now
 			const at = f.appendChild(mk('div'));
-			pickView(at, () => { const bpm = (tlOpen && nowSong() && nowSong().bpm) || clock.bpm || 120, l = a.sweep ? runMs(w) * bpm / 60000 : a.glow ? w.auto && !(w.hz > 0) && blockMs.get(w) ? blockMs.get(w) * bpm / 60000 : 8 : 1; return { rep: Math.max(2, Math.ceil(l + 0.5)), len: l, lines: [{ at: w.part && w.part.n != null ? (w.host || hosts[0]) + '\t' + w.part.n : 'all', act: w.action, color: w.color, way: w.way, tail: w.tail, from: w.from, va: w.va, dim: w.dim, head: w.head, pal: w.pal, hz: w.hz, duty: w.duty, through: w.through }] }; });
+			pickView(at, () => { const bpm = (tlOpen && nowSong() && nowSong().bpm) || clock.bpm || 120, l = a.sweep ? runMs(w) * bpm / 60000 : a.glow ? w.auto && !(w.hz > 0) && blockMs.get(w) ? blockMs.get(w) * bpm / 60000 : 8 : 1; return { rep: Math.max(2, Math.ceil(l + 0.5)), len: l, lines: [{ at: w.part && w.part.n != null ? (w.host || hosts[0]) + '\t' + w.part.n : 'all', act: w.action, color: w.color, way: w.way, tail: w.tail, from: w.from, va: w.va, dim: w.dim, head: w.head, pal: w.pal, look: w.look, hz: w.hz, duty: w.duty, through: w.through }] }; });
 		}
 		if (a.held) f.appendChild(fadeRow(w, () => {}, changed));
 		if (a.color) {
@@ -2728,7 +2811,8 @@ function pickView(body, get) {
 					return;
 				}
 				const lut = q.pal && ACTIONS[q.act].color ? palLut(palNames.indexOf(q.pal)) : null, n = g.stop - g.start;
-				list.push({ at: lut && (i => [1, i / n, 0]), lut, from: g.start, to: g.stop, color: q.act === 'blackout' ? [0, 0, 0] : hexRgb(q.color || '#ffffff'), level: q.act === 'strobe' && t % 125 > 62 ? 0 : upAt(q.o || 0) });
+				const look = q.act === 'flash' && q.look ? LSSeq.hit(LSSeq.hitBytes(q.look, Math.floor((beat - (q.o || 0) / ms) / every), !!lut), Math.round(t), n, LSGraph.noise3) : null;
+				list.push({ at: look ? i => look(i).concat(0) : lut && (i => [1, i / n, 0]), light: !!look && seeBelow(q.look), lut, from: g.start, to: g.stop, color: q.act === 'blackout' ? [0, 0, 0] : hexRgb(q.color || '#ffffff'), level: q.act === 'strobe' && t % 125 > 62 ? 0 : upAt(q.o || 0) });
 			}));
 		});
 		v.say(); LSLive.redraw();
@@ -2755,7 +2839,7 @@ function openPick(w, key, at, done) {
 		row('What', groupSel(items.map(x => [x.g, x.k, x.n]), want, 'What', v => { want = v; }));
 	};
 	draw();
-	pickView(body, () => { const x = items.find(x => x.k === want); return { rep: 2, len: 1, lines: [{ at: pickAt, act: x && x.act, color: w.color, way: w.way, tail: w.tail, from: w.from, va: w.va, dim: w.dim, head: w.head, pal: w.pal }] }; });
+	pickView(body, () => { const x = items.find(x => x.k === want); return { rep: 2, len: 1, lines: [{ at: pickAt, act: x && x.act, color: w.color, way: w.way, tail: w.tail, from: w.from, va: w.va, dim: w.dim, head: w.head, pal: w.pal, look: w.look }] }; });
 	const ok = mk('button', 'on', 'OK');
 	ok.onclick = () => {
 		const x = items.find(x => x.k === want);
@@ -3343,7 +3427,7 @@ async function songDrums() {
 			r.appendChild(groupSel(places, q.at, name + ', where', v => { q.at = v; draw(); }));
 			r.appendChild(groupSel(items.map(x => [x.g, x.k, x.n]), q.k, name + ', what', v => { q.k = v; draw(); }));
 			const act = items.find(x => x.k === q.k).act;
-			if (act && ACTIONS[act].color) r.appendChild(tintBtn(q, name + ', color'));
+			if (act && ACTIONS[act].color) r.appendChild(tintBtn(q, name + ', color', null, null, act === 'flash'));
 		});
 		const two = body.appendChild(mk('div', 'opts'));
 		if (song.parts.length) { const d = two.appendChild(mk('label')), s = mk('select'); d.append(mk('span', 'cap', 'In'), s); s.add(new Option('The whole song', -1)); song.parts.forEach((p, i) => s.add(new Option(p.n || 'Part ' + (i + 1), i))); s.value = part; s.onchange = () => { part = +s.value; draw(); }; }
@@ -3364,7 +3448,7 @@ async function songDrums() {
 			pickTake(w, 'maps', 0, pickItems(blank(), q.at, 0).find(x => x.k === q.k));
 			if (!w.action) w.mode = 'key';
 			w.label = name;
-			if (w.action && ACTIONS[w.action].color) { w.color = q.color; if (q.pal) w.pal = q.pal; w.out = w.action === 'comet' ? 0 : k === 'hat' ? 0.05 : 0.12; }
+			if (w.action && ACTIONS[w.action].color) { tintTo(w, q); w.out = w.action === 'comet' ? 0 : k === 'hat' ? 0.05 : 0.12; }
 			let row = s.tl.find(x => x.w.label === name && !x.w.by);
 			if (!row && s.tl.length >= LSTime.MAX_ROWS) { cut = true; return; }
 			const old = row ? row.ev.filter(v => part >= 0 && (LSTime.startOf(v, LSTime.count(v) - 1) < from - 1e-6 || v.b >= to - 1e-6)) : []; // of other parts
@@ -4318,9 +4402,9 @@ function tlAdd() {
 	const make = q => {
 		const w = blank(), it = items(q).find(x => x.k === q.k);
 		pickTake(w, 'maps', 0, it);
-		if (it.mo) { if (ACTIONS[w.action].color) { w.color = q.color; if (q.pal) w.pal = q.pal; } w.in = 0; w.label = it.n; return Object.assign(w, it.mo.w); }
+		if (it.mo) { if (ACTIONS[w.action].color) tintTo(w, q); w.in = 0; w.label = it.n; return Object.assign(w, it.mo.w); }
 		if (!w.action) w.mode = 'key';
-		if (w.action && ACTIONS[w.action].color) { w.color = q.color; if (q.pal) w.pal = q.pal; w.out = /^(comet|breathe)$/.test(w.action) ? 0 : 0.2; }
+		if (w.action && ACTIONS[w.action].color) { tintTo(w, q); w.out = /^(comet|breathe)$/.test(w.action) ? 0 : 0.2; }
 		return w;
 	};
 	const body = sheetForm('Add actions', closeForm, 'Cancel'), ok = mk('button', 'on');
@@ -4341,7 +4425,7 @@ function tlAdd() {
 			d.appendChild(groupSel(places, q.at, 'Where', v => { q.at = v; if (q === lines[0]) pickAt = v; draw(); }));
 			d.appendChild(groupSel(list.map(x => [x.g, x.k, x.n]), q.k, 'What', v => { q.k = v; draw(); }));
 			const w = make(q);
-			if (w.color) d.appendChild(tintBtn(q, 'Color', null, draw));
+			if (w.color) d.appendChild(tintBtn(q, 'Color', null, draw, w.action === 'flash'));
 			const it = list.find(x => x.k === q.k);
 			if (it.mo) {
 				const ev = it.mo.at(s), n = ev.length, bars = ev.slice(0, 5).map(v => Math.floor(v.b / LSSong.BAR) + 1).join(', ') + (n > 5 ? ' …' : '');
@@ -4363,7 +4447,7 @@ function tlAdd() {
 		optSel(two, 'Repeat', TL_REPS, rep == null ? (own1.length && repOf(own1[0].action)) : rep, everyName, v => { rep = v; draw(); });
 		if (held) optSel(two, 'Length', TL_LENS.map(([l]) => [l, lenName(l)]), len == null ? newLen(held) : len, lenName, v => { len = v; draw(); });
 		if (lines.length > 1) offBox(body, 'Each later', off, 0, () => {}, v => { off = v; shown.lines.forEach((q, i) => { q.o = i * off; }); }, () => {});
-		shown = { rep: !own1.length ? 4 : rep == null ? (repOf(own1[0].action)) : rep, len: !own1.length ? 2 : len == null ? held && newLen(held) : len, lines: lines.map((q, i) => ({ o: i * off, at: q.at, act: ws[i].action, color: q.color, pal: ws[i].pal })) };
+		shown = { rep: !own1.length ? 4 : rep == null ? (repOf(own1[0].action)) : rep, len: !own1.length ? 2 : len == null ? held && newLen(held) : len, lines: lines.map((q, i) => ({ o: i * off, at: q.at, act: ws[i].action, color: q.color, pal: ws[i].pal, look: ws[i].look })) };
 		ok.textContent = lines.length > 1 ? 'Add ' + lines.length + ' actions' : 'Add';
 		ok.disabled = ws.some(w => mos.has(w) && !mos.get(w).length);
 		ok.onclick = () => {
@@ -4540,6 +4624,7 @@ function replaceForm(q, v, k, vs) {
 	let what = was.action ? 'act:' + was.action : (was.maps || []).length ? mapKey(was.maps[0]) : '', all = !vs && n === 1, items = [];
 	const tint = { color: was.color || TL_COLS[s.tl.indexOf(q) % TL_COLS.length] };
 	if (was.pal) tint.pal = was.pal;
+	if (was.look) tint.look = was.look;
 	const body = sheetForm('Replace the action', closeForm, 'Cancel'), ok = mk('button', 'on', 'Replace');
 	const row = (t, i) => { const d = mk('label', 'where'); d.append(mk('span', '', t), i); body.appendChild(d); };
 	const draw = () => {
@@ -4551,19 +4636,19 @@ function replaceForm(q, v, k, vs) {
 		row('With', groupSel(items.filter(x => kindOfItem(x) === kind).map(x => [x.g, x.k, x.n]), what, 'With which action', x => { what = x; draw(); }));
 		row('Where', groupSel(places, at, 'Where', x => { at = x; draw(); }));
 		const act = items.find(x => x.k === what).act;
-		if (act && ACTIONS[act].color) row('Color', tintBtn(tint, 'Color'));
+		if (act && ACTIONS[act].color) row('Color', tintBtn(tint, 'Color', null, null, act === 'flash'));
 		if (!vs && n > 1) row('For', groupSel([['', 0, 'Only this block'], ['', 1, `All ${n} in this row`]], +all, 'For which blocks', x => { all = x === '1'; }));
 	};
 	draw();
-	pickView(body, () => { const x = items.find(i => i.k === what); return { rep: 2, len: 1, lines: [{ at, act: x && x.act, color: tint.color, pal: tint.pal }] }; });
+	pickView(body, () => { const x = items.find(i => i.k === what); return { rep: 2, len: 1, lines: [{ at, act: x && x.act, color: tint.color, pal: tint.pal, look: tint.look }] }; });
 	ok.onclick = () => {
 		const x = items.find(i => i.k === what), w = blank();
 		pickTake(w, 'maps', 0, x);
-		if (!w.action) w.mode = 'key'; else if (ACTIONS[w.action].color) { w.color = tint.color; if (tint.pal) w.pal = tint.pal; w.out = /^(comet|breathe)$/.test(w.action) ? 0 : was.action === w.action || (ACTIONS[was.action] || {}).color ? +was.out || 0.2 : 0.2; }
+		if (!w.action) w.mode = 'key'; else if (ACTIONS[w.action].color) { tintTo(w, tint); w.out = /^(comet|breathe)$/.test(w.action) ? 0 : was.action === w.action || (ACTIONS[was.action] || {}).color ? +was.out || 0.2 : 0.2; }
 		if (w.action === was.action) ['run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'hz', 'rise', 'duty', 'bpm', 'through', 'in', 'out', 'value', 'target'].forEach(i => { if (was[i] !== undefined) w[i] = was[i]; });
 		tlRelease();
 		const into = blocks => {
-			const same = y => !y.w.by && y.w.action === w.action && (y.w.host || '') === (w.host || '') && JSON.stringify([y.w.part, y.w.color, y.w.pal || '', (y.w.maps || []).map(mapKey)]) === JSON.stringify([w.part, w.color, w.pal || '', (w.maps || []).map(mapKey)]);
+			const same = y => !y.w.by && y.w.action === w.action && (y.w.host || '') === (w.host || '') && JSON.stringify([y.w.part, y.w.color, y.w.pal || '', y.w.look || 0, (y.w.maps || []).map(mapKey)]) === JSON.stringify([w.part, w.color, w.pal || '', w.look || 0, (w.maps || []).map(mapKey)]);
 			const from = blocks.map(rowOf), i = Math.max(...from.map(y => s.tl.indexOf(y)));
 			let to = s.tl.find(y => same(y) && !from.includes(y) && y.ev.length + blocks.length <= LSTime.MAX_BLOCKS);
 			if (!to) { if (s.tl.length >= LSTime.MAX_ROWS && from.some(y => y.ev.some(e => !blocks.includes(e)))) { toast('No more than ' + LSTime.MAX_ROWS + ' rows', true); return false; } w.id = LSTime.newId(s.tl); to = { w, ev: [] }; if (from[0].o) to.o = from[0].o; if (from[0].vary) to.vary = JSON.parse(JSON.stringify(from[0].vary)); s.tl.splice(i + 1, 0, to); }

@@ -1700,7 +1700,7 @@ function segName(g) { return g.n || `Layer ${g.id + 1}`; }
 // effects in menu order, without the hidden ones (Settings) unless all
 function fxOptions(all) {
 	const hid = new Set(all ? [] : LSUI.get().hideFx || []);
-	return fxNames.map((n, i) => ({ n, i })).filter(o => o.n && !o.n.startsWith('RSVD') && o.n !== '-' && !/^LEDshift (Graph|Strobe|Sweep|Glow)$/.test(o.n) && (o.i === 0 || !hid.has(o.n)))
+	return fxNames.map((n, i) => ({ n, i })).filter(o => o.n && !o.n.startsWith('RSVD') && o.n !== '-' && !/^LEDshift (Graph|Strobe|Sweep|Glow|Hit)$/.test(o.n) && (o.i === 0 || !hid.has(o.n)))
 		.sort((a, b) => a.i === 0 ? -1 : b.i === 0 ? 1 : a.n.localeCompare(b.n));
 }
 let redrawLate = false; // a redraw waits while a value is being typed

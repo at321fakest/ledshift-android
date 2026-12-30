@@ -372,6 +372,42 @@
 		};
 	}
 	/*
+		A Solid color hit with a pattern: look = {c: how the gradient lies on the layer, b: how bright each LED is}, both {m: mode,
+		rep, sc: scale of the noise, spd: turns a second, ph: phase, step: phase added by each hit, mir, det: detail of the noise}; b also
+		{k: contrast, off: offset, val: of Solid, see: 0 = what plays below does not show in the dark parts}. HIT: the modes with what they start with.
+		hitBytes: the look of hit number count as the settings of the LEDshift Hit effect: {sx, ix, c1, c2, c3, b, d}, b and d in colors 2 and 3.
+		hit: these at ms over n LEDs: LED -> [how bright, its place in the gradient, null = the plain color]. The same as mode_lshit in
+		ledshift.cpp. It runs with the clock and not from the start of the hit, so short hits do not all look alike. noise: noise3 of lsgraph.js.
+	*/
+	const HIT = {
+		c: { ramp: { rep: 1, ph: 0, step: 0, spd: 0, mir: 0 }, noise: { sc: 3, spd: 0.3, step: 0.3, det: 0 }, solid: { ph: 0, step: 0.12, spd: 0 }, bright: {} },
+		b: { solid: { val: 1 }, ramp: { rep: 1, ph: 0, step: 0, spd: 0, mir: 0, k: 1, off: 0 }, noise: { sc: 3, spd: 0.3, step: 0.3, det: 0, k: 2, off: 0 } }
+	};
+	const HIT_C = ['', 'ramp', 'noise', 'solid', 'bright'], HIT_B = ['solid', 'ramp', 'noise'], topSpeed = noisy => noisy ? 3 : 2;
+	function hitBytes(look, count, grad) {
+		const byte = v => Math.max(0, Math.min(255, Math.round(v) || 0)), c = (look && look.c) || {}, b = (look && look.b) || {};
+		const cm = grad ? Math.max(1, HIT_C.indexOf(c.m)) : 0, bm = Math.max(0, HIT_B.indexOf(b.m));
+		const amount = (q, noisy) => byte(noisy ? (q.sc == null ? 3 : q.sc) * 12 : (q.rep == null ? 1 : q.rep) * 8), speed = (q, noisy) => byte(128 + 127 * (q.spd || 0) / topSpeed(noisy));
+		const phase = q => { const x = (q.ph || 0) + (q.step || 0) * (count || 0); return Math.round((x - Math.floor(x)) * 256) & 255; }, kind = (q, noisy) => noisy ? Math.max(0, Math.min(3, q.det | 0)) : q.mir ? 1 : 0;
+		return { sx: amount(c, cm === 2), ix: speed(c, cm === 2), c1: phase(c), c2: amount(b, bm === 2), c3: cm + 8 * kind(c, cm === 2),
+			b: [speed(b, bm === 2), phase(b), byte((b.k == null ? 1 : b.k) * 40)], d: [bm + 4 * kind(b, bm === 2), byte(128 + 127 * (b.off || 0)), byte((b.val == null ? 1 : b.val) * 255)] };
+	}
+	function hit(q, ms, n, noise) {
+		const fr = v => v - Math.floor(v), clip = v => Math.max(0, Math.min(1, v));
+		const half = (m, amount, speed, phase, kind, z) => { // m: 1 ramp, 2 noise, 3 solid
+			const wrap = m === 2 ? 4096e6 : 2e6, t = (((ms * Math.round((speed - 128) / 127 * topSpeed(m === 2) * 1000)) % wrap + wrap) % wrap) / 1e6;
+			if (m === 3) return () => fr(phase / 256 + t);
+			if (m === 1) return i => { const u = i / n * amount / 8 + phase / 256 + t, f = Math.floor(u); return kind && f & 1 ? 1 - (u - f) : u - f; };
+			return i => {
+				let sum = 0, all = 0;
+				for (let o = 0, a = 1, f = 1; o <= kind; o++, a *= 0.5, f *= 2) { sum += a * noise(i / n * amount / 12 * f, t * f, z + o * 7 + phase / 32); all += a; }
+				return clip(0.5 + (sum / all - 0.5) * 1.6);
+			};
+		};
+		const cm = q.c3 & 7, bm = q.d[0] & 3, color = cm && cm < 4 ? half(cm, q.sx, q.ix, q.c1, q.c3 >> 3, 3.5) : null, bright = bm ? half(bm, q.c2, q.b[0], q.b[1], q.d[0] >> 2, 61.5) : null;
+		return i => { const m = bright ? clip((bright(i) - 0.5) * q.b[2] / 40 + 0.5 + (q.d[1] - 128) / 127) : q.d[2] / 255; return [m, color ? color(i) : cm ? m : null]; };
+	}
+	/*
 		How bright the layer of segment g is, 0..1: what plays over it follows the brightness of the layer, and
 		is off with it. Of the segments a layer is made of that is the topmost one that is no mask: over its
 		steps the lowest one is all but dark.
@@ -545,6 +581,6 @@
 		if (r.ok) kept[base] = text;
 	}
 
-	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, sweep, glow, gain, tap, join, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
+	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, sweep, glow, HIT, hitBytes, hit, gain, tap, join, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
 });
 // AI: end
