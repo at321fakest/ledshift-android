@@ -3460,7 +3460,12 @@ function tlBind() {
 		const h = tlHit(px, py), v = h && h.v, own = v && tl.sel && tl.sel.v === v;
 		g = { px, sx: e.clientX, sy: e.clientY, x0: tl.x, top: gId('tlBox').scrollTop, h, on: false, how: !own ? 'pan' : h.at !== 'body' ? h.at : h.k ? 'step' : 'move', was: v && Object.assign({}, v), off: v ? px - xOf(LSTime.endOf(v)) : 0, b0: tl.x + px / tl.p };
 		if (tl.multi) { g.how = v && tl.multi.has(v) && tl.multi.get(v).has(h.k) ? 'all' : 'box'; g.py = py; }
-		else if (v && h.at === 'body') hold = setTimeout(() => { if (!g || g.on || tl.drag) return; g = null; if (navigator.vibrate) navigator.vibrate(20); multiOn(v, h.k); }, 450); // held: several at once
+		else if (!v || h.at === 'body') hold = setTimeout(() => { // held anywhere: several at once, and going on it draws a box
+			if (!g || g.on || tl.drag) return;
+			if (navigator.vibrate) navigator.vibrate(20);
+			multiOn(v, h && h.k);
+			Object.assign(g, { how: 'box', py, held: true });
+		}, 450);
 	};
 	c.onpointermove = e => {
 		if (!down.has(e.pointerId)) return;
@@ -3522,7 +3527,7 @@ function tlBind() {
 		g = null; tl.drag = null;
 		if (drag && drag.box) { tlDock(); return; }
 		if (drag) { songSoon(); tlDock(); tlPlay(); return; }
-		if (!q0 || q0.on || e.type !== 'pointerup') return;
+		if (!q0 || q0.on || q0.held || e.type !== 'pointerup') return;
 		if (tl.multi) { if (h && h.v) multiTap(h.v, h.k); return; }
 		if (!h) tlPick(null);
 		else if (h.at === 'name') { tlPick(null); openWidget(h.q.w); }
@@ -3713,7 +3718,7 @@ function multiDock(d, btn, back) {
 	const s = nowSong(), m = tl.multi, n = [...m.values()].reduce((x, k) => x + k.size, 0), top = d.appendChild(mk('div', 'top')), name = top.appendChild(mk('div'));
 	const every = () => { tl.multi = multiAll([].concat(...s.tl.map(q => q.ev))); tl.dirty = true; tlDock(); };
 	if (!n) {
-		name.append(mk('b', '', 'Select blocks'), mk('small', '', 'Tap them, or draw a box. Two fingers move the view'));
+		name.append(mk('b', '', 'Select blocks'), mk('small', '', 'Tap or draw a box. Two fingers move'));
 		btn(top, 'All', every); back(top);
 		btn(top, '✕', () => tlPick(null)).setAttribute('aria-label', 'Close');
 		return;
