@@ -113,6 +113,7 @@
 	function layout(sub) {
 		const L = root.LSMap;
 		if (sub.scene) return sub.scene.lay(sub.host);
+		if (sub.mode !== 'strip' && root.LSSpots && root.LSSpots[sub.host] && !(placed && sub.rings)) return { pts: placePts(root.LSPlace.arrange([{ host: sub.host, len: sub.len, pieces: [] }], null)), len: sub.len, kind: 'map' };
 		if (sub.mode !== 'strip' && placed && sub.rings) { // one controller alone, as it was placed
 			const items = root.LSPlace.arrange([{ host: sub.host, len: sub.len, pieces: sub.rings }], placed, sub.view);
 			return { pts: placePts(items), len: sub.len, kind: 'map' };

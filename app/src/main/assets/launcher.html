@@ -91,7 +91,7 @@ html.ls-soft .sw span, html.ls-soft .sw span::after { border-radius: 15px !impor
 .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; margin-left: 6px; }
 .bars i { width: 3px; background: var(--s4); }
 .bars i.on { background: var(--ok); }
-#addBtn { width: 100%; margin-top: 14px; min-height: 46px; background: none; border-style: dashed; color: var(--mut); }
+#addBtn, #nanoAdd { width: 100%; margin-top: 14px; min-height: 46px; background: none; border-style: dashed; color: var(--mut); }
 #addBox[hidden] { display: none; }
 .empty { color: var(--mut); padding: 18px 2px; }
 form { display: flex; gap: 8px; }
@@ -119,9 +119,11 @@ footer { margin-top: 28px; text-align: center; }
 
 <h2>Controllers <span id="status"></span></h2>
 <div id="list"></div>
+<div id="nano"></div>
 <div id="tests"></div>
 
 <button id="addBtn">+ Add by address</button>
+<div id="nanoBox" style="margin-top:10px" hidden><button id="nanoAdd">+ Add a Nanoleaf</button></div>
 <div id="addBox" hidden>
 	<h2>Add by address</h2>
 	<form id="add">
@@ -211,7 +213,7 @@ function load() {
 	return [];
 }
 // the pages offer these when controllers are linked (home.htm, linkCard)
-function tellApp() { if (app && app.setKnown) app.setKnown(JSON.stringify(devices.filter(d => d.ls).map(d => ({ host: d.host, name: d.name })))); }
+function tellApp() { if (app && app.setKnown) app.setKnown(JSON.stringify(devices.filter(d => d.ls).map(d => ({ host: d.host, name: d.name })).concat(nanos.map(t => ({ host: t.host, name: t.name }))))); }
 function save() { localStorage.setItem(KEY, JSON.stringify(devices)); tellApp(); }
 const idOf = d => d.mac || d.host;
 
@@ -465,9 +467,9 @@ const TESTS = [
 	{ host: 'testring', name: 'Test Ring', about: '230 LEDs, three rings like the Ring' },
 	{ host: 'testwall', name: 'Test Wall', about: '300 LEDs, a left and a right half' }
 ];
-TESTS.forEach(t => {
+function addRow(t, to) {
 	const row = el('div', 'row'), line = el('div', 'line'), go = el('button', 'open'), more = el('button', 'more', '⋯'), box = el('div');
-	go.append(el('span', 'dot ok'), el('span', 'nm', t.name), el('span', 'meta', 'in the app'));
+	go.append(el('span', 'dot ok'), el('span', 'nm', t.name), el('span', 'meta', t.nano ? t.n + ' panels' : 'in the app'));
 	more.setAttribute('aria-label', 'More for the ' + t.name);
 	t.frame = el('iframe', 'strip');
 	t.frame.src = 'http://' + t.host + '/strip';
@@ -475,13 +477,16 @@ TESTS.forEach(t => {
 	go.onclick = box.onclick = () => open(t, '/ls');
 	more.onclick = () => openTest(t);
 	line.append(go, more); box.appendChild(t.frame); row.append(line, box);
-	$('tests').appendChild(row);
-});
+	$(to).appendChild(row);
+}
+TESTS.forEach(t => addRow(t, 'tests'));
 function openTest(t) {
 	const card = $('sheet').firstChild, go = el('div', 'go');
 	card.textContent = '';
 	card.appendChild(el('h3', '', t.name));
-	card.appendChild(el('div', 'mut', 'In the app only · ' + t.about));
+	if (t.nano) card.appendChild(el('div', 'note', t.n + ' panels, one pixel each. This phone sends their colors, so they only follow LEDshift while the app is open; then they go back to their own effect.'));
+	else card.appendChild(el('div', 'mut', 'In the app only · ' + t.about));
+	if (!t.nano)
 	card.appendChild(el('div', 'note', 'Try layers, drivers, looks and Play without a controller. LEDshift layers are exact; WLED effects are recordings, so only their speed and colors follow you.'));
 	[['Layers', '/ls'], ['Play', '/perform'], ['Nodes', '/nodes'], ['Map', '/map'], ['Start over…', '/']].forEach(([n, p], i) => {
 		const b = el('button', i === 0 ? 'pri' : '', n);
@@ -489,13 +494,47 @@ function openTest(t) {
 		go.appendChild(b);
 	});
 	card.appendChild(go);
+	if (t.nano) { const rm = el('button', '', 'Remove'); rm.onclick = () => { if (!confirm('Remove ' + t.name + '? Its layers and looks in LEDshift go too.')) return; app.nanoForget(t.host); $('sheet').hidden = true; drawNano(); }; card.appendChild(rm); }
 	const close = el('button', '', 'Close');
 	close.onclick = () => { $('sheet').hidden = true; };
 	card.appendChild(close);
 	$('sheet').hidden = false;
 }
+/*
+	Nanoleaf panels that this phone is paired with. The app looks for others and answers with lsNano(): {found: {ip, name}},
+	{paired: ...} or {error: why}.
+*/
+let nanos = [];
+function drawNano() {
+	$('nano').textContent = '';
+	try { nanos = JSON.parse(app && app.nanoList ? app.nanoList() : '[]').map(q => Object.assign(q, { nano: true })); } catch (e) { nanos = []; }
+	nanos.forEach(t => addRow(t, 'nano'));
+	$('nanoBox').hidden = !(app && app.nanoList);
+	tellApp();
+}
+let nanoSay = null; // the open pairing sheet takes the answers
+function addNano() {
+	const card = $('sheet').firstChild, list = el('div', 'go'), note = el('div', 'mut', 'Looking for panels…'), ip = el('input'), hosts = {};
+	card.textContent = '';
+	card.append(el('h3', '', 'Add a Nanoleaf'), el('div', 'note', '1. Hold the power button on the controller of the panels for 5 to 7 seconds, until its light flashes.\n2. Tap Pair within half a minute.'), list, note);
+	card.children[1].style.whiteSpace = 'pre-line';
+	const pair = (at, b) => { if (b) { b.disabled = true; b.textContent = 'Pairing…'; } note.textContent = 'Pairing…'; app.nanoPair(at); };
+	nanoSay = m => {
+		if (m.found && !hosts[m.found.ip]) { const b = hosts[m.found.ip] = el('button', 'pri', 'Pair ' + m.found.name); b.onclick = () => pair(m.found.ip, b); list.appendChild(b); note.textContent = ''; }
+		if (m.error) { note.textContent = m.error; Object.keys(hosts).forEach(k => { hosts[k].disabled = false; if (hosts[k].textContent === 'Pairing…') hosts[k].textContent = 'Pair again'; }); }
+		if (m.paired) { nanoSay = null; $('sheet').hidden = true; drawNano(); }
+	};
+	ip.placeholder = 'Or type its address, 192.168.…'; ip.inputMode = 'decimal'; ip.setAttribute('aria-label', 'Address of the Nanoleaf');
+	const by = el('button', '', 'Pair with this address'); by.onclick = () => { if (/^\d+\.\d+\.\d+\.\d+$/.test(ip.value.trim())) pair(ip.value.trim()); else note.textContent = 'An address looks like 192.168.50.40.'; };
+	const close = el('button', '', 'Close'); close.onclick = () => { nanoSay = null; $('sheet').hidden = true; };
+	card.append(ip, by, close);
+	$('sheet').hidden = false;
+	setTimeout(() => { if (nanoSay && !Object.keys(hosts).length && note.textContent === 'Looking for panels…') note.textContent = 'None found yet. Is the phone in the same WiFi?'; }, 9000);
+	app.nanoFind();
+}
+window.lsNano = m => { if (nanoSay) nanoSay(m); };
 addEventListener('message', e => {
-	const t = TESTS.find(x => x.frame.contentWindow === e.source);
+	const t = TESTS.concat(nanos).find(x => x.frame.contentWindow === e.source);
 	if (!t || !e.data) return;
 	const mine = lookGet();
 	if (e.data.type === 'ls-ready') t.frame.contentWindow.postMessage({ type: 'ls-look', look: mine }, '*');
@@ -548,8 +587,9 @@ $('add').onsubmit = ev => {
 	$('addr').value = '';
 };
 
+$('nanoAdd').onclick = addNano;
 applyLook(lookGet());
-tellApp();
+drawNano();
 const m = /#err=([^&]*)/.exec(location.hash);
 if (m) showErr("Couldn't reach " + decodeURIComponent(m[1]) + '. Check that it is powered and on the same WiFi.');
 if (app) $('ver').textContent = 'LEDshift app ' + app.version();

@@ -62,6 +62,7 @@
 				if (rings) return LSMap.samplePolyline(tilted ? LSMap.ringLampPoints({ view, r: 1 }, k, cnt) : LSMap.ringLampPoints({ view: 'flat', r: 1 - 0.6 * k / Math.max(3, n) }, 0, cnt), cnt).map(q => [q[0], q[1]]);
 				return Array.from({ length: cnt }, (_, i) => [2 * (p.a + i + 0.5) / h.len - 1, 0]);
 			});
+			if (root.LSSpots && root.LSSpots[h.host]) ps.forEach((p, k) => { raw[k] = root.LSSpots[h.host].slice(p.a, p.b); }); // panels are where they hang
 			if (!raw.length) return;
 			const b = span([].concat(...raw));
 			if (y == null) y = (b[1] - b[3]) / 2;

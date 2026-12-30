@@ -2566,8 +2566,8 @@ function lightView(box, over, mark) {
 		const sc = LSLive.scene(art, on.map(c => ({ host: c.host, len: count(c), pieces: ringsOf(c) || [[0, count(c), '']] })), { maxH: tall, view });
 		live.push(sc, ...sc.subs.map(s => Object.assign(s, { over: over && ((i, col) => over(s.host, i, col)) }))); // the scene stops its own; twice does no harm
 	} else on.forEach(c => {
-		const r = ringsOf(c);
-		if (!r || (on.length > 1 && r.length < 3)) return; // two pieces next to other fixtures are strips
+		const spots = window.LSSpots && LSSpots[c.host], r = spots ? null : ringsOf(c);
+		if (!spots && (!r || (on.length > 1 && r.length < 3))) return; // two pieces next to other fixtures are strips
 		if (!art.isConnected) box.append(art);
 		const cv = art.appendChild(mk('canvas'));
 		live.push(LSLive.attach(cv, c.host, { len: count(c), rings: r, maxH: tall, view }));

@@ -41,6 +41,9 @@ class MainActivity : Activity() {
 	private val file by lazy { SongFile(this) { plays -> runOnUiThread { songPlays = plays; keepAwake() } } }
 	private var songPlays = false
 	private var onPlayPage = false
+	private val nano by lazy { Nanoleafs(this) { o -> if (onLauncher) web.evaluateJavascript("window.lsNano && lsNano($o)", null) } }
+	/** Controllers that are played inside the app: the test ones and Nanoleaf panels. */
+	private fun inApp(host: String?) = host in TEST_HOSTS || nano.has(host)
 	private val song by lazy { SongWatcher(this, file) }
 	private val prefs by lazy { getSharedPreferences("ledshift", MODE_PRIVATE) }
 
@@ -148,7 +151,8 @@ class MainActivity : Activity() {
 	override fun onPause() { inside.stop(); mic.stopAll(); web.onPause(); super.onPause() }
 
 	// what a song sets off comes from the page on the screen, so neither goes on without the other
-	override fun onStop() { file.pause(); super.onStop() }
+	override fun onStop() { file.pause(); nano.awake(false); super.onStop() }
+	override fun onStart() { super.onStart(); nano.awake(true) }
 
 	@Volatile private var insideWanted = false // from the phone's own sound rather than the mic
 	@Volatile private var insideWait = false
@@ -170,6 +174,7 @@ class MainActivity : Activity() {
 
 	override fun onDestroy() {
 		mic.stopAll()
+		nano.close()
 		file.end()
 		finder.close()
 		web.destroy()
@@ -217,11 +222,11 @@ class MainActivity : Activity() {
 
 		/** What a test controller ([name]: one of TEST_HOSTS) remembers (its state and files), as one text; empty = start over. */
 		@JavascriptInterface fun testLoad(name: String): String {
-			if (name !in TEST_HOSTS) return ""
+			if (!inApp(name)) return ""
 			return synchronized(TEST_HOSTS) { try { java.io.File(filesDir, "$name.json").readText() } catch (_: java.io.IOException) { "" } }
 		}
 		@JavascriptInterface fun testSave(name: String, text: String) {
-			if (name !in TEST_HOSTS || text.length > TEST_MAX) return
+			if (!inApp(name) || text.length > TEST_MAX) return
 			val f = java.io.File(filesDir, "$name.json")
 			synchronized(TEST_HOSTS) { try { if (text.isEmpty()) f.delete() else f.writeText(text) } catch (_: java.io.IOException) {} }
 		}
@@ -229,6 +234,13 @@ class MainActivity : Activity() {
 		/** The controllers the launcher knows, [{host, name}], for the pages to offer when linking. */
 		@JavascriptInterface fun setKnown(json: String) { if (onLauncher && json.length < 20_000) prefs.edit().putString("known", json).apply() }
 		@JavascriptInterface fun known(): String = prefs.getString("known", null) ?: "[]"
+
+		/** Nanoleaf panels: the paired ones [{host, name, n, spots: [[x, y], ...]}], looking for others, pairing, forgetting, and colors for one (base64, RGB a panel). */
+		@JavascriptInterface fun nanoList(): String = nano.pages()
+		@JavascriptInterface fun nanoFind() { if (onLauncher) nano.find() }
+		@JavascriptInterface fun nanoPair(ip: String) { if (onLauncher && HOST_RE.matches(ip) && isLocalHost(ip)) nano.pair(ip) }
+		@JavascriptInterface fun nanoForget(host: String) { if (onLauncher) { nano.forget(host); if (host.startsWith("nanoleaf-") && host.all { it.isLetterOrDigit() || it == '-' }) java.io.File(filesDir, "$host.json").delete() } }
+		@JavascriptInterface fun nanoFrame(host: String, rgb: String) { try { nano.frame(host, android.util.Base64.decode(rgb, android.util.Base64.DEFAULT)) } catch (_: IllegalArgumentException) {} }
 
 		@JavascriptInterface fun version(): String = versionName()
 
@@ -312,7 +324,7 @@ class MainActivity : Activity() {
 		 * them plays the controller, so only the files themselves are asked for here.
 		 */
 		override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
-			if (req.url.host !in TEST_HOSTS) return null
+			if (!inApp(req.url.host)) return null
 			val path = (req.url.path ?: "/").trim('/')
 			val name = when {
 				path.isEmpty() || !RING_FILE.matches(path) -> "index.htm" // the classic WLED pages are not in it
