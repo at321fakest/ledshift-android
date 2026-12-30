@@ -81,6 +81,9 @@ class SongFile(private val activity: Activity, private val onPlay: (Boolean) -> 
 	/** What FileEars made of a file, in base64. */
 	fun ears(id: String): String = if (!ID.matches(id)) "" else try { Base64.encodeToString(File(dir, "$id.ears").readBytes(), Base64.NO_WRAP) } catch (_: IOException) { "" }
 
+	/** What DrumBands made of it, in base64; "" for a file from before there were any, until it is opened again. */
+	fun drums(id: String): String = if (!ID.matches(id)) "" else try { Base64.encodeToString(File(dir, "$id.drums").readBytes(), Base64.NO_WRAP) } catch (_: IOException) { "" }
+
 	/** A file that was picked: kept, read and opened. */
 	fun add(uri: Uri) = start { me ->
 		dir.mkdirs()
@@ -97,8 +100,10 @@ class SongFile(private val activity: Activity, private val onPlay: (Boolean) -> 
 			}
 			val (title, artist) = names(src, fileName(uri))
 			val out = ByteArrayOutputStream()
-			val o = unpack(src, Song(id, title, artist, 0, 0.0, 0.0), out, me)
+			val hits = ByteArrayOutputStream()
+			val o = unpack(src, Song(id, title, artist, 0, 0.0, 0.0), out, hits, me)
 			File(dir, "$id.ears").writeBytes(out.toByteArray())
+			File(dir, "$id.drums").writeBytes(hits.toByteArray())
 			synchronized(lock) {
 				// the same song again takes the place of the one before
 				list.filter { it.title == title && it.artist == artist && abs(it.ms - o.song.ms) < 1000 }.forEach { erase(it.id) }
@@ -111,7 +116,9 @@ class SongFile(private val activity: Activity, private val onPlay: (Boolean) -> 
 	fun open(id: String) {
 		val s = synchronized(lock) { if (open?.song?.id == id) return; list.find { it.id == id } } ?: return
 		start { me ->
-			val o = unpack(File(dir, "$id.src"), s, null, me)
+			val hits = if (File(dir, "$id.drums").exists()) null else ByteArrayOutputStream()
+			val o = unpack(File(dir, "$id.src"), s, if (hits != null) ByteArrayOutputStream() else null, hits, me).let { if (hits != null) Open(s, it.rate, it.channels, it.frames) else it }
+			if (hits != null) File(dir, "$id.drums").writeBytes(hits.toByteArray())
 			synchronized(lock) { open = o; at = 0; list = listOf(s) + list.filter { it.id != id }; write() }
 		}
 	}
@@ -134,7 +141,7 @@ class SongFile(private val activity: Activity, private val onPlay: (Boolean) -> 
 		work.execute { synchronized(lock) { list = list.filter { it.id != id }; erase(id); write() } }
 	}
 
-	private fun erase(id: String) { File(dir, "$id.src").delete(); File(dir, "$id.ears").delete() }
+	private fun erase(id: String) { File(dir, "$id.src").delete(); File(dir, "$id.ears").delete(); File(dir, "$id.drums").delete() }
 
 	private fun start(what: (Int) -> Unit) {
 		val me = ++job
@@ -164,8 +171,8 @@ class SongFile(private val activity: Activity, private val onPlay: (Boolean) -> 
 		return named(t, a, name)
 	}
 
-	/** Turns [src] into plain samples in [pcm] and, with [ears], into frames for the beat. */
-	private fun unpack(src: File, s: Song, ears: ByteArrayOutputStream?, me: Int): Open {
+	/** Turns [src] into plain samples in [pcm] and, with [ears], into frames for the beat and, in [hits], for the drums. */
+	private fun unpack(src: File, s: Song, ears: ByteArrayOutputStream?, hits: ByteArrayOutputStream?, me: Int): Open {
 		val ex = MediaExtractor()
 		var codec: MediaCodec? = null
 		try {
@@ -209,7 +216,7 @@ class SongFile(private val activity: Activity, private val onPlay: (Boolean) -> 
 					if (info.size > 0) {
 						val b = c.getOutputBuffer(i)!!
 						b.position(info.offset); b.limit(info.offset + info.size)
-						if (ears != null && ear == null) ear = FileEars(rate, ears)
+						if (ears != null && ear == null) ear = FileEars(rate, ears, hits)
 						frames += plain(b.slice().order(ByteOrder.nativeOrder()), channels, float, out, ear)
 						if (frames > (MAX_S + 60L) * rate) throw IOException("too long")
 						if (us > 0) busy = min(99L, info.presentationTimeUs * 100 / us).toInt().coerceAtLeast(0)

@@ -284,6 +284,7 @@ class MainActivity : Activity() {
 		@JavascriptInterface fun songClose() = runOnUiThread { file.close() }
 		@JavascriptInterface fun songDrop(id: String) = runOnUiThread { file.drop(id) }
 		@JavascriptInterface fun songEars(id: String): String = file.ears(id)
+		@JavascriptInterface fun songDrums(id: String): String = file.drums(id)
 
 		/** {"on":streaming,"want":switched on,"perm":allowed,"lv":[six levels 0..1]} */
 		@JavascriptInterface fun micState(): String {

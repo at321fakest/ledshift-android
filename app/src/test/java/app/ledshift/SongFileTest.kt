@@ -52,6 +52,13 @@ class SongFileTest {
 		val out = ByteArrayOutputStream()
 		plain(ByteBuffer.wrap(File(raw!!).readBytes()).order(ByteOrder.LITTLE_ENDIAN), 1, false, out.let { java.io.OutputStream.nullOutputStream() }, FileEars(44100, out))
 		val got = out.toByteArray()
+		val hits = ByteArrayOutputStream()
+		plain(ByteBuffer.wrap(File(raw).readBytes()).order(ByteOrder.LITTLE_ENDIAN), 1, false, java.io.OutputStream.nullOutputStream(), FileEars(44100, ByteArrayOutputStream(), hits))
+		val drums = File(System.getenv("EARS_WANT") + ".drums").readBytes()
+		val mine = hits.toByteArray()
+		assertEquals(drums.size, mine.size)
+		println("worst difference of the drums " + drums.indices.maxOf { abs((drums[it].toInt() and 255) - (mine[it].toInt() and 255)) })
+		assertTrue(drums.indices.all { abs((drums[it].toInt() and 255) - (mine[it].toInt() and 255)) <= 2 })
 		assertEquals(want.size, got.size)
 		var worst = 0
 		for (i in 0 until got.size / 8) { for (k in 0 until 3) worst = maxOf(worst, abs(row(got, i, k) - row(want, i, k))); for (k in 6..7) worst = maxOf(worst, abs((got[i * 8 + k].toInt() and 255) - (want[i * 8 + k].toInt() and 255))) }

@@ -197,6 +197,7 @@ body.editing #board { touch-action: pan-y; }
 .ms { display: grid; grid-template-columns: auto minmax(0, 1fr) 62px auto; gap: 10px; align-items: center; } .ms .cap { color: var(--mut); font-size: 12px; } .ms input[type=number] { width: 100%; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); color: var(--tx); padding: 0 4px; text-align: center; font-size: 14px; }
 .opts > label, .plist .opts > label { display: grid; justify-content: stretch; gap: 4px; min-width: 0; } .opts .cap { color: var(--mut); font-size: 12px; } .opts select, .opts input { width: 100%; min-width: 0; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); color: var(--tx); padding: 0 2px 0 8px; font-size: 13px; }
 #tlDock .dots { width: 44px; flex: none; appearance: none; -webkit-appearance: none; text-align: center; text-align-last: center; font-size: 18px; padding: 0; }
+.drum { display: grid; gap: 8px; padding: 6px 0 10px; border-bottom: 1px solid var(--line); } .plist .drum label { justify-content: flex-start; gap: 10px; } .drum label span { margin-left: auto; color: var(--mut); font-size: 13px; }
 .addl { display: flex; gap: 6px; align-items: center; } .addl select { flex: 1 1 0; min-width: 0; } .addl input { flex: none; width: 44px; height: 44px; padding: 4px; border-radius: 10px; border: 1px solid var(--line); background: var(--s1); } .addl button { flex: none; width: 40px; justify-content: center; padding: 0; }
 .plist .more { justify-content: center; border-style: dashed; margin-bottom: 8px; }
 .plist p { margin: 0; color: var(--mut); font-size: 13px; }
@@ -2910,11 +2911,11 @@ function fileTick() {
 	// a song in a music app that is also here as a file has the sound of the file
 	const f = songSt && songSt.t ? shelf.list.find(x => !waveGone.has(x.id) && (songSt.file ? x.id === songSt.file : LSSong.same({ t: x.t, a: x.a, d: x.d / 1000 }, songSt))) : null, id = f ? f.id : '';
 	if (!f) { waveHeard(); return; }
-	if (wave && wave.id === id) return;
+	if (wave && wave.id === id) { if (!wave.five && isFile() && shelf.busy < 0 && !wave.asked) { wave.asked = true; wave.five = LSSong.five(id); } return; }
 	const b = f && LSSong.ears(id);
 	if (!b) { waveGone.add(id); return; }
 	if (ear) listen(false);
-	wave = Object.assign(LSBeat.unpack(b), { id, fps: f.fps, first: f.first });
+	wave = Object.assign(LSBeat.unpack(b), { id, fps: f.fps, first: f.first, five: LSSong.five(id) });
 	tlDraw();
 	if (!song.bpm) fileGrid();
 }
@@ -2922,7 +2923,7 @@ function fileTick() {
 	The sound of a song in a music app, which Android gives to no other app: what the mic heard of it while Listen was
 	on, at its place in the song: how loud, how much bass, and the hits. Kept in the browser.
 */
-const HEARD_FPS = 43, HEARD_KEEP = 30, HEARD_KEY = 'lsHeard'; // columns a second; songs kept
+const HEARD_FPS = 43, HEARD_KEEP = 24, HEARD_KEY = 'lsHeard'; // columns a second; songs kept
 let heard = null, heardT = 0; // the wave of the song now; when it was kept
 const heardRead = () => { try { const l = JSON.parse(localStorage.getItem(HEARD_KEY)); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
 function waveHeard() {
@@ -2930,11 +2931,12 @@ function waveHeard() {
 	if (heard && heard.k !== k) { heardSave(); lastHeard = heard; heard = null; }
 	if (k && !heard) {
 		const n = Math.ceil(Math.min(1200, songSt.d || 600) * HEARD_FPS), was = heardRead().find(x => x.k === k);
-		heard = { id: 'mic', k, loud: new Float32Array(n), bass: new Float32Array(n), hits: new Float32Array(n), bands: Array.from({ length: n }, () => [0, 0, 0]), fps: HEARD_FPS, first: 0, n: 0, top: 0.01 };
+		heard = { id: 'mic', k, loud: new Float32Array(n), bass: new Float32Array(n), hits: new Float32Array(n), five: new Uint8Array(n * 5), fps: HEARD_FPS, first: 0, n: 0, top: 0.01 };
 		if (was) try {
-			const b = atob(was.v), m = was.h ? b.length / 3 : b.length / 2, top = +was.top || 1;
-			for (let i = 0; i < m && i < n; i++) { heard.loud[i] = b.charCodeAt(i) / 255 * top; heard.bass[i] = b.charCodeAt(m + i) / 255 * top; heard.hits[i] = was.h ? b.charCodeAt(2 * m + i) / 85 : heard.loud[i]; }
-			heard.top = top; heard.n = heard.kept = 1;
+			const b = atob(was.v), m = b.length / (was.h === 2 ? 7 : was.h ? 3 : 2), top = +was.top || 1;
+			for (let i = 0; i < m && i < n; i++) { heard.loud[i] = b.charCodeAt(i) / 255 * top; heard.bass[i] = b.charCodeAt(m + i) / 255 * top; heard.hits[i] = was.h === 1 ? b.charCodeAt(2 * m + i) / 85 : heard.loud[i]; }
+			if (was.h === 2) { for (let i = 0; i < m && i < n; i++) { let h = 0; for (let j = 0; j < 5; j++) h += heard.five[i * 5 + j] = b.charCodeAt((2 + j) * m + i); heard.hits[i] = h / 200; } } else heard.five = null; // from before there were drums
+			heard.top = top; heard.n = heard.kept = 1; heard.d = songSt.d;
 		} catch (e) {}
 	}
 	const w = heard && heard.n ? heard : null;
@@ -2947,9 +2949,9 @@ function heardPut(f, t, rate, since) {
 		const at = t - (f.length - 1 - i) * 1000 / rate, k = Math.floor((songSt.pos + (at - songSt.at) / 1000 + LSSong.prefs().nudge / 1000) * HEARD_FPS);
 		if (at < since || !(k >= 0 && k < heard.loud.length)) return;
 		const hit = q[0] + q[1] + q[2], all = q.length > 4 ? Math.max(1e-4, q[3]) : hit, low = q.length > 4 ? q[4] : q[0];
-		if (heard.last !== k) { heard.last = k; heard.loud[k] = heard.bass[k] = heard.hits[k] = 0; heard.bands[k] = [0, 0, 0]; heard.full = heard.full || {}; heard.full[Math.floor(k / HEARD_FPS)] = 1; } // heard again: the new one counts
+		if (heard.last !== k) { heard.last = k; heard.loud[k] = heard.bass[k] = heard.hits[k] = 0; if (q.length > 9) { if (!heard.five) heard.five = new Uint8Array(heard.loud.length * 5); heard.five.fill(0, k * 5, k * 5 + 5); } } // heard again: the new one counts
 		heard.loud[k] = Math.max(heard.loud[k], all); heard.bass[k] = Math.max(heard.bass[k], low); heard.hits[k] = Math.max(heard.hits[k], hit);
-		for (let j = 0; j < 3; j++) heard.bands[k][j] = Math.max(heard.bands[k][j], q[j]);
+		if (q.length > 9) { let h = 0; for (let j = 0; j < 5; j++) h += heard.five[k * 5 + j] = Math.max(heard.five[k * 5 + j], q[5 + j]); heard.hits[k] = h / 200; }
 		heard.top = Math.max(heard.top, all); heard.d = songSt.d; heard.n++;
 	});
 	if (performance.now() - heardT > 15000) heardSave();
@@ -2960,8 +2962,9 @@ function heardSave() {
 	heard.kept = heard.n;
 	let v = '';
 	[heard.loud, heard.bass].forEach(l => l.forEach(q => { v += String.fromCharCode(q > 0 ? Math.max(1, Math.round(Math.min(1, q / heard.top) * 255)) : 0); }));
-	heard.hits.forEach(q => { v += String.fromCharCode(Math.round(Math.min(3, q) * 85)); });
-	const l = [{ k: heard.k, top: heard.top, h: 1, v: btoa(v) }].concat(heardRead().filter(x => x.k !== heard.k)).slice(0, HEARD_KEEP);
+	if (heard.five) for (let j = 0; j < 5; j++) for (let i = j; i < heard.five.length; i += 5) v += String.fromCharCode(heard.five[i]);
+	else heard.hits.forEach(q => { v += String.fromCharCode(Math.round(Math.min(3, q) * 85)); });
+	const l = [{ k: heard.k, top: heard.top, h: heard.five ? 2 : 1, v: btoa(v) }].concat(heardRead().filter(x => x.k !== heard.k)).slice(0, HEARD_KEEP);
 	while (l.length) try { localStorage.setItem(HEARD_KEY, JSON.stringify(l)); return; } catch (e) { l.pop(); } // full: the oldest goes
 }
 // ---------- the map of a song ----------
@@ -2999,7 +3002,7 @@ async function songMap(sure) {
 		return;
 	}
 	if (canRead()) { if (!song.bpm) await fileGrid(); mapDone(); return; }
-	if (heardPart(wave) >= STUDY_ALL && (song.bpm || wave.full)) { mapDone(); return; }
+	if (heardPart(wave) >= STUDY_ALL && (song.bpm || wave.five)) { mapDone(); return; }
 	if (!LSBeat.ears()) { toast('Studying a song needs the LEDshift app'); return; }
 	study = LSSong.keyOf(song);
 	if (!ear) listen(true);
@@ -3008,16 +3011,18 @@ async function songMap(sure) {
 	tlSay();
 }
 /*
-	The grid of song s from all that was heard of it since the page opened (its bands are not kept for longer), as exact as
-	from a file. A grid it had keeps its bars, and half or double the tempo when there are actions on it.
+	The grid of song s from all that was heard of it, as exact as from a file. A grid it had keeps its bars, and half or double the tempo when there are actions on it.
 */
 async function gridHeard(w, s) {
-	if (!w || w.fr || !w.full || !w.d || Object.keys(w.full).length < w.d * 0.8) return s;
+	if (!w || w.fr || !w.five || !w.d) return s;
+	const n = w.loud.length, bands = Array.from({ length: n }, (_, i) => LSBeat.three(w.five, i));
+	let c = 0; for (let i = 0; i < n; i++) if (w.loud[i] > 0) c++;
+	if (c < w.d * w.fps * 0.7) return s;
 	let r = null;
-	try { r = await LSBeat.whole(w.bands, w.fps, w.loud, w.bass, q => { gridSay = 'Reading the beat… ' + Math.round(q * 100) + '%'; tlSay(); return new Promise(f => setTimeout(f, 0)); }); } catch (e) {}
+	try { r = await LSBeat.whole(bands, w.fps, w.loud, w.bass, q => { gridSay = 'Reading the beat… ' + Math.round(q * 100) + '%'; tlSay(); return new Promise(f => setTimeout(f, 0)); }); } catch (e) {}
 	gridSay = '';
 	if (!r || (s.bpm && r.sure < 0.5)) return s;
-	const b0 = r.b0 + 0.5 / w.fps - 0.005; // a column is as wide as its frames are apart
+	const half = LSBeat.halfOff(Object.assign({}, w, { first: 0.5 / w.fps }), r, w.d) ? 30 / r.bpm : 0, b0 = r.b0 + 0.5 / w.fps - 0.005 + half; // a column is as wide as its frames are apart
 	if (s.bpm && s.tl.length) [2, 0.5].forEach(k => { if (Math.abs(s.bpm * k / r.bpm - 1) < 0.02) r.bpm /= k; });
 	const l = 60 / r.bpm;
 	return LSSong.exact(s, r.bpm, s.bpm ? b0 + Math.round((s.b0 - b0) / l) * l : b0);
@@ -3074,6 +3079,74 @@ function partMenu(p, x, y) {
 	});
 }
 
+// ---------- the drums of a song as blocks ----------
+/*
+	Kick, snare and hi-hat (LSBeat.drums) as three rows, each with a light and an action of its own. What was found stays
+	with the song's sound only; the rows are rows like any other. Done again, the rows it made are filled anew.
+*/
+const DRUMS = [['kick', 'Kick', 0.5], ['snare', 'Snare', 0.5], ['hat', 'Hi-hat', 0.25]]; // [in LSBeat.drums, name of the row, beats a hit stays]
+function drumsNow() {
+	const w = wave;
+	if (!w || !w.five || isFree() || !song.bpm) return null;
+	return LSBeat.drums(w, { bpm: song.bpm, b0: song.b0 }, songSt.d, song.parts);
+}
+function songDrums() {
+	if (isFree()) { toast('Drums need a song'); return; }
+	if (!song.bpm) { toast('First a beat grid: tap Read or Study the song'); return; }
+	if (canRead() && !wave.five) { toast(isFile() ? 'This file is being read once more. Try again in a moment' : 'Load this file once more from the song menu: it was read before there was drum detection', true); return; }
+	if (!canRead() && heardPart(wave) < STUDY_ALL) { toast('Study the song first: the drums are found in what was heard'); return; }
+	const found = drumsNow();
+	if (!found || !DRUMS.some(([k]) => found[k].length)) { toast('No steady drums found in this song', true); return; }
+	const places = pickPlaces(), lights = places.filter(p => p[1] !== 'all'), sel = tl.lastDrums || DRUMS.map(([k], i) => ({ at: (lights[i] || lights[lights.length - 1] || places[0])[1], k: 'act:flash', color: ['#ff6ac6', '#ffffff', '#00d0d4'][i], on: found[k].length > 0 }));
+	const body = sheetForm('Drums as actions', closeForm, 'Cancel'), ok = mk('button', 'on'), blank = () => ({ id: '', type: 'button', auto: 1, label: '', mode: 'key', maps: [] });
+	const hits = l => l.reduce((n, x) => n + Math.round((x.e - x.b) / x.r + 0.49), 0);
+	let part = -1;
+	const draw = () => {
+		body.innerHTML = '';
+		DRUMS.forEach(([k, name], i) => {
+			const q = sel[i], d = body.appendChild(mk('div', 'drum')), l = d.appendChild(mk('label')), c = mk('input'), n = hits(found[k]);
+			c.type = 'checkbox'; c.checked = q.on && n > 0; c.disabled = !n; c.onchange = () => { q.on = c.checked; draw(); };
+			l.append(c, mk('b', '', name), mk('span', '', n ? n + ' hits' : 'not found'));
+			if (!c.checked) return;
+			const r = d.appendChild(mk('div', 'addl')), items = pickItems(blank(), q.at, 0).filter(x => x.act ? ACTIONS[x.act].held : true);
+			if (!items.some(x => x.k === q.k)) q.k = items[0].k;
+			r.appendChild(groupSel(places, q.at, name + ', where', v => { q.at = v; draw(); }));
+			r.appendChild(groupSel(items.map(x => [x.g, x.k, x.n]), q.k, name + ', what', v => { q.k = v; draw(); }));
+			if (/^act:(flash|strobe|wipe|comet)$/.test(q.k)) { const col = mk('input'); col.type = 'color'; col.value = q.color; col.setAttribute('aria-label', name + ', color'); col.oninput = () => { q.color = col.value; }; r.appendChild(col); }
+		});
+		if (song.parts.length) { const two = body.appendChild(mk('div', 'opts')), d = two.appendChild(mk('label')), s = mk('select'); d.append(mk('span', 'cap', 'In'), s); s.add(new Option('The whole song', -1)); song.parts.forEach((p, i) => s.add(new Option(p.n || 'Part ' + (i + 1), i))); s.value = part; s.onchange = () => { part = +s.value; draw(); }; }
+		const n = DRUMS.filter(([k], i) => sel[i].on && found[k].length).length;
+		ok.disabled = !n; ok.textContent = n ? `Make ${n} row${n > 1 ? 's' : ''}` : 'Pick a drum';
+	};
+	ok.onclick = () => {
+		const s = song, from = part < 0 ? 0 : s.parts[part].b, to = part < 0 ? Infinity : part + 1 < s.parts.length ? s.parts[part + 1].b : Infinity;
+		tl.lastDrums = sel;
+		tlMark();
+		let first = null, cut = false;
+		DRUMS.forEach(([k, name, len], i) => {
+			const q = sel[i];
+			if (!q.on || !found[k].length) return;
+			const w = blank();
+			pickTake(w, 'maps', 0, pickItems(blank(), q.at, 0).find(x => x.k === q.k));
+			if (!w.action) w.mode = 'key';
+			w.label = name;
+			if (w.action && ACTIONS[w.action].color) { w.color = q.color; w.out = w.action === 'comet' ? 0 : k === 'hat' ? 0.05 : 0.12; }
+			let row = s.tl.find(x => x.w.label === name);
+			if (!row && s.tl.length >= LSTime.MAX_ROWS) { cut = true; return; }
+			const old = row ? row.ev.filter(v => part >= 0 && (LSTime.startOf(v, LSTime.count(v) - 1) < from - 1e-6 || v.b >= to - 1e-6)) : []; // of other parts
+			const ev = found[k].map(x => { const a = Math.max(x.b, x.b + Math.ceil((from - x.b) / x.r - 1e-6) * x.r), e = Math.min(x.e, to); return e - a > 1e-6 ? LSTime.block({ b: a, l: Math.min(len, x.r), r: a + x.r < e - 1e-6 ? x.r : 0, e }) : null; }).filter(Boolean).sort((a, b) => a.b - b.b);
+			if (old.length + ev.length > LSTime.MAX_BLOCKS) cut = true;
+			w.id = row ? row.w.id : LSTime.newId(s.tl);
+			if (row) { row.w = w; row.ev = old.concat(ev).slice(0, LSTime.MAX_BLOCKS); } else { row = { w, ev: ev.slice(0, LSTime.MAX_BLOCKS) }; s.tl.push(row); }
+			first = first || row;
+		});
+		tlRelease(); closeForm(); tlPick(null); songSoon(); tlPlay();
+		if (!LSSong.prefs().on) tlKey('on');
+		toast(cut ? 'Made, but not all of it fits: do some parts by themselves' : 'The drums are on the timeline. Change them like any other block');
+	};
+	draw();
+	gId('wform').insertBefore(ok, gId('wform').lastChild);
+}
 // the beat grid from all of the file
 async function fileGrid() {
 	const w = wave, key = LSSong.keyOf(song);
@@ -3085,6 +3158,7 @@ async function fileGrid() {
 	if (wave !== w || !song || LSSong.keyOf(song) !== key) { tlTop(); if (canRead() && !song.bpm) fileGrid(); return; } // another song came meanwhile
 	if (!r) { toast('No clear beat in this file. Tap the tempo while it plays', true); tlTop(); return; }
 	const first = !song.bpm;
+	if (LSBeat.halfOff(w, { bpm: r.bpm, b0: r.b0 + w.first }, songSt.d)) r.b0 += 30 / r.bpm; // the hats were taken for the beat
 	songSwap(LSSong.exact(song, r.bpm, r.b0 + w.first));
 	if (first) tlFit();
 	if (!song.parts.length && mapFrom(w, song, songSt.d)) { songSoon(); tlDraw(); }
@@ -3327,7 +3401,7 @@ function tlDraw() {
 		<div id="tlTune"><div class="line"><button id="tlTap"><b></b><span></span></button><button data-t="ear">Listen</button><button data-t="half" aria-label="Half the tempo">½</button><button data-t="twice" aria-label="Twice the tempo">×2</button></div>
 		<div class="line"><button class="icon" data-t="left" aria-label="Move the grid earlier">‹</button><span class="cap">Grid</span><button class="icon" data-t="right" aria-label="Move the grid later">›</button><button data-t="one" style="flex:1 1 0">This is 1</button><button data-t="on">Auto</button></div>
 		<div class="line"><select id="tlSnap" aria-label="Blocks snap to" style="flex:1 1 0">${SNAPS.slice(1).map(([v, n]) => `<option value="${v}">Snap ${n}</option>`).join('')}</select><span class="cap">Zoom</span><button class="icon" data-t="out" aria-label="Show more">−</button><button class="icon" data-t="in" aria-label="Show less">+</button></div>
-		<div class="line" id="tlMap"><span class="cap" style="flex:1 1 0"></span><button data-t="map">Map the song</button></div>
+		<div class="line" id="tlMap"><span class="cap" style="flex:1 1 0"></span><button data-t="map">Map the song</button><button data-t="drums">Drums</button></div>
 		<div class="line" id="tlLate"><span class="cap" style="flex:1 1 0"></span><button class="icon" data-t="sooner" aria-label="10 ms less">−</button><input type="number" step="10" aria-label="Sound delay in milliseconds"><button class="icon" data-t="later" aria-label="10 ms more">+</button><button data-t="gauge">Measure</button></div>
 		<div class="line" id="tlLoop"><span class="cap">Loop, bars</span><div class="chips"></div></div></div>
 		<div class="line" id="tlPos"><button class="icon" data-t="prev" aria-label="Previous song">${svg('M6 5h2v14H6zM20 5v14L9 12z')}</button><span class="cap"></span><canvas id="tlAll" role="slider" aria-label="Where the song is"></canvas><span class="cap"></span><button class="icon" data-t="next" aria-label="Next song">${svg('M16 5h2v14h-2zM4 5v14l11-7z')}</button></div>
@@ -3421,6 +3495,7 @@ function tlSay() {
 	{ // what the map row says
 		const d = gId('tlMap'), b = d.querySelector('button'), n = s.parts.length;
 		d.hidden = isFree();
+		d.querySelector('[data-t=drums]').disabled = !!study;
 		b.textContent = study ? 'Stop' : canRead() || heardPart(wave) >= STUDY_ALL ? n ? 'Map again' : 'Map the song' : 'Study the song'; b.classList.toggle('on', !!study);
 		d.querySelector('.cap').textContent = study ? `Heard ${Math.round(heardPart(wave) * 100)}% · ${ear && ear.src === 'in' ? 'inside the phone' : 'with the mic'}` : n ? `Map: ${n} parts` : 'Map: finds the drops and breakdowns';
 	}
@@ -3455,6 +3530,7 @@ function tlKey(k) {
 	else if (k === 'fold') { slim(!slim()); foldSay(); }
 	else if (k === 'gauge') gauge();
 	else if (k === 'map') songMap();
+	else if (k === 'drums') songDrums();
 	else if (k === 'sooner' || k === 'later') lateSet(LSSong.prefs().delay + (k === 'later' ? 10 : -10))
 	else if (k === 'undo') { if (tl.undo.length) { tlRelease(); s.tl = LSTime.clean(JSON.parse(tl.undo.pop())); if (tl.multi) multiOn(); else tlPick(null); songSoon(); tlPlay(); tlTop(); } }
 	else if (k === 'play') {

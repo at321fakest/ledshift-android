@@ -224,8 +224,10 @@
 	const shelf = () => { const A = app(); return A && A.songFiles ? A : null; };
 	const files = () => { const A = shelf(); if (!A) return null; try { return JSON.parse(A.songFiles()); } catch (e) { return null; } };
 	// how loud a file is and how it changes, as LSBeat.unpack wants it; null when it is gone
-	function ears(id) {
-		const A = shelf(), t = A && A.songEars(id);
+	const ears = id => { const A = shelf(); return bytes(A && A.songEars(id)); };
+	// the same for the drums (w.five of LSBeat.drums)
+	const five = id => { const A = shelf(); return bytes(A && A.songDrums && A.songDrums(id)); };
+	function bytes(t) {
 		if (!t) return null;
 		const s = atob(t), b = new Uint8Array(s.length);
 		for (let i = 0; i < b.length; i++) b[i] = s.charCodeAt(i);
@@ -263,6 +265,6 @@
 		return fetch(base + '/upload', { method: 'POST', body: fd }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); });
 	}
 	const clock = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-	return { BAR, LOOPS, NUDGE_MAX, clean, read, find, like, put, keyOf, beatAt, timeOf, place, tapped, exact, retempo, setOne, slide, markAt, partAt, nextIn, tidy, follower, app, poll, tell, allow, shelf, files, ears, STEPS, prefs, load, save, clock, same, delay, cover };
+	return { BAR, LOOPS, NUDGE_MAX, clean, read, find, like, put, keyOf, beatAt, timeOf, place, tapped, exact, retempo, setOne, slide, markAt, partAt, nextIn, tidy, follower, app, poll, tell, allow, shelf, files, ears, STEPS, prefs, load, save, clock, same, delay, cover, five };
 });
 // AI: end

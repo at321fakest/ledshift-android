@@ -269,6 +269,95 @@
 		out.forEach(p => { num[p.k] = (num[p.k] || 0) + 1; p.i = num[p.k]; });
 		return out.map(p => ({ b: p.b, k: p.k, n: names[p.k] + (num[p.k] > 1 ? ' ' + p.i : '') }));
 	}
+	/*
+		Kick, snare and hi-hat of a song as patterns: {kick, snare, hat: [{b, r, e}, ...]}, blocks of the timeline
+		(lstime.js) that start on beat b and come again every r beats until beat e. w.five: for each frame how much
+		louder it got in five bands (30, 110, 250, 1000, 4500 Hz and 5 to 11 kHz), g as for sections(), parts: [{b}, ...] what
+		that found, or [] for the whole song at once.
+
+		Drums repeat, so in every part the same sixteenths of all its bars are looked at together: what is always there
+		stays, a voice or a bass note now and then does not. The body of a kick is at 110 to 250 Hz (below it are
+		bass notes too), a snare or clap is a noise at 1 to 4.5 kHz, a hat is above. The pattern is as long as it has to
+		be, 1, 2 or 4 bars: longer only when a hit is there in some of the bars and not in the others every time.
+	*/
+	const DRUM_BARS = [2, 4];
+	function drums(w, g, d, parts, room = 80) {
+		const F = w.five, beat = 60 / g.bpm, end = Math.floor((d - g.b0) / beat / 4) * 4, slots = end * 4;
+		if (!F || end < 16) return null;
+		const wide = Math.max(1, Math.round(0.02 * w.fps)), V = [], frames = Math.floor(F.length / 5);
+		for (let s = 0; s < slots; s++) { // how hard each band is hit at every sixteenth
+			const c = Math.round((g.b0 + s * beat / 4 - w.first) * w.fps), v = [0, 0, 0, 0, 0];
+			for (let j = Math.max(0, c - wide); j <= Math.min(frames - 1, c + wide + 1); j++) for (let k = 0; k < 5; k++) if (F[j * 5 + k] > v[k]) v[k] = F[j * 5 + k];
+			V.push(v);
+		}
+		const nth = (l, p) => { const s = l.slice().sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * p))] : 0; }, mid = l => nth(l, 0.5);
+		const all = [0, 1, 2, 3, 4].map(k => Math.max(1e-6, nth(V.map(v => v[k]), 0.92)));
+		const cuts = (parts.length ? parts.map(p => Math.max(0, p.b)) : [0]).filter(b => b < end), out = { kick: [], snare: [], hat: [] };
+		cuts.forEach((from, i) => {
+			const to = i + 1 < cuts.length ? cuts[i + 1] : end, bars = Math.floor((to - from) / 4);
+			if (bars < 2) return;
+			// n bars laid over each other: for every sixteenth and band the middle of its hits, and how far they are spread
+			const fold = n => Array.from({ length: n * 16 }, (_, s) => [1, 3, 4].map(k => { const l = []; for (let x = from * 4 + s; x < to * 4; x += n * 16) l.push(V[x] ? V[x][k] : 0); const m = mid(l); return [m, mid(l.map(v => Math.abs(v - m)))]; }));
+			const one = fold(1), top = [0, 1, 2].map(q => Math.max(0.8 * all[[1, 3, 4][q]], ...one.map(v => v[q][0])));
+			const pattern = f => {
+				const n = f.length, rel = f.map(v => v.map((x, q) => Math.min(1.15, x[0] / top[q]))), on = s => s % 4 === 0 ? 1 : s % 2 === 0 ? 0.88 : 0.75;
+				const K = rel.map(([b, c], s) => b * (0.75 + 0.25 * c) * on(s)), best = Math.max(...K);
+				let kick = K.map((v, s) => best > 0.6 && v >= best * 0.58 && rel[s][0] > 0.45);
+				const beats = K.filter((_, s) => s % 4 === 0), four = beats.every((_, x) => kick[x * 4]);
+				if (four) { const least = mid(beats) * 0.86; kick = kick.map((v, s) => v && (s % 4 === 0 || K[s] / on(s) * 0.9 >= least)); } // a kick on every beat: what lies between is mostly bass
+				// the two and the four against the one and the three, which have the click of the kick there too
+				const back = [], odd = []; rel.forEach((v, s) => { if (s % 8 === 4) back.push(v[1]); else if (s % 8 === 0) odd.push(v[1]); });
+				const clap = mid(back) > 0.5 && mid(back) >= 1.12 * mid(odd), S = clap ? mid(back) : Math.max(...rel.map((v, s) => kick[s] || v[2] > 0.7 ? 0 : v[1]));
+				const snare = rel.map((v, s) => clap && s % 8 === 4 ? v[1] >= 1.1 * mid(odd) && v[1] > 0.42 : S > 0.55 && !kick[s] && v[1] >= S * (s % 2 ? 0.85 : 0.78) && v[2] < 0.65);
+				return { n, rel, kick, snare, hat: rel.map((v, s) => v[2] >= (s % 2 ? 0.68 : 0.6) && top[2] > 0.5 * all[4]) };
+			};
+			let f = one, p = pattern(one);
+			DRUM_BARS.forEach(m => {
+				if (bars < m * 3) return;
+				const g2 = fold(m), t = pattern(g2), L = p.n;
+				let far = false;
+				[['kick', 0], ['snare', 1]].forEach(([k, q]) => t[k].forEach((v, s) => {
+					if (v === p[k][s % L]) return;
+					// is it always so in these bars, and always the other way in the others
+					const a = g2[s][q], o = g2[(s + t.n / 2) % t.n][q];
+					if (Math.abs(a[0] - o[0]) > Math.max(0.22 * top[q], 1.6 * (a[1] + o[1]))) far = true;
+				}));
+				if (far) { t.hat = t.hat.map((_, s) => p.hat[s % L]); p = t; }
+			});
+			Object.keys(out).forEach(k => {
+				const N = p.n, on = p[k], left = new Set(on.map((v, s) => v ? s : -1).filter(s => s >= 0));
+				for (let step = 1; step <= N && left.size; step *= 2) for (let o = 0; o < step; o++) { // even ones as one block that comes often
+					let ok = true, any = false;
+					for (let s = o; s < N; s += step) { if (!on[s]) { ok = false; break; } if (left.has(s)) any = true; }
+					if (!ok || !any) continue;
+					for (let s = o; s < N; s += step) left.delete(s);
+					out[k].push({ b: from + o / 4, r: step / 4, e: to });
+				}
+			});
+		});
+		// every part has blocks of its own, unless that is too many for a row: then what goes on from one part to the next is one
+		Object.keys(out).forEach(k => {
+			out[k].sort((a, b) => a.b - b.b);
+			if (out[k].length <= room) return;
+			const l = [];
+			out[k].forEach(x => { const was = l.find(y => y.e <= x.b && x.b - y.e < y.r && y.r === x.r && Math.abs((x.b - y.b) / x.r - Math.round((x.b - y.b) / x.r)) < 1e-6); if (was) was.e = x.e; else l.push(x); });
+			out[k] = l;
+		});
+		return out;
+	}
+	// the three bands of the beat from the five of the drums, at frame i
+	const three = (F, i) => { const v = k => F[i * 5 + k] / 100; return [(v(0) * 0.45 + v(1) * 0.8) * 0.8, v(2) * 0.42 + v(3) * 0.58, (v(3) + v(4)) / 2]; };
+	/*
+		Is grid g half a beat late? With a kick on every beat and hats between, it is told by which is where: true when
+		the kick is steady on the half beats and not on the beats, and the hats the other way round.
+	*/
+	function halfOff(w, g, d) {
+		if (!w.five) return false;
+		const beat = 60 / g.bpm, wide = Math.max(1, Math.round(0.02 * w.fps)), n = Math.floor(w.five.length / 5), at = [[], []];
+		for (let s = 0; g.b0 + s * beat / 2 < d; s++) { const c = Math.round((g.b0 + s * beat / 2 - w.first) * w.fps); let k = 0, h = 0; for (let j = Math.max(0, c - wide); j <= Math.min(n - 1, c + wide + 1); j++) { k = Math.max(k, w.five[j * 5 + 1]); h = Math.max(h, w.five[j * 5 + 4]); } at[s % 2].push([k, h]); }
+		const m = (l, k) => { const s = l.map(v => v[k]).sort((a, b) => a - b); return s[s.length >> 1] || 0; };
+		return m(at[1], 0) > 1.12 * m(at[0], 0) && m(at[0], 1) > 1.25 * m(at[1], 1);
+	}
 	// what SongFile.kt keeps of a file: for each frame three numbers of 16 bits (thousandths) and two of 8, how loud all and the bass are
 	function unpack(bytes) {
 		const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), n = bytes.byteLength >> 3, o = { fr: [], loud: new Float32Array(n), bass: new Float32Array(n) };
@@ -314,6 +403,6 @@
 	}
 	// inside: what the phone itself plays where it can be seen, else the mic; wait: a song that is followed may be paused
 	const listen = (on, inside, wait) => { const A = ears(); if (!A) return; if (on && inside && A.beatInside) A.beatInside(!!wait); else A.beatListen(!!on); };
-	return { LO, HI, KEEP_S, MIN_S, LATE_MS, detector, find, whole, sections, unpack, against, lag, ears, poll, listen };
+	return { LO, HI, KEEP_S, MIN_S, LATE_MS, detector, find, whole, sections, drums, three, halfOff, unpack, against, lag, ears, poll, listen };
 });
 // AI: end

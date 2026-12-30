@@ -14,7 +14,7 @@ import kotlin.math.sqrt
  * (16 bits each, thousandths, low byte first), and how loud all of it and only the bass are (8 bits).
  * LSBeat.unpack reads them in the pages; pack in tools/lsbeat-ears.js there does the same for the tests: keep both alike.
  */
-class FileEars(private val rate: Int, private val out: OutputStream) {
+class FileEars(private val rate: Int, private val out: OutputStream, private val drums: OutputStream? = null) {
 	private val n = if (rate > 64000) 4096 else if (rate > 32000) 2048 else 1024
 	private val hop = n / 4
 	val fps = rate.toDouble() / hop
@@ -27,6 +27,8 @@ class FileEars(private val rate: Int, private val out: OutputStream) {
 	private val re = FloatArray(n)
 	private val im = FloatArray(n)
 	private val row = ByteArray(8)
+	private val bands = DrumBands(rate, n)
+	private val five = IntArray(5)
 	private var have = 0
 	private var any = false
 
@@ -57,6 +59,7 @@ class FileEars(private val rate: Int, private val out: OutputStream) {
 		any = true
 		row[6] = level(all); row[7] = level(low)
 		out.write(row)
+		if (drums != null) { bands.add(re, im, five, 0); for (v in five) drums.write(v) }
 	}
 	private fun level(p: Float) = (255 * 1.4f * sqrt(2 * p / 0.375f) / n).roundToInt().coerceAtMost(255).toByte()
 }

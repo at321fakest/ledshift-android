@@ -15,11 +15,13 @@ class BeatEars(private val rate: Int, private val n: Int, hop: Int) {
 	private val bins = intArrayOf(30, 200, 2000, 9000).map { max(1, it * n / rate) }
 	private val was = FloatArray(n / 2)
 	private val out = Array(KEEP) { FloatArray(5) }
+	private val five = IntArray(KEEP * 5)
+	private val bands = DrumBands(rate, n)
 	private var count = 0L
 	private var lastNs = 0L // when the middle of the last frame was heard (System.nanoTime)
 	private val fps = rate.toDouble() / hop
 
-	@Synchronized fun reset() { count = 0; was.fill(0f) }
+	@Synchronized fun reset() { count = 0; was.fill(0f); bands.reset() }
 
 	/** [re], [im]: the FFT of a Hann window of n samples, -1..1, whose middle was heard at [ns]. */
 	@Synchronized fun add(re: FloatArray, im: FloatArray, ns: Long) {
@@ -37,16 +39,22 @@ class BeatEars(private val rate: Int, private val n: Int, hop: Int) {
 		var low = 0f
 		for (k in 1 until n / 2) { val p = re[k] * re[k] + im[k] * im[k]; all += p; if (k < bins[1]) low += p }
 		f[3] = level(all); f[4] = level(low)
+		bands.add(re, im, five, (count % KEEP).toInt() * 5)
 		count++
 		lastNs = ns
 	}
 	private fun level(p: Float) = 1.4f * sqrt(2 * p / 0.375f) / n // as in FileEars, 0..1
 
-	/** The frames from number [from] on: {"rate":a second,"n":number after the last,"ago":ms since the last,"f":[[low,mid,high,loud,bass],...]} */
+	/** The frames from number [from] on: {"rate":a second,"n":number after the last,"ago":ms since the last,"f":[[low,mid,high,loud,bass, and the five of DrumBands],...]} */
 	@Synchronized fun since(from: Int, o: org.json.JSONObject) {
 		val first = if (from > count) 0L else max(from.toLong(), max(0L, count - KEEP))
 		val list = org.json.JSONArray()
-		for (i in first until count) list.put(org.json.JSONArray(out[(i % KEEP).toInt()].map { floor(it * 1000.0 + 0.5) / 1000.0 }))
+		for (i in first until count) {
+			val k = (i % KEEP).toInt()
+			val a = org.json.JSONArray(out[k].map { floor(it * 1000.0 + 0.5) / 1000.0 })
+			for (b in 0 until 5) a.put(five[k * 5 + b])
+			list.put(a)
+		}
 		o.put("rate", fps).put("n", count).put("ago", if (count > 0) (System.nanoTime() - lastNs) / 1e6 else 0.0).put("f", list)
 	}
 
