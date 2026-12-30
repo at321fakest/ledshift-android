@@ -15,34 +15,62 @@ import java.util.concurrent.Executors
 /**
  * Self-update from GitHub releases. The latest release's .apk asset is streamed into a
  * PackageInstaller session; Android then shows its own install confirmation. Updates only
- * install over the running app when they are signed with the same key.
+ * install over the running app when they are signed with the same key. New pages alone come without an
+ * install (Screens) and are fetched on their own.
  */
-class Updater(private val act: Activity, private val onStatus: (JSONObject) -> Unit) {
+class Updater(private val act: Activity, private val screens: Screens, private val onStatus: (JSONObject) -> Unit) {
 	private val io = Executors.newSingleThreadExecutor()
 	@Volatile private var apkUrl: String? = null
 	@Volatile private var latest: JSONObject? = null
 	@Volatile private var checkedAt = 0L
 	@Volatile private var busy = false
 
-	/** Reports {state:"available",version,notes} when a newer release exists; silent otherwise. */
+	/** Reports {state:"available",version,notes} when a newer release exists and {state:"screens",version,notes} when newer pages came in; silent otherwise. */
 	fun check() = io.execute {
-		latest?.let { onStatus(it); return@execute }
+		latest?.let { onStatus(it) }
 		if (System.currentTimeMillis() - checkedAt < RECHECK_MS) return@execute
 		checkedAt = System.currentTimeMillis()
+		if (latest == null) checkApp()
+		checkScreens()
+	}
+
+	private fun checkScreens() {
+		try {
+			val note = screens.read(String(get(SCREENS + "screens.txt", 20_000))) ?: return
+			if (!screens.put(note, get(SCREENS + note.file, note.size))) return
+			onStatus(JSONObject().put("state", "screens").put("version", note.version).put("notes", note.notes.take(600)))
+		} catch (_: Exception) {}
+	}
+
+	/** What is at [url], which may have [max] bytes. */
+	private fun get(url: String, max: Int): ByteArray {
+		val c = URL(url).openConnection() as HttpURLConnection
+		c.connectTimeout = 6000
+		c.readTimeout = 20000
+		c.useCaches = false
+		try {
+			if (c.responseCode != 200) throw java.io.IOException("HTTP " + c.responseCode)
+			val out = java.io.ByteArrayOutputStream()
+			c.inputStream.use { i -> val buf = ByteArray(32 * 1024); while (true) { val n = i.read(buf); if (n < 0) break; out.write(buf, 0, n); if (out.size() > max) throw java.io.IOException("too long") } }
+			return out.toByteArray()
+		} finally { c.disconnect() }
+	}
+
+	private fun checkApp() {
 		try {
 			val c = URL(RELEASES_API).openConnection() as HttpURLConnection
 			c.setRequestProperty("Accept", "application/vnd.github+json")
 			c.connectTimeout = 6000
 			c.readTimeout = 10000
 			try {
-				if (c.responseCode != 200) return@execute
+				if (c.responseCode != 200) return
 				val j = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
 				val tag = j.optString("tag_name").removePrefix("v")
-				val assets = j.optJSONArray("assets") ?: return@execute
+				val assets = j.optJSONArray("assets") ?: return
 				val apk = (0 until assets.length()).map { assets.getJSONObject(it) }
-					.firstOrNull { it.optString("name").endsWith(".apk") } ?: return@execute
+					.firstOrNull { it.optString("name").endsWith(".apk") } ?: return
 				val url = apk.optString("browser_download_url")
-				if (!url.startsWith(DOWNLOAD_PREFIX) || !isNewer(tag, currentVersion())) return@execute
+				if (!url.startsWith(DOWNLOAD_PREFIX) || !isNewer(tag, currentVersion())) return
 				apkUrl = url
 				val status = JSONObject().put("state", "available").put("version", tag)
 					.put("notes", j.optString("body").take(600))
@@ -129,6 +157,7 @@ class Updater(private val act: Activity, private val onStatus: (JSONObject) -> U
 		private const val REPO = "at321fakest/ledshift-android"
 		private const val RELEASES_API = "https://api.github.com/repos/$REPO/releases/latest"
 		private const val DOWNLOAD_PREFIX = "https://github.com/$REPO/releases/download/"
+		private const val SCREENS = DOWNLOAD_PREFIX + "screens/" // a release that stays, its files are replaced
 		private const val RECHECK_MS = 30 * 60 * 1000L
 
 		/** True when dotted version [a] is greater than [b] ("0.10.0" > "0.9.3"). */

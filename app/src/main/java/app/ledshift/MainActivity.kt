@@ -33,6 +33,8 @@ class MainActivity : Activity() {
 	private lateinit var web: WebView
 	private lateinit var finder: DeviceFinder
 	private lateinit var updater: Updater
+	private lateinit var screens: Screens
+	private val shown: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet() // controllers that get the app's own pages
 	private lateinit var firmware: FirmwareInstaller
 	@Volatile private var onLauncher = true
 	private var clearHistoryOnLoad = false
@@ -85,10 +87,14 @@ class MainActivity : Activity() {
 
 		finder = DeviceFinder(
 			this,
-			onFound = { j -> toLauncher("lsFound", j.toString()) },
+			onFound = { j -> learn(j); toLauncher("lsFound", j.toString()) },
 			onDone = { toLauncher("lsScanDone", "") },
 		)
-		updater = Updater(this) { j -> toLauncher("lsUpdate", j.toString()) }
+		screens = Screens(java.io.File(filesDir, "screens"), ownKey(), versionName(), versionCode())
+		updater = Updater(this, screens) { j -> runOnUiThread {
+			if (j.optString("state") == "screens" && !(onLauncher && screens.use())) return@runOnUiThread // a page is open: from the next start screen on
+			toLauncher("lsUpdate", j.toString())
+		} }
 		updater.onInstallIntent(intent)
 		firmware = FirmwareInstaller(cacheDir) { j ->
 			toLauncher("lsFirmware", j.toString())
@@ -134,6 +140,24 @@ class MainActivity : Activity() {
 		if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 		else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 	}
+
+	/** LEDshift controllers with firmware that knows all the pages need are shown the app's pages; the others keep their own, which fit them. */
+	private fun learn(j: org.json.JSONObject) {
+		val host = j.optString("host")
+		val fw = j.optString("fw")
+		if (j.optBoolean("ls") && fw.isNotEmpty() && !Updater.isNewer(SCREENS_FW, fw)) shown.add(host) else shown.remove(host)
+	}
+
+	/** The key this app is signed with. */
+	@Suppress("DEPRECATION")
+	private fun ownKey(): java.security.PublicKey {
+		val sig = if (Build.VERSION.SDK_INT >= 28) packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo!!.apkContentsSigners[0]
+			else packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES).signatures!![0]
+		return java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(sig.toByteArray().inputStream()).publicKey
+	}
+
+	@Suppress("DEPRECATION")
+	private fun versionCode(): Int = packageManager.getPackageInfo(packageName, 0).versionCode
 
 	private fun versionName(): String = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
 
@@ -259,6 +283,10 @@ class MainActivity : Activity() {
 
 		@JavascriptInterface fun version(): String = versionName()
 
+		/** Version of the pages that came after the app ("" = those inside it), and going back to those inside. */
+		@JavascriptInterface fun screens(): String = screens.version
+		@JavascriptInterface fun screensReset() { if (onLauncher) screens.reset() }
+
 		/**
 		 * Phone mic to the controllers. Device pages call these too (the WebView only shows
 		 * pages from the local network). [hostsJson]: JSON array of controller addresses.
@@ -346,23 +374,37 @@ class MainActivity : Activity() {
 		 * them plays the controller, so only the files themselves are asked for here.
 		 */
 		override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
-			if (!inApp(req.url.host)) return null
+			if (!inApp(req.url.host)) return forController(req)
 			val path = (req.url.path ?: "/").trim('/')
 			val name = when {
 				path.isEmpty() || !RING_FILE.matches(path) -> "index.htm" // the classic WLED pages are not in it
 				path.contains('.') -> path
 				else -> "$path.htm"
 			}
-			val page = try { assets.open("ring/$name") } catch (_: java.io.IOException) {
-				if (name.endsWith(".htm")) assets.open("ring/index.htm")
+			val page = screens.open(name) ?: try { assets.open("ring/$name") } catch (_: java.io.IOException) {
+				if (name.endsWith(".htm")) screens.open("index.htm") ?: assets.open("ring/index.htm")
 				else return WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), "".byteInputStream())
 			}
 			val type = when (name.substringAfterLast('.')) { "htm" -> "text/html"; "js" -> "text/javascript"; else -> "application/octet-stream" }
 			return WebResourceResponse(type, "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store"), page)
 		}
 
+		/** The app's pages under the address of a real controller, so all they ask for still goes to it. */
+		private fun forController(req: WebResourceRequest): WebResourceResponse? {
+			val u = req.url
+			if (req.method != "GET" || u.scheme != "http" || u.authority !in shown) return null
+			val name = Screens.forController(u.path ?: "") ?: return null
+			val file = screens.open(name) ?: try { assets.open("ring/$name") } catch (_: java.io.IOException) { return null }
+			val head = mapOf("Cache-Control" to "no-store")
+			if (name.endsWith(".js")) return WebResourceResponse("text/javascript", "utf-8", 200, "OK", head, file)
+			val panels = org.json.JSONArray(nano.pages()).optJSONObject(0)?.optString("host")
+			val html = file.use { Screens.real(it.readBytes().toString(Charsets.UTF_8), panels) }
+			return WebResourceResponse("text/html", "utf-8", 200, "OK", head, html.byteInputStream())
+		}
+
 		override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
 			onLauncher = url.startsWith(LAUNCHER)
+			if (onLauncher) screens.use()
 			beatWanted = false
 			inside.stop()
 			sound?.stop()
@@ -406,6 +448,7 @@ class MainActivity : Activity() {
 		val TEST_HOSTS = setOf("testring", "testwall")
 		private const val ASSET_ROOT = "file:///android_asset/"
 		private const val LAUNCHER = ASSET_ROOT + "launcher.html"
+		private const val SCREENS_FW = "0.6.0" // the oldest LEDshift firmware the pages are made for
 		private const val PICK_FILE = 7
 		private const val MIC_PERMISSION = 8
 		private const val PICK_SONG = 9

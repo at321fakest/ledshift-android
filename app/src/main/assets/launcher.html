@@ -557,6 +557,8 @@ window.lsUpdate = function (u) {
 	const box = $('upd'), btn = $('updBtn'), txt = $('updText');
 	box.hidden = false;
 	btn.disabled = false; btn.hidden = false;
+	if (u.state === 'screens') { txt.textContent = 'Updated to ' + u.version + (u.notes ? ': ' + u.notes : '') + '. Nothing to install.'; btn.textContent = 'OK'; sayVersion(); }
+	btn.dataset.ok = u.state === 'screens' ? 1 : '';
 	if (u.state === 'available') { txt.textContent = 'LEDshift ' + u.version + ' is available.'; btn.textContent = 'Update'; }
 	else if (u.state === 'permission') { txt.textContent = 'Allow LEDshift to install updates, then come back and tap Update.'; btn.textContent = 'Update'; }
 	else if (u.state === 'downloading') { txt.textContent = 'Downloading update' + (u.pct >= 0 ? ' ' + u.pct + '%' : '…'); btn.disabled = true; }
@@ -577,7 +579,7 @@ $('allBri').oninput = e => liveHosts().forEach(h => sendState(h, { on: true, bri
 $('addBtn').onclick = () => { $('addBox').hidden = !$('addBox').hidden; if (!$('addBox').hidden) $('addr').focus(); };
 $('sheet').onclick = e => { if (e.target === $('sheet') && !(flash && flash.busy)) { $('sheet').hidden = true; flash = null; } };
 document.addEventListener('visibilitychange', () => { if (document.hidden) closeLive(); else liveHosts().forEach(openLive); });
-$('updBtn').onclick = () => { if (app) app.installUpdate(); };
+$('updBtn').onclick = () => { if ($('updBtn').dataset.ok) $('upd').hidden = true; else if (app) app.installUpdate(); };
 $('add').onsubmit = ev => {
 	ev.preventDefault();
 	const host = $('addr').value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
@@ -592,7 +594,14 @@ applyLook(lookGet());
 drawNano();
 const m = /#err=([^&]*)/.exec(location.hash);
 if (m) showErr("Couldn't reach " + decodeURIComponent(m[1]) + '. Check that it is powered and on the same WiFi.');
-if (app) $('ver').textContent = 'LEDshift app ' + app.version();
+// the app and, when they came later, the screens; a tap on it goes back to the screens inside the app
+function sayVersion() {
+	if (!app) return;
+	const s = app.screens ? app.screens() : '';
+	$('ver').textContent = 'LEDshift app ' + app.version() + (s ? ' · screens ' + s : '');
+	$('ver').onclick = !s ? null : () => { if (confirm('Go back to the screens that came with the app? The next update brings newer ones.')) { app.screensReset(); sayVersion(); } };
+}
+sayVersion();
 render();
 scan();
 if (app) app.checkUpdate();
