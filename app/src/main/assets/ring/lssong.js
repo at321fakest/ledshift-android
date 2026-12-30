@@ -33,7 +33,7 @@
 		const n = (v, lo, hi, def) => typeof v === 'number' && isFinite(v) && v >= lo && v <= hi ? v : def;
 		const pre = presets(s.pre);
 		return Object.assign({ t: text(s.t, 80), a: text(s.a, 60), d: n(s.d, 0, 1e5, 0), bpm: n(s.bpm, 20, 300, 0), b0: n(s.b0, -60, 1e5, 0), at: (Array.isArray(s.at) ? s.at : []).map(t => n(t, 0, 1e5, -1)).filter(t => t >= 0).sort((x, y) => x - y).slice(0, 6), g: [n(s.g && s.g[0], 20, 300, n(s.bpm, 20, 300, 0)), n(s.g && s.g[1], 1, 99, 1)],
-			parts: tidy((Array.isArray(s.parts) ? s.parts : []).map(p => ({ b: Math.round(n(p && p.b, -1e4, 1e6, 0)), n: text(p && p.n, 24), k: ['seq', 'look', 'none'].includes(p && p.k) ? p.k : '', v: text(p && p.v, 32) }))), tl: LSTime.clean(s.tl), n: n(s.n, 0, 256, 0) }, pre.length ? { pre } : {});
+			parts: tidy((Array.isArray(s.parts) ? s.parts : []).map(p => ({ b: Math.round(n(p && p.b, -1e4, 1e6, 0)), n: text(p && p.n, 24), k: ['seq', 'look', 'none'].includes(p && p.k) ? p.k : '', v: text(p && p.v, 32) }))), tl: LSTime.clean(s.tl), n: n(s.n, 0, 256, 0) }, pre.length ? { pre } : {}, s.one ? { one: 1 } : {}); // one: where a bar starts was said by hand
 	}
 	// kept versions of the timeline: {n name, tl rows}, one per name; left out when there are none
 	function presets(l) {
@@ -157,7 +157,7 @@
 		retime(s, was, at);
 	}
 	// the beat nearest to sec is the first one of a bar
-	function setOne(s, sec) { rebase(s, timeOf(s, Math.round(beatAt(s, sec)))); }
+	function setOne(s, sec) { s.one = 1; rebase(s, timeOf(s, Math.round(beatAt(s, sec)))); }
 	// the whole grid sec later, and all that is on it
 	function slide(s, sec) { s.b0 = Math.round((s.b0 + sec) * 1e4) / 1e4; s.at = s.at.map(t => Math.max(0, t + sec)); }
 	// the bar a part marked at sec begins with: a finger is rather late than early

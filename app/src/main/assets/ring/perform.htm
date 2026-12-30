@@ -2963,10 +2963,10 @@ function waveHeard() {
 	if (k && !heard) {
 		const n = Math.ceil(Math.min(1200, songSt.d || 600) * HEARD_FPS), was = heardRead().find(x => x.k === k);
 		heard = { id: 'mic', k, loud: new Float32Array(n), bass: new Float32Array(n), hits: new Float32Array(n), five: new Uint8Array(n * 5), fps: HEARD_FPS, first: 0, n: 0, top: 0.01 };
-		if (was) try {
-			const b = atob(was.v), m = b.length / (was.h === 2 ? 7 : was.h ? 3 : 2), top = +was.top || 1;
-			for (let i = 0; i < m && i < n; i++) { heard.loud[i] = b.charCodeAt(i) / 255 * top; heard.bass[i] = b.charCodeAt(m + i) / 255 * top; heard.hits[i] = was.h === 1 ? b.charCodeAt(2 * m + i) / 85 : heard.loud[i]; }
-			if (was.h === 2) { for (let i = 0; i < m && i < n; i++) { let h = 0; for (let j = 0; j < 5; j++) h += heard.five[i * 5 + j] = b.charCodeAt((2 + j) * m + i); heard.hits[i] = h / 200; } } else heard.five = null; // from before there were drums
+		if (was && was.h === 2) try { // what was heard before there were drums is too little: it is learned again
+			const b = atob(was.v), m = b.length / 7, top = +was.top || 1;
+			for (let i = 0; i < m && i < n; i++) { heard.loud[i] = b.charCodeAt(i) / 255 * top; heard.bass[i] = b.charCodeAt(m + i) / 255 * top; }
+			for (let i = 0; i < m && i < n; i++) { let h = 0; for (let j = 0; j < 5; j++) h += heard.five[i * 5 + j] = b.charCodeAt((2 + j) * m + i); heard.hits[i] = h / 200; }
 			heard.top = top; heard.n = heard.kept = 1; heard.d = songSt.d;
 		} catch (e) {}
 	}
@@ -3042,7 +3042,8 @@ async function songMap(sure) {
 	tlSay();
 }
 /*
-	The grid of song s from all that was heard of it, as exact as from a file. A grid it had keeps its bars, and half or double the tempo when there are actions on it.
+	The grid of song s from all that was heard of it, as exact as from a file. Where its bars start is known only now, so
+	a grid it had keeps its bars only when that was said by hand (This is 1), and half or double the tempo when there are actions on it.
 */
 async function gridHeard(w, s) {
 	if (!w || w.fr || !w.five || !w.d) return s;
@@ -3052,11 +3053,14 @@ async function gridHeard(w, s) {
 	let r = null;
 	try { r = await LSBeat.whole(bands, w.fps, w.loud, w.bass, q => { gridSay = 'Reading the beat… ' + Math.round(q * 100) + '%'; tlSay(); return new Promise(f => setTimeout(f, 0)); }); } catch (e) {}
 	gridSay = '';
-	if (!r || (s.bpm && r.sure < 0.5)) return s;
+	if (!r) return s;
 	const half = LSBeat.halfOff(Object.assign({}, w, { first: 0.5 / w.fps }), r, w.d) ? 30 / r.bpm : 0, b0 = r.b0 + 0.5 / w.fps - 0.005 + half; // a column is as wide as its frames are apart
+	if (s.bpm && r.sure < 0.5) { const x = Object.assign({}, w, { first: 0.5 / w.fps }); if (LSBeat.fit(x, s, w.d) * 1.05 >= LSBeat.fit(x, { bpm: r.bpm, b0 }, w.d)) return s; } // not sure: only when it fits the sound better
 	if (s.bpm && s.tl.length) [2, 0.5].forEach(k => { if (Math.abs(s.bpm * k / r.bpm - 1) < 0.02) r.bpm /= k; });
-	const l = 60 / r.bpm;
-	return LSSong.exact(s, r.bpm, s.bpm ? b0 + Math.round((s.b0 - b0) / l) * l : b0);
+	const l = 60 / r.bpm, bar = l * LSSong.BAR, off = (b0 - s.b0) / bar;
+	w.tried = true;
+	if (s.bpm && Math.abs(s.bpm - r.bpm) < 0.006 && Math.abs(off - Math.round(off)) * bar < 0.004) return s; // it is that already
+	return LSSong.exact(s, r.bpm, s.bpm && s.one ? b0 + Math.round((s.b0 - b0) / l) * l : b0);
 }
 async function mapDone() {
 	study = '';
@@ -3119,37 +3123,68 @@ function partMenu(p, x, y) {
 	with the song's sound only; the rows are rows like any other. Done again, the rows it made are filled anew.
 */
 const DRUMS = [['kick', 'Kick', 0.5], ['snare', 'Snare', 0.5], ['hat', 'Hi-hat', 0.25]]; // [in LSBeat.drums, name of the row, beats a hit stays]
-function drumsNow() {
+// steady beats for a drum that is not found, or that should be plainer: name, [first beat, every]
+const DRUM_BEATS = { beat: ['Every beat', 0, 1], back: ['Beats 2 and 4', 1, 2], one: ['First beat of a bar', 0, 4], half: ['Beats 1 and 3', 0, 2], off: ['Between the beats', 0.5, 1], eighth: ['Every 1/2 beat', 0, 0.5] }, DRUM_USUAL = { kick: 'beat', snare: 'back', hat: 'off' };
+const DRUM_EASE = [[1.25, 'Only clear hits'], [1, 'Normal'], [0.75, 'More'], [0.55, 'Most']];
+// where steady beats go: the part, or all of the song without its quiet parts
+function drumSpans(part) {
+	const p = song.parts, end = songEnd(), of = i => [p[i].b, i + 1 < p.length ? p[i + 1].b : end], out = [];
+	if (part >= 0) return [of(part)];
+	p.forEach((x, i) => { if (/^(Intro|Breakdown|Outro)/.test(x.n)) return; const [a, b] = of(i), l = out[out.length - 1]; if (l && l[1] === a) l[1] = b; else out.push([a, b]); });
+	return out.length ? out : [[0, end]];
+}
+function drumsNow(ease) {
 	const w = wave;
 	if (!w || !w.five || isFree() || !song.bpm) return null;
-	return LSBeat.drums(Object.assign({}, w, w.fr ? null : { first: 0.5 / w.fps }), { bpm: song.bpm, b0: song.b0 }, songSt.d, song.parts);
+	return LSBeat.drums(Object.assign({}, w, w.fr ? null : { first: 0.5 / w.fps }), { bpm: song.bpm, b0: song.b0 }, songSt.d, song.parts, LSTime.MAX_BLOCKS, ease);
 }
-function songDrums() {
+async function songDrums() {
 	if (isFree()) { toast('Drums need a song'); return; }
-	if (!song.bpm) { toast('First a beat grid: tap Read or Learn it'); return; }
+	if (!song.bpm) { toast('First a beat grid: tap Read or Learn it, or tap the tempo'); return; }
 	if (canRead() && !wave.five) { toast(isFile() ? 'This file is being read once more. Try again in a moment' : 'Load this file once more from the song menu: it was read before there was drum detection', true); return; }
-	if (!canRead() && heardPart(wave) < STUDY_ALL) { toast('Learn the song first: the drums are found in what was heard'); return; }
-	const found = drumsNow();
-	if (!found || !DRUMS.some(([k]) => found[k].length)) { toast('No steady drums found in this song', true); return; }
-	const places = pickPlaces(), lights = places.filter(p => p[1] !== 'all'), sel = tl.lastDrums || DRUMS.map(([k], i) => ({ at: (lights[i] || lights[lights.length - 1] || places[0])[1], k: 'act:flash', color: ['#ff6ac6', '#ffffff', '#00d0d4'][i], on: found[k].length > 0 }));
+	const none = f => !DRUMS.some(([k]) => f[k].length), look = () => drumsNow(ease) || { kick: [], snare: [], hat: [] }, part0 = heardPart(wave);
+	let ease = 1, found = look();
+	if (wave && wave.five && !wave.fr && !wave.tried && part0 >= 0.7) { // the grid may be beside the beat, or its bars start on another one: then the snare is not where it is looked for
+		const w = wave, was = song, key = LSSong.keyOf(song);
+		w.tried = true;
+		toast('Comparing the beat grid with the song…');
+		const s = await gridHeard(w, song);
+		tlTop();
+		if (isFree() || LSSong.keyOf(song) !== key) return;
+		if (s !== was && song === was) songSwap(s);
+		if ((!song.parts.length || (s !== was && song.parts.every(p => /^(Intro|Groove|Breakdown|Build|Drop|Outro)( \d+)?$/.test(p.n)))) && mapFrom(w, song, songSt.d)) { songSoon(); if (tlOpen) tlDraw(); } // each part has drums of its own
+		found = look();
+	}
+	if (none(found) && part0 > 0.1) { ease = 0.75; found = look(); }
+	const places = pickPlaces(), lights = places.filter(p => p[1] !== 'all'), nil = none(found), sel = (tl.lastDrums || DRUMS.map((_, i) => ({ at: (lights[i] || lights[lights.length - 1] || places[0])[1], k: 'act:flash', color: ['#ff6ac6', '#ffffff', '#00d0d4'][i] }))).map((q, i) => { const n = found[DRUMS[i][0]].length; return Object.assign({}, q, { src: n ? 'heard' : DRUM_USUAL[DRUMS[i][0]], on: nil ? i < 2 : n > 0 }); });
 	const body = sheetForm('Drums as actions', closeForm, 'Cancel'), ok = mk('button', 'on'), blank = () => ({ id: '', type: 'button', auto: 1, label: '', mode: 'key', maps: [] });
 	const hits = l => l.reduce((n, x) => n + Math.round((x.e - x.b) / x.r + 0.49), 0);
 	let part = -1;
+	// the blocks of drum k: what was heard, or a steady beat
+	const blocks = (k, q) => q.src === 'heard' ? found[k] : [].concat(...drumSpans(part).map(([a, e]) => { const [, o, r] = DRUM_BEATS[q.src]; return a + o < e ? [{ b: a + o, r, e }] : []; }));
 	const draw = () => {
 		body.innerHTML = '';
+		const heard = part0 > 0.1;
+		if (!heard) body.appendChild(mk('p', '', 'LEDshift has not heard this song yet, so these are steady beats on its grid. Learn the song to find its own drums.'));
+		else if (none(found)) body.appendChild(mk('p', '', 'No drums stand out in what was heard. These are steady beats on the grid; or let it look for softer hits.'));
+		else if (part0 < STUDY_ALL) body.appendChild(mk('p', '', `${Math.round(part0 * 100)}% of the song was heard: only there drums are found. Learn it to its end for the rest.`));
+		if (!heard && LSBeat.ears()) { const b = body.appendChild(mk('button', '', 'Learn this song')); b.style.justifyContent = 'center'; b.onclick = () => { closeForm(); songMap(true); }; }
 		DRUMS.forEach(([k, name], i) => {
-			const q = sel[i], d = body.appendChild(mk('div', 'drum')), l = d.appendChild(mk('label')), c = mk('input'), n = hits(found[k]);
-			c.type = 'checkbox'; c.checked = q.on && n > 0; c.disabled = !n; c.onchange = () => { q.on = c.checked; draw(); };
-			l.append(c, mk('b', '', name), mk('span', '', n ? n + ' hits' : 'not found'));
+			const q = sel[i], d = body.appendChild(mk('div', 'drum')), l = d.appendChild(mk('label')), c = mk('input'), n = hits(blocks(k, q));
+			c.type = 'checkbox'; c.checked = q.on; c.onchange = () => { q.on = c.checked; draw(); };
+			l.append(c, mk('b', '', name), mk('span', '', found[k].length ? n + ' hits' : heard ? 'not found' : ''));
 			if (!c.checked) return;
+			d.appendChild(groupSel((found[k].length ? [['', 'heard', 'As in the song']] : []).concat(Object.keys(DRUM_BEATS).map(b => ['Steady', b, DRUM_BEATS[b][0]])), q.src, name + ', when', v => { q.src = v; draw(); }));
 			const r = d.appendChild(mk('div', 'addl')), items = pickItems(blank(), q.at, 0).filter(x => x.act ? ACTIONS[x.act].held : true);
 			if (!items.some(x => x.k === q.k)) q.k = items[0].k;
 			r.appendChild(groupSel(places, q.at, name + ', where', v => { q.at = v; draw(); }));
 			r.appendChild(groupSel(items.map(x => [x.g, x.k, x.n]), q.k, name + ', what', v => { q.k = v; draw(); }));
 			if (/^act:(flash|strobe|wipe|comet)$/.test(q.k)) { const col = mk('input'); col.type = 'color'; col.value = q.color; col.setAttribute('aria-label', name + ', color'); col.oninput = () => { q.color = col.value; }; r.appendChild(col); }
 		});
-		if (song.parts.length) { const two = body.appendChild(mk('div', 'opts')), d = two.appendChild(mk('label')), s = mk('select'); d.append(mk('span', 'cap', 'In'), s); s.add(new Option('The whole song', -1)); song.parts.forEach((p, i) => s.add(new Option(p.n || 'Part ' + (i + 1), i))); s.value = part; s.onchange = () => { part = +s.value; draw(); }; }
-		const n = DRUMS.filter(([k], i) => sel[i].on && found[k].length).length;
+		const two = body.appendChild(mk('div', 'opts'));
+		if (song.parts.length) { const d = two.appendChild(mk('label')), s = mk('select'); d.append(mk('span', 'cap', 'In'), s); s.add(new Option('The whole song', -1)); song.parts.forEach((p, i) => s.add(new Option(p.n || 'Part ' + (i + 1), i))); s.value = part; s.onchange = () => { part = +s.value; draw(); }; }
+		if (heard) { const d = two.appendChild(mk('label')), s = mk('select'); d.append(mk('span', 'cap', 'Look for'), s); DRUM_EASE.forEach(([v, n]) => s.add(new Option(n, v))); s.value = ease; s.onchange = () => { ease = +s.value; const was = found; found = look(); sel.forEach((q, i) => { const k = DRUMS[i][0]; if (found[k].length && !was[k].length) { q.src = 'heard'; q.on = true; } else if (!found[k].length && q.src === 'heard') { q.src = DRUM_USUAL[k]; q.on = false; } }); draw(); }; }
+		const n = sel.filter(q => q.on).length;
 		ok.disabled = !n; ok.textContent = n ? `Make ${n} row${n > 1 ? 's' : ''}` : 'Pick a drum';
 	};
 	ok.onclick = () => {
@@ -3159,7 +3194,8 @@ function songDrums() {
 		let first = null, cut = false;
 		DRUMS.forEach(([k, name, len], i) => {
 			const q = sel[i];
-			if (!q.on || !found[k].length) return;
+			const from1 = blocks(k, q);
+			if (!q.on || !from1.length) return;
 			const w = blank();
 			pickTake(w, 'maps', 0, pickItems(blank(), q.at, 0).find(x => x.k === q.k));
 			if (!w.action) w.mode = 'key';
@@ -3168,7 +3204,7 @@ function songDrums() {
 			let row = s.tl.find(x => x.w.label === name && !x.w.by);
 			if (!row && s.tl.length >= LSTime.MAX_ROWS) { cut = true; return; }
 			const old = row ? row.ev.filter(v => part >= 0 && (LSTime.startOf(v, LSTime.count(v) - 1) < from - 1e-6 || v.b >= to - 1e-6)) : []; // of other parts
-			const ev = found[k].map(x => { const a = Math.max(x.b, x.b + Math.ceil((from - x.b) / x.r - 1e-6) * x.r), e = Math.min(x.e, to); return e - a > 1e-6 ? LSTime.block({ b: a, l: Math.min(len, x.r), r: a + x.r < e - 1e-6 ? x.r : 0, e }) : null; }).filter(Boolean).sort((a, b) => a.b - b.b);
+			const ev = from1.map(x => { const a = Math.max(x.b, x.b + Math.ceil((from - x.b) / x.r - 1e-6) * x.r), e = Math.min(x.e, to); return e - a > 1e-6 ? LSTime.block({ b: a, l: Math.min(len, x.r), r: a + x.r < e - 1e-6 ? x.r : 0, e }) : null; }).filter(Boolean).sort((a, b) => a.b - b.b);
 			if (old.length + ev.length > LSTime.MAX_BLOCKS) cut = true;
 			w.id = row ? row.w.id : LSTime.newId(s.tl);
 			if (row) { row.w = w; row.ev = old.concat(ev).slice(0, LSTime.MAX_BLOCKS); } else { row = { w, ev: ev.slice(0, LSTime.MAX_BLOCKS) }; s.tl.push(row); }
