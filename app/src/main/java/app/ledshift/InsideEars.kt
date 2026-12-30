@@ -17,6 +17,9 @@ class InsideEars(context: Context, private val blocked: () -> Unit) {
 	@Volatile var ears: BeatEars? = null
 		private set
 	@Volatile private var run = 0
+	/** The loudest of the last second or so, 0 to 128: low when the phone's volume is. */
+	@Volatile var level = 0
+		private set
 
 	val listening get() = ears != null
 
@@ -59,6 +62,7 @@ class InsideEars(context: Context, private val blocked: () -> Unit) {
 				if (v.getWaveForm(raw) != Visualizer.SUCCESS) continue
 				var peak = 0
 				for (i in 0 until n) { val x = (raw[i].toInt() and 0xFF) - 128; peak = max(peak, if (x < 0) -x else x); re[i] = x / 128f * window[i]; im[i] = 0f }
+				level = max(peak, level - 2)
 				fft(re, im)
 				e.add(re, im, System.nanoTime() - n * 500_000_000L / rate)
 				silent = if (peak > 1) 0 else if (wait && !audio.isMusicActive) silent else silent + 1

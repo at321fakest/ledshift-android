@@ -55,14 +55,18 @@
 	}
 	// songs with s as the one used last
 	const put = (songs, s) => fit([s].concat(songs.filter(x => keyOf(x) !== keyOf(s))));
-	// not too many and not too big: the oldest ones that only have a tempo go first, one with parts or a timeline only when there are too many of those
-	const MAX_BYTES = 100000, size = songs => JSON.stringify(songs).length;
+	// not too many and not too big: the oldest ones that only have a tempo go first, then the shows nobody changed (their songs stay), one with
+	// parts or a timeline of its own only when there are too many of those
+	const MAX_BYTES = 180000, size = songs => JSON.stringify(songs).length;
 	function fit(songs) {
-		const l = songs.slice(), plain = s => !s.tl.length && !s.parts.length;
+		const l = songs.slice(), made = s => s.tl.length && s.tl.every(q => q.w.by), plain = s => !s.tl.length && !s.parts.length;
 		while (l.length > 1 && (l.length > MAX_SONGS || size(l) > MAX_BYTES)) {
 			let i = l.length - 1;
 			while (i > 0 && !plain(l[i])) i--;
-			if (i > 0) l.splice(i, 1); else if (l.length > MAX_SONGS) l.pop(); else break;
+			if (i > 0) { l.splice(i, 1); continue; }
+			if (l.length > MAX_SONGS) { l.pop(); continue; }
+			for (i = l.length - 1; i > 0 && !made(l[i]);) i--;
+			if (i > 0) l[i] = Object.assign({}, l[i], { tl: [] }); else break;
 		}
 		return l;
 	}

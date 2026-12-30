@@ -265,6 +265,7 @@ class MainActivity : Activity() {
 		@JavascriptInterface fun beatFrames(from: Int): String {
 			val e = inside.ears
 			val o = org.json.JSONObject().put("on", e != null || mic.listening).put("perm", micAllowed()).put("src", if (e != null) "in" else "mic")
+			if (e != null) o.put("lv", inside.level)
 			(e ?: mic.ears).since(from, o)
 			return o.toString()
 		}
