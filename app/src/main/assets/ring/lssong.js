@@ -12,6 +12,8 @@
 	        at    [s, ...] beats that were tapped, far apart, and g [BPM, n] what n runs of taps said: see tapped()
 	        parts [{b, n, k, v}, ...] from beat b on: its name, and what plays: k "" goes on, "seq" the saved
 	              sequence or "look" the look called v, "none" only the layers
+	        nw    [[s, what], ...] where in its sound something new comes in (LSBeat.turns): bits 1 bass, 2 drums, 4 melody,
+	              8 hats, times 16 for what goes; left out when it is not known
 	        tl    what happens on which beat (lstime.js)   n  bars of a loop that plays without a song, else 0
 	The nudge (ms, + = the lights come earlier) stays on the phone, and so does the delay of the sound for each speaker
 	(delay: {name: ms}; '' = the phone itself). prefs().nudge has both in it, base is without the delay.
@@ -21,7 +23,7 @@
 	else root.LSSong = factory(root.LSTime);
 })(typeof self !== 'undefined' ? self : this, function (LSTime) {
 	'use strict';
-	const FILE = 'lssong.json', KEY = 'lssong', MAX_SONGS = 60, MAX_PARTS = 24, MAX_PRE = 12, BAR = 4;
+	const FILE = 'lssong.json', KEY = 'lssong', MAX_SONGS = 60, MAX_PARTS = 24, MAX_PRE = 12, MAX_NEW = 48, BAR = 4;
 	const LOOPS = 720720; // beats: whole loops of every length from 1 to 16, so a beat before the first one has a place too
 	const NUDGE_MAX = 500, DELAY = [-500, 4000]; // ms
 	const mod = (a, n) => ((a % n) + n) % n;
@@ -33,7 +35,7 @@
 		const n = (v, lo, hi, def) => typeof v === 'number' && isFinite(v) && v >= lo && v <= hi ? v : def;
 		const pre = presets(s.pre);
 		return Object.assign({ t: text(s.t, 80), a: text(s.a, 60), d: n(s.d, 0, 1e5, 0), bpm: n(s.bpm, 20, 300, 0), b0: n(s.b0, -60, 1e5, 0), at: (Array.isArray(s.at) ? s.at : []).map(t => n(t, 0, 1e5, -1)).filter(t => t >= 0).sort((x, y) => x - y).slice(0, 6), g: [n(s.g && s.g[0], 20, 300, n(s.bpm, 20, 300, 0)), n(s.g && s.g[1], 1, 99, 1)],
-			parts: tidy((Array.isArray(s.parts) ? s.parts : []).map(p => ({ b: Math.round(n(p && p.b, -1e4, 1e6, 0)), n: text(p && p.n, 24), k: ['seq', 'look', 'none'].includes(p && p.k) ? p.k : '', v: text(p && p.v, 32) }))), tl: LSTime.clean(s.tl), n: n(s.n, 0, 256, 0) }, pre.length ? { pre } : {}, s.one ? { one: 1 } : {}); // one: where a bar starts was said by hand
+			parts: tidy((Array.isArray(s.parts) ? s.parts : []).map(p => ({ b: Math.round(n(p && p.b, -1e4, 1e6, 0)), n: text(p && p.n, 24), k: ['seq', 'look', 'none'].includes(p && p.k) ? p.k : '', v: text(p && p.v, 32) }))), tl: LSTime.clean(s.tl), n: n(s.n, 0, 256, 0) }, pre.length ? { pre } : {}, Array.isArray(s.nw) ? { nw: s.nw.filter(x => Array.isArray(x) && n(x[0], 0, 1e5, -1) >= 0).slice(0, MAX_NEW).map(x => [Math.round(x[0] * 100) / 100, n(x[1], 0, 255, 0) | 0]) } : {}, s.one ? { one: 1 } : {}); // one: where a bar starts was said by hand
 	}
 	// kept versions of the timeline: {n name, tl rows}, one per name; left out when there are none
 	function presets(l) {
@@ -80,6 +82,8 @@
 	}
 
 	const beatAt = (s, sec) => (sec - s.b0) * s.bpm / 60, timeOf = (s, beat) => s.b0 + beat * 60 / s.bpm;
+	// the beats on which something new comes in, each at the start of a bar: [{b, w}, ...]
+	const newsOf = s => (s.bpm && s.nw || []).map(([t, w]) => ({ b: Math.round(beatAt(s, t) / BAR) * BAR, w })).filter(x => x.b > 0);
 	// where a controller is to be for this beat of the song: never below 0
 	const place = beat => beat < 0 ? beat + LOOPS : beat;
 	// b0 inside the first bar, with the same beats and bars; parts keep their time
@@ -277,6 +281,6 @@
 		return fetch(base + '/upload', { method: 'POST', body: fd }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); });
 	}
 	const clock = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-	return { BAR, LOOPS, MAX_PRE, NUDGE_MAX, clean, read, find, like, put, keyOf, beatAt, timeOf, place, tapped, exact, retempo, setOne, slide, markAt, partAt, nextIn, tidy, follower, app, poll, tell, allow, shelf, files, ears, STEPS, prefs, load, save, clock, same, delay, cover, five };
+	return { BAR, LOOPS, MAX_PRE, newsOf, NUDGE_MAX, clean, read, find, like, put, keyOf, beatAt, timeOf, place, tapped, exact, retempo, setOne, slide, markAt, partAt, nextIn, tidy, follower, app, poll, tell, allow, shelf, files, ears, STEPS, prefs, load, save, clock, same, delay, cover, five };
 });
 // AI: end

@@ -359,6 +359,19 @@
 		};
 	}
 	/*
+		Breathe and Glimmer: {glimmer, hz, low: how bright a breath is at its lowest, much: how many LEDs glimmer, seed}, sec seconds
+		after its start: LED -> [how much of it, its place in the gradient (of n LEDs)]. Each LED glimmers at its own time and
+		strength, drawn anew each time. The same as mode_lsglow in ledshift.cpp.
+	*/
+	function glow(q, sec, n) {
+		const x = sec * q.hz, low = q.low || 0, breath = low + (1 - low) * (0.5 - 0.5 * Math.cos(2 * Math.PI * (x % 1)));
+		return i => {
+			if (!q.glimmer) return [breath, (i + 0.5) / n];
+			const own = x * (0.6 + 0.8 * hash(i, (q.seed || 0) + 1)) + hash(i, q.seed || 0), no = Math.floor(own), s = Math.sin(Math.PI * (own - no));
+			return [hash(i, no * 2 + 101) < q.much ? s * s * (0.35 + 0.65 * hash(i, no * 2 + 102)) : 0, hash(i, no * 2 + 103)];
+		};
+	}
+	/*
 		How bright the layer of segment g is, 0..1: what plays over it follows the brightness of the layer, and
 		is off with it. Of the segments a layer is made of that is the topmost one that is no mask: over its
 		steps the lowest one is all but dark.
@@ -532,6 +545,6 @@
 		if (r.ok) kept[base] = text;
 	}
 
-	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, sweep, gain, tap, join, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
+	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, sweep, glow, gain, tap, join, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
 });
 // AI: end

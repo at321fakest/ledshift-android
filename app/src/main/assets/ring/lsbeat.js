@@ -349,6 +349,44 @@
 		});
 		return out;
 	}
+	/*
+		Where something new comes in, or goes, inside the parts: [{b, up: names of what is new, down: of what went}, ...], b on
+		a phrase of 4 bars. For each bar how much happens in the five bands of w.five, how loud it is and its bass; the 4 bars
+		before a place and the 4 after it are laid side by side. It counts when nearly all bars of the one are
+		above nearly all of the other, so a fill or a single note does not. w, g, d, parts as for drums().
+	*/
+	const NEW = 0.16, CLEAR = 0.05, KINDS = [['bass', [0, 6]], ['drums', [1, 3]], ['melody', [2, 5]], ['hats', [4]]]; // of the usual top: how much more, how clear
+	function turns(w, g, d, parts) {
+		const F = w.five, bar = 240 / g.bpm, n = Math.floor((d - g.b0) / bar), X = [], out = [];
+		if (!F) return out;
+		for (let b = 0; b < n; b++) {
+			const i = Math.max(0, Math.round((g.b0 + b * bar - w.first) * w.fps)), j = Math.min(w.loud.length, Math.floor(F.length / 5), Math.round((g.b0 + (b + 1) * bar - w.first) * w.fps)), v = [0, 0, 0, 0, 0, 0, 0];
+			let c = 0;
+			for (let k = i; k < j; k++) { for (let q = 0; q < 5; q++) v[q] += F[k * 5 + q]; v[5] += w.loud[k] * w.loud[k]; v[6] += w.bass[k] * w.bass[k]; if (w.loud[k] > 0) c++; }
+			const m = Math.max(1, j - i);
+			X.push(j - i < 4 || c < (j - i) * 0.3 && !w.fr ? null : v.map((x, q) => q > 4 ? Math.sqrt(x / m) : x / m));
+		}
+		const top = [0, 1, 2, 3, 4, 5, 6].map(q => { const s = X.filter(Boolean).map(v => v[q]).sort((a, b) => a - b); return Math.max(1e-6, s[Math.floor(s.length * 0.9)] || 0); });
+		const cuts = (parts.length ? parts.map(p => Math.max(0, Math.round(p.b / 4))) : [0]).filter(b => b < n);
+		cuts.forEach((from, i) => {
+			const to = i + 1 < cuts.length ? cuts[i + 1] : n;
+			for (let b = from + PHRASE; b + PHRASE <= to; b += PHRASE) {
+				const A = X.slice(b - PHRASE, b), Z = X.slice(b, b + PHRASE);
+				if (A.concat(Z).some(v => !v)) continue;
+				const more = KINDS.map(([k, l]) => {
+					let best = 0;
+					l.forEach(q => {
+						const s = [A, Z].map(y => y.map(v => v[q] / top[q]).sort((a, b) => a - b)), by = (s[1][1] + s[1][2] - s[0][1] - s[0][2]) / 2, gap = by > 0 ? s[1][1] - s[0][2] : s[0][1] - s[1][2];
+						if (Math.abs(by) >= NEW && gap >= CLEAR && Math.abs(by) > Math.abs(best)) best = by;
+					});
+					return [k, best];
+				});
+				const up = more.filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]), down = more.filter(x => x[1] < 0).sort((a, b) => a[1] - b[1]).map(x => x[0]);
+				if (up.length || down.length) out.push({ b: b * 4, up, down });
+			}
+		});
+		return out;
+	}
 	// the three bands of the beat from the five of the drums, at frame i
 	const three = (F, i) => { const v = k => F[i * 5 + k] / 100; return [(v(0) * 0.45 + v(1) * 0.8) * 0.8, v(2) * 0.42 + v(3) * 0.58, (v(3) + v(4)) / 2]; };
 	/*
@@ -422,6 +460,6 @@
 	// the sound of the music apps with Android's yes (PhoneSound.kt): {can, on, why}; null: not in this app or Android before 10
 	const sound = () => { const A = ears(); try { const s = A && A.soundState ? JSON.parse(A.soundState()) : null; return s && s.can ? s : null; } catch (e) { return null; } };
 	const askSound = on => { const A = ears(); if (A && A.soundAsk) { if (on) A.soundAsk(); else A.soundEnd(); } };
-	return { LO, HI, KEEP_S, MIN_S, LATE_MS, detector, find, whole, sections, drums, three, halfOff, fit, unpack, against, lag, ears, inside, sound, askSound, poll, listen };
+	return { LO, HI, KEEP_S, MIN_S, LATE_MS, detector, find, whole, sections, turns, drums, three, halfOff, fit, unpack, against, lag, ears, inside, sound, askSound, poll, listen };
 });
 // AI: end

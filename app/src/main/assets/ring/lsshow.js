@@ -5,7 +5,8 @@
 
 	What it goes by: a drop is only big after little, so intros, breakdowns and builds are dark with slow comets that take
 	turns; a build comes faster and faster, and its last beat is black; the drop hits everything at once and then
-	gives every drum a light of its own, which change places in the next drop; phrases end with a small run.
+	gives every drum a light of its own, which change places in the next drop; phrases end with a small run. Nothing stays the same for long: where something new comes
+	in, a wipe goes over all of it, and with q.vary the drums change places and colors there, the comets their colors (lstime.js, vary).
 */
 (function (root, factory) {
 	if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -16,19 +17,20 @@
 	const kindOf = n => (KINDS.find(k => k[0].test(n || '')) || [0, 'groove'])[1];
 	const COMETS = 4, ROLES = 3; // lights that get comets; kick, snare, hat
 	/*
-		q: {parts: [{b, n}], end (beats), drums: {kick, snare, hat} or null, lights: how many, bpm, energy: 0 calm (no strobe), 1, 2 wild}.
-		Gives rows from the lowest to the topmost: {n: name, light: number or -1 for all, act: blackout, flash, strobe, wipe or comet,
+		q: {parts: [{b, n}], end (beats), drums: {kick, snare, hat} or null, lights: how many, bpm, energy: 0 calm (no strobe), 1, 2 wild,
+		news: beats on which something new comes in, vary: when rows change ("new", a number of beats, 0 never)}.
+		Gives rows from the lowest to the topmost: {n: name, light: number or -1 for all, act: blackout, flash, strobe, wipe, comet or glimmer,
 		at: place in the gradient (0..1) or 'white', grad: the gradient itself, and settings of the action (out, tail, va,
-		dim, way, from, hz), ev: [{b, l, r, e}]}.
+		in, duty, dim, way, from, hz, rise: a strobe that gets faster), vary: what changes, ev: [{b, l, r, e}]}.
 	*/
 	function make(q) {
-		const n = Math.max(1, q.lights), E = q.energy == null ? 1 : q.energy, rows = [], row = (key, o) => { let x = rows.find(y => y.key === key); if (!x) { x = Object.assign({ key, ev: [] }, o); rows.push(x); } return x; };
+		const n = Math.max(1, q.lights), E = q.energy == null ? 1 : q.energy, news = q.news || [], vary = l => q.vary ? { vary: { at: q.vary, do: l, part: 1 } } : {}, rows = [], row = (key, o) => { let x = rows.find(y => y.key === key); if (!x) { x = Object.assign({ key, ev: [] }, o); rows.push(x); } return x; };
 		const list = (q.parts.length ? q.parts : [{ b: 0, n: '' }]).filter(p => p.b < q.end).map((p, i, l) => ({ b: Math.max(0, p.b), e: i + 1 < l.length ? l[i + 1].b : q.end, k: kindOf(p.n) })).filter(p => p.e - p.b >= 1);
 		const put = (x, b, l, r, e) => { if (e - b > 1e-6) x.ev.push(b + r < e - 1e-6 && r > 0 ? { b, l, r, e } : { b, l, r: 0, e: 0 }); };
 		const T = q.bpm > 150 ? 16 : 8, m = Math.min(n, COMETS), beat = [0, 1, 2, 3].map(b => ({ b, r: 4, e: q.end }));
 		const D = q.drums && q.drums.kick.length ? q.drums : { kick: [{ b: 0, r: 1, e: q.end }], snare: [beat[1], beat[3]], hat: [{ b: 0.5, r: 1, e: q.end }] };
 		const dark = row('dark', { n: 'Dark', light: -1, act: 'blackout', out: 0 });
-		const comets = Array.from({ length: m }, (_, i) => row('comet' + i, { n: 'Comet', light: i, act: 'comet', grad: true, head: true, tail: 0.5, va: 0.4, dim: 0.35, way: i % 2, from: Math.round(i / m * 100) / 100 }));
+		const comets = Array.from({ length: m }, (_, i) => row('comet' + i, Object.assign({ n: 'Comet', light: i, act: 'comet', grad: true, head: true, tail: 0.5, va: 0.4, dim: 0.35, way: i % 2, from: Math.round(i / m * 100) / 100 }, vary(['col']))));
 		const fill = row('fill', { n: 'Rise', light: -1, act: 'wipe', grad: true, way: 2, out: 0.1 }), wipe = row('wipe', { n: 'Turn', light: -1, act: 'wipe', grad: true, way: 0, out: 0.3 });
 		let drops = 0;
 		// what role a light has: with three lights or more they change places from drop to drop
@@ -37,7 +39,7 @@
 			const lights = n === 1 ? [0] : n === 2 ? [role === 1 ? 1 : 0] : n === 3 ? [(role + turn) % 3] : Array.from({ length: n }, (_, i) => i).filter(i => i % ROLES === role).slice(0, 2);
 			if (n < 3 && role === 2) return;
 			lights.forEach(light => {
-				const x = row('hit' + role + '-' + light, { n: name, light, act: 'flash', at: role === 1 ? 'white' : role ? 0.8 : 0.2, out: role === 2 ? 0.05 : 0.15 });
+				const x = row('hit' + role + '-' + light, Object.assign({ n: name, light, act: 'flash', at: role === 1 ? 'white' : role ? 0.8 : 0.2, out: role === 2 ? 0.05 : 0.15 }, vary(n > 1 ? ['col', 'light'] : ['col'])));
 				from.forEach(v => { const b = Math.max(v.b, v.b + Math.ceil((p.b - v.b) / v.r - 1e-6) * v.r); put(x, b, Math.min(len, v.r), v.r, Math.min(v.e, p.e)); });
 			});
 		};
@@ -45,13 +47,16 @@
 			const len = p.e - p.b, next = list[i + 1], drop = !!next && next.k === 'drop';
 			if (p.k === 'quiet' || p.k === 'build') { const was = dark.ev[dark.ev.length - 1]; if (was && was.b + was.l === p.b) was.l += len; else put(dark, p.b, len, 0, p.e); } // one long one, so it does not blink in between
 			if (p.k === 'quiet') comets.forEach((x, k) => { const L = T * 0.75; put(x, p.b + Math.round(k * T / m), L, T, p.e - L + 1); }); // none runs on into what comes next
+			// the second half of a long one glimmers
+			if (p.k === 'quiet' && len >= 32) { const h = p.b + Math.floor(len / 8) * 4; put(row('glim', { n: 'Glimmer', light: -1, act: 'glimmer', grad: true, duty: 0.25, in: 2, out: 0.5 }), h, p.e - h - 1, 0, p.e); }
 			if (p.k === 'build') {
 				const last = drop ? 1 : 0, half = Math.floor(len / 8) * 4, up = row('up', { n: 'Build', light: -1, act: 'flash', at: 0.5, out: 0.12 });
 				if (len >= 16) put(fill, p.e - Math.min(16, half), Math.min(16, half) - last, 0, p.e);
 				const a = p.b + half, z = a + Math.floor((len - half) / 8) * 4;
 				if (half) put(up, p.b, 0.5, 4, a);
 				put(up, a, 0.5, 2, z); put(up, z, 0.4, 1, p.e - 4);
-				if (E) put(row('strobe', { n: 'Strobe', light: -1, act: 'strobe', at: 'white', hz: E > 1 ? 12 : 8, out: 0 }), p.e - 4, 4 - last, 0, p.e); else put(up, p.e - 4, 0.25, 0.5, p.e - last);
+				const L = Math.min(E > 1 ? 16 : 8, Math.max(4, Math.floor(len / 8) * 4));
+				if (E) put(row('rush', { n: 'Build strobe', light: -1, act: 'strobe', at: 'white', hz: E > 1 ? 14 : 10, rise: 1, out: 0 }), p.e - L, L - last, 0, p.e); else put(up, p.e - 4, 0.25, 0.5, p.e - last);
 			}
 			if (p.k === 'groove' || p.k === 'drop') {
 				const turn = p.k === 'drop' ? drops : 0;
@@ -65,8 +70,10 @@
 				if (E > 1) put(row('strobe', { n: 'Strobe', light: -1, act: 'strobe', at: 'white', hz: 12, out: 0 }), p.b + 60, 3, 64, p.e - 3);
 				drops++;
 			}
+			// both ways in turn
+			if (p.k !== 'build') news.filter(b => b > p.b && b <= p.e - 8).forEach((b, k) => put(row('new' + k % 2, { n: 'New', light: -1, act: 'wipe', grad: true, way: k % 2, out: 0.4 }), b, 2, 0, p.e));
 		});
-		const order = ['dark', 'fill', 'comet', 'hit', 'wipe', 'up', 'strobe', 'impact'], at = x => order.findIndex(k => x.key.startsWith(k));
+		const order = ['dark', 'glim', 'fill', 'comet', 'hit', 'wipe', 'new', 'up', 'rush', 'strobe', 'impact'], at = x => order.findIndex(k => x.key.startsWith(k));
 		return rows.filter(x => x.ev.length).sort((a, b) => at(a) - at(b)).map(x => { x.ev.sort((a, b) => a.b - b.b); return x; });
 	}
 	return { make, kindOf };

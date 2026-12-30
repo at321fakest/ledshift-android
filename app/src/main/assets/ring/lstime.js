@@ -7,6 +7,10 @@
 	  ev  {b, l, r, e, x}  b the beat it starts on, l its length in beats, r it comes again every r beats
 	                       (0 = once) as long as that starts before beat e, x numbers of the copies left out
 
+	  vary {at, do, pal, part}  the row changes as the song goes on, left out when it does not: at = "new" (where something new comes in, and every
+	                       32 beats where nothing does) or every so many beats, do = what changes: "col" color, "act" action,
+	                       "light", pal = the gradient the colors are from, part: 1 = each part of the song starts as it was made
+
 	A block with its copies is one thing: moving it or changing its length moves or changes all of them.
 */
 (function (root, factory) {
@@ -15,7 +19,8 @@
 })(typeof self !== 'undefined' ? self : this, function () {
 	'use strict';
 	const MAX_ROWS = 24, MAX_BLOCKS = 80, MAX_OFF = 2000, MAX_LEFT = 400, TINY = 1 / 16, FAR = 1e5, EPS = 1e-6;
-	const W_KEYS = ['id', 'by', 'label', 'mode', 'action', 'maps', 'part', 'host', 'color', 'in', 'out', 'hz', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'pal', 'value', 'target', 'momentary'];
+	const CHANGES = ['col', 'act', 'light'], NEW_MAX = 32; // beats without anything new after which it changes all the same
+	const W_KEYS = ['id', 'by', 'label', 'mode', 'action', 'maps', 'part', 'host', 'color', 'in', 'out', 'hz', 'rise', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'pal', 'value', 'target', 'momentary'];
 	const num = (v, lo, hi, def) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
 	const fine = v => Math.round(v * 768) / 768; // halves and thirds of 1/16 and up are exact
 	function block(e) {
@@ -26,6 +31,11 @@
 		if (x.length) o.x = x;
 		return o;
 	}
+	function varied(v) {
+		if (!v || typeof v !== 'object') return null;
+		const at = v.at === 'new' ? 'new' : Math.round(num(v.at, 0, 1024, 0)), what = CHANGES.filter(k => Array.isArray(v.do) && v.do.includes(k));
+		return !at || !what.length ? null : Object.assign({ at, do: what }, typeof v.pal === 'string' && v.pal ? { pal: v.pal.slice(0, 64) } : {}, v.part ? { part: 1 } : {});
+	}
 	function clean(tl) {
 		const ids = new Set();
 		return (Array.isArray(tl) ? tl : []).filter(q => q && q.w && typeof q.w === 'object' && (typeof q.w.action === 'string' || Array.isArray(q.w.maps))).slice(0, MAX_ROWS).map((q, i) => {
@@ -33,8 +43,8 @@
 			W_KEYS.forEach(k => { if (q.w[k] !== undefined) w[k] = q.w[k]; });
 			if (typeof w.id !== 'string' || ids.has(w.id)) w.id = 'tl' + i + '-' + ids.size;
 			ids.add(w.id);
-			const o = Math.round(num(q.o, -MAX_OFF, MAX_OFF, 0));
-			return Object.assign(o ? { o } : {}, { w, ev: (Array.isArray(q.ev) ? q.ev : []).slice(0, MAX_BLOCKS).map(block).sort((x, y) => x.b - y.b) });
+			const o = Math.round(num(q.o, -MAX_OFF, MAX_OFF, 0)), vary = varied(q.vary);
+			return Object.assign(o ? { o } : {}, vary ? { vary } : {}, { w, ev: (Array.isArray(q.ev) ? q.ev : []).slice(0, MAX_BLOCKS).map(block).sort((x, y) => x.b - y.b) });
 		});
 	}
 	const newId = tl => { let i = 1; while (tl.some(q => q.w.id === 'tl' + i)) i++; return 'tl' + i; };
@@ -82,6 +92,25 @@
 		a row that comes later runs on into the next round.
 	*/
 	const rowBeat = (q, beat, ms, len) => { const b = beat - (q.o || 0) / ms; return len ? ((b % len) + len) % len : b; };
+	/*
+		Where rows with vary.at = at change, in a song with parts on beats `parts` and something new on beats `news`, up to beat
+		end: [{b, k}, ...], k = how many changes since its part began. A part always is one; none comes just before the next part.
+	*/
+	function marks(parts, news, at, end) {
+		const cuts = (parts.length ? parts.map(b => Math.max(0, b)) : [0]).filter(b => b < end), out = [];
+		if (cuts[0] > 0) cuts.unshift(0);
+		cuts.forEach((from, i) => {
+			const to = i + 1 < cuts.length ? cuts[i + 1] : end, step = at === 'new' ? NEW_MAX : at, l = [from];
+			const fill = z => { while (z - l[l.length - 1] >= step * 1.5) l.push(l[l.length - 1] + step); };
+			if (at === 'new') news.filter(b => b > from && b < to).forEach(b => { fill(b); if (b > l[l.length - 1]) l.push(b); });
+			fill(to);
+			l.forEach((b, k) => out.push({ b, k }));
+		});
+		return out;
+	}
+	const markAt = (m, beat) => { let i = 0; while (i + 1 < m.length && m[i + 1].b <= beat + EPS) i++; return i; };
+	// how often row q has changed by a beat, 0 = it is as it was made
+	const changes = (q, m, beat) => !q.vary || !m.length ? 0 : q.vary.part ? m[markAt(m, beat)].k : Math.max(0, markAt(m, beat) - markAt(m, Math.min(...q.ev.map(v => v.b))));
 	const snap = (b, grid) => Math.max(0, Math.round(b / grid) * grid);
 	// repeats block v every r beats until beat `to` (0 = once)
 	function repeat(v, r, to) {
@@ -141,6 +170,6 @@
 		const t = r % 100, u = r % 10;
 		return 'every ' + r + (t > 10 && t < 14 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th') + ' beat';
 	}
-	return { MAX_ROWS, MAX_BLOCKS, MAX_OFF, rowBeat, TINY, clean, block, newId, count, copyAt, startOf, endOf, left, active, last, next, snap, repeat, times, move, split, copies, take, pattern, moved, carried, every };
+	return { MAX_ROWS, MAX_BLOCKS, MAX_OFF, rowBeat, NEW_MAX, varied, marks, changes, TINY, clean, block, newId, count, copyAt, startOf, endOf, left, active, last, next, snap, repeat, times, move, split, copies, take, pattern, moved, carried, every };
 });
 // AI: end
