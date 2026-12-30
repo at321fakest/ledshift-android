@@ -21,7 +21,7 @@
 	else root.LSSong = factory(root.LSTime);
 })(typeof self !== 'undefined' ? self : this, function (LSTime) {
 	'use strict';
-	const FILE = 'lssong.json', KEY = 'lssong', MAX_SONGS = 60, MAX_PARTS = 24, BAR = 4;
+	const FILE = 'lssong.json', KEY = 'lssong', MAX_SONGS = 60, MAX_PARTS = 24, MAX_PRE = 12, BAR = 4;
 	const LOOPS = 720720; // beats: whole loops of every length from 1 to 16, so a beat before the first one has a place too
 	const NUDGE_MAX = 500, DELAY = [-500, 4000]; // ms
 	const mod = (a, n) => ((a % n) + n) % n;
@@ -31,9 +31,17 @@
 	function clean(s) {
 		s = s && typeof s === 'object' ? s : {};
 		const n = (v, lo, hi, def) => typeof v === 'number' && isFinite(v) && v >= lo && v <= hi ? v : def;
-		return { t: text(s.t, 80), a: text(s.a, 60), d: n(s.d, 0, 1e5, 0), bpm: n(s.bpm, 20, 300, 0), b0: n(s.b0, -60, 1e5, 0), at: (Array.isArray(s.at) ? s.at : []).map(t => n(t, 0, 1e5, -1)).filter(t => t >= 0).sort((x, y) => x - y).slice(0, 6), g: [n(s.g && s.g[0], 20, 300, n(s.bpm, 20, 300, 0)), n(s.g && s.g[1], 1, 99, 1)],
-			parts: tidy((Array.isArray(s.parts) ? s.parts : []).map(p => ({ b: Math.round(n(p && p.b, -1e4, 1e6, 0)), n: text(p && p.n, 24), k: ['seq', 'look', 'none'].includes(p && p.k) ? p.k : '', v: text(p && p.v, 32) }))), tl: LSTime.clean(s.tl), n: n(s.n, 0, 256, 0) };
+		const pre = presets(s.pre);
+		return Object.assign({ t: text(s.t, 80), a: text(s.a, 60), d: n(s.d, 0, 1e5, 0), bpm: n(s.bpm, 20, 300, 0), b0: n(s.b0, -60, 1e5, 0), at: (Array.isArray(s.at) ? s.at : []).map(t => n(t, 0, 1e5, -1)).filter(t => t >= 0).sort((x, y) => x - y).slice(0, 6), g: [n(s.g && s.g[0], 20, 300, n(s.bpm, 20, 300, 0)), n(s.g && s.g[1], 1, 99, 1)],
+			parts: tidy((Array.isArray(s.parts) ? s.parts : []).map(p => ({ b: Math.round(n(p && p.b, -1e4, 1e6, 0)), n: text(p && p.n, 24), k: ['seq', 'look', 'none'].includes(p && p.k) ? p.k : '', v: text(p && p.v, 32) }))), tl: LSTime.clean(s.tl), n: n(s.n, 0, 256, 0) }, pre.length ? { pre } : {});
 	}
+	// kept versions of the timeline: {n name, tl rows}, one per name; left out when there are none
+	function presets(l) {
+		const had = new Set();
+		return (Array.isArray(l) ? l : []).map(p => ({ n: text(p && p.n, 32).trim(), tl: LSTime.clean(p && p.tl) })).filter(p => p.n && p.tl.length && !had.has(p.n) && had.add(p.n)).slice(0, MAX_PRE);
+	}
+	// all rows that lie on the grid of s: the timeline and the presets
+	const rowsOf = s => s.tl.concat(...(s.pre || []).map(p => p.tl));
 	// parts in order, one per beat, the last one put there counts
 	function tidy(parts) {
 		const at = new Map(parts.map(p => [p.b, p]));
@@ -59,7 +67,7 @@
 	// parts or a timeline of its own only when there are too many of those
 	const MAX_BYTES = 180000, size = songs => JSON.stringify(songs).length;
 	function fit(songs) {
-		const l = songs.slice(), made = s => s.tl.length && s.tl.every(q => q.w.by), plain = s => !s.tl.length && !s.parts.length;
+		const l = songs.slice(), made = s => s.tl.length && s.tl.every(q => q.w.by), plain = s => !s.tl.length && !s.parts.length && !s.pre;
 		while (l.length > 1 && (l.length > MAX_SONGS || size(l) > MAX_BYTES)) {
 			let i = l.length - 1;
 			while (i > 0 && !plain(l[i])) i--;
@@ -79,7 +87,7 @@
 		const bar = BAR * 60 / s.bpm, was = s.b0;
 		s.b0 = Math.round(mod(b0, bar) * 1e4) / 1e4;
 		const by = Math.round((was - s.b0) * s.bpm / 60);
-		if (by) { s.parts.forEach(p => { p.b += by; }); LSTime.moved(s.tl, 1, by); }
+		if (by) { s.parts.forEach(p => { p.b += by; }); LSTime.moved(rowsOf(s), 1, by); }
 	}
 	/*
 		A tap on the beat. was: the song before this run of taps, sec: where in the song the beat was, bpm: what
@@ -105,9 +113,9 @@
 	// the tempo or the first beat of s changed, was: before, sec: a place in the song that was on a beat. Blocks of the
 	// timeline keep their beats, at twice or half the tempo their time.
 	function retime(s, was, sec) {
-		if (!was.bpm || !s.tl.length) return;
+		if (!was.bpm || !rowsOf(s).length) return;
 		const q = s.bpm / was.bpm, k = Math.abs(q - 2) < 0.1 ? 2 : Math.abs(q - 0.5) < 0.025 ? 0.5 : 1;
-		LSTime.moved(s.tl, k, Math.round(beatAt(s, sec) - k * beatAt(was, sec)));
+		LSTime.moved(rowsOf(s), k, Math.round(beatAt(s, sec) - k * beatAt(was, sec)));
 	}
 	function tapped(was, sec, bpm) {
 		const s = clean(was), near = !!was.bpm && Math.abs(bpm / was.bpm - 1) < SAME, times = was.bpm ? was.parts.map(p => timeOf(was, p.b)) : [];
@@ -269,6 +277,6 @@
 		return fetch(base + '/upload', { method: 'POST', body: fd }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); });
 	}
 	const clock = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-	return { BAR, LOOPS, NUDGE_MAX, clean, read, find, like, put, keyOf, beatAt, timeOf, place, tapped, exact, retempo, setOne, slide, markAt, partAt, nextIn, tidy, follower, app, poll, tell, allow, shelf, files, ears, STEPS, prefs, load, save, clock, same, delay, cover, five };
+	return { BAR, LOOPS, MAX_PRE, NUDGE_MAX, clean, read, find, like, put, keyOf, beatAt, timeOf, place, tapped, exact, retempo, setOne, slide, markAt, partAt, nextIn, tidy, follower, app, poll, tell, allow, shelf, files, ears, STEPS, prefs, load, save, clock, same, delay, cover, five };
 });
 // AI: end

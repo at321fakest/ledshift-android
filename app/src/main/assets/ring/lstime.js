@@ -121,6 +121,17 @@
 	function moved(tl, k, by) {
 		(tl || []).forEach(q => q.ev.forEach(v => { const b = v.b; v.b = Math.max(0, fine(v.b * k + by)); v.l = Math.max(TINY, fine(v.l * k)); if (v.r) { v.r = Math.max(TINY, fine(v.r * k)); v.e = fine(v.e * k + by + (v.b - (b * k + by))); } }));
 	}
+	/*
+		Rows of a song of `was` beats for one of `end` beats, as new rows: what goes on to the end of the one does so in the
+		other, what would come after its end is left out.
+	*/
+	function carried(tl, was, end) {
+		return clean(JSON.parse(JSON.stringify(tl))).map(q => {
+			q.ev = q.ev.filter(v => v.b < end - EPS);
+			q.ev.forEach(v => { if (v.r) v.e = Math.max(v.b + TINY, v.e >= was - 4 ? end : Math.min(v.e, end)); });
+			return q;
+		}).filter(q => q.ev.length);
+	}
 	const NAMES = { 0.0625: '1/16 beat', 0.125: '1/8 beat', 0.25: '1/4 beat', 0.5: '1/2 beat', 1: 'beat' };
 	// "every beat", "every 4th beat", "every 1.5 beats"
 	function every(r) {
@@ -130,6 +141,6 @@
 		const t = r % 100, u = r % 10;
 		return 'every ' + r + (t > 10 && t < 14 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th') + ' beat';
 	}
-	return { MAX_ROWS, MAX_BLOCKS, MAX_OFF, rowBeat, TINY, clean, block, newId, count, copyAt, startOf, endOf, left, active, last, next, snap, repeat, times, move, split, copies, take, pattern, moved, every };
+	return { MAX_ROWS, MAX_BLOCKS, MAX_OFF, rowBeat, TINY, clean, block, newId, count, copyAt, startOf, endOf, left, active, last, next, snap, repeat, times, move, split, copies, take, pattern, moved, carried, every };
 });
 // AI: end

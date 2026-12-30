@@ -200,6 +200,7 @@ body.editing #board { touch-action: pan-y; }
 .palbar { height: 14px; border-radius: 7px; background: var(--s2); } #tlLearn, #tlAuto { min-height: 36px; } #tlLearn input, #tlAuto input { width: 22px; height: 22px; accent-color: var(--acc); } #tlLearn .cap, #tlAuto .cap { font-size: 13px; }
 .drum { display: grid; gap: 8px; padding: 6px 0 10px; border-bottom: 1px solid var(--line); } .plist .drum label { justify-content: flex-start; gap: 10px; } .drum label span { margin-left: auto; color: var(--mut); font-size: 13px; }
 .addl { display: flex; gap: 6px; align-items: center; } .addl select { flex: 1 1 0; min-width: 0; } .addl input { flex: none; width: 44px; height: 44px; padding: 4px; border-radius: 10px; border: 1px solid var(--line); background: var(--s1); } .addl button { flex: none; width: 40px; justify-content: center; padding: 0; }
+.presave, .prerow { display: flex; gap: 6px; } .presave input { flex: 1; min-width: 0; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--tx); padding: 0 12px; font-size: 16px; } .prerow > button:first-child { flex: 1; min-width: 0; } .prerow b, .prerow span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .prerow b { flex: none; max-width: 60%; } .prerow .icon { justify-content: center; flex: none; }
 .plist .more { justify-content: center; border-style: dashed; margin-bottom: 8px; }
 .plist p { margin: 0; color: var(--mut); font-size: 13px; }
 #dock { display: none; flex-shrink: 0; flex-direction: column; gap: 8px; padding: 10px 12px 12px; background: var(--bar); border-top: 1px solid var(--line); }
@@ -2802,7 +2803,7 @@ function songSoon() { // it changed: kept on the home controller
 }
 function songSave() {
 	clearTimeout(songSaveT); songSaveT = 0;
-	if (songs && hosts.length) LSSong.save(homeUrl(), songs).catch(e => toast(e.message === 'full' ? 'No room for more: delete rows of a song you no longer need' : 'The song was not saved', true));
+	if (songs && hosts.length) LSSong.save(homeUrl(), songs).catch(e => toast(e.message === 'full' ? 'No room for more: delete rows or presets of a song you no longer need' : 'The song was not saved', true));
 }
 async function songStart() {
 	if (!hosts.length) return;
@@ -4261,6 +4262,91 @@ function blockItems(q, v, k) {
 		[v.r ? 'Delete with all repeats' : 'Delete']: () => change(() => { q.ev = q.ev.filter(x => x !== v); if (!q.ev.length) s.tl = s.tl.filter(x => x !== q); tl.sel = null; })
 	};
 }
+// asks before something is lost; back: where Cancel goes
+function sure(title, say, name, fn, back) {
+	const body = sheetForm(title, back || closeForm, 'Cancel'), ok = mk('button', 'on', name);
+	body.appendChild(mk('p', '', say));
+	ok.onclick = fn;
+	gId('wform').insertBefore(ok, gId('wform').lastChild);
+}
+const blocksOf = tl => { const n = tl.reduce((x, q) => x + q.ev.length, 0); return n + (n === 1 ? ' block' : ' blocks') + ' in ' + tl.length + (tl.length === 1 ? ' row' : ' rows'); };
+// other rows for this song; one step of undo
+function tlRows(tlNew) { const s = nowSong(); tlRelease(); tlMark(); s.tl = tlNew; closeForm(); tlPick(null); songSoon(); tlPlay(); tlTop(); }
+function tlClear() {
+	const s = nowSong();
+	sure('Delete all blocks?', blocksOf(s.tl) + ' of ' + (isFree() ? 'the free loop' : s.t) + ' are deleted. The beat grid, the parts of the song and your presets stay.', 'Delete all', () => {
+		if (nowSong() !== s && LSSong.keyOf(nowSong()) !== LSSong.keyOf(s)) { closeForm(); toast('Another song plays now, so nothing was deleted', true); return; }
+		tlRows([]); toast('All blocks deleted. ↶ brings them back');
+	});
+}
+/*
+	Presets: versions of a timeline with a name, kept with their song (pre in lssong.js). One of another song is put on the
+	beats of this one.
+*/
+const preAll = () => [].concat(...[nowSong()].concat((songs || []).filter(x => LSSong.keyOf(x) !== LSSong.keyOf(nowSong()))).map(x => (x.pre || []).map(p => ({ s: x, p }))));
+const beatsOf = s => s.n ? s.n * LSSong.BAR : s.bpm && s.d ? Math.floor(LSSong.beatAt(s, s.d)) : 1e5;
+function preSheet() {
+	const s = nowSong(), key = LSSong.keyOf(s), body = sheetForm('Presets', closeForm, 'Close'), json = JSON.stringify;
+	const now = fn => (...a) => { if (LSSong.keyOf(nowSong()) !== key) { closeForm(); toast('Another song plays now. Open Presets again', true); return; } fn(nowSong(), ...a); };
+	const keep = (s, n) => { // the timeline as preset n
+		const p = (s.pre || []).find(x => x.n === n), tl = JSON.parse(json(s.tl));
+		if (p) p.tl = tl; else s.pre = (s.pre || []).concat({ n, tl });
+		songSoon(); preSheet(); toast(n + ' is saved');
+	};
+	const load = (x, p) => {
+		const go = now(s => {
+			const l = x === s || LSSong.keyOf(x) === key ? LSTime.clean(JSON.parse(json(p.tl))) : LSTime.carried(p.tl, beatsOf(x), beatsOf(s));
+			tlRows(l); toast(p.n + ' is on the timeline');
+		});
+		const cur = nowSong();
+		if (!cur.tl.length || (cur.pre || []).some(y => json(y.tl) === json(cur.tl))) go();
+		else sure('Load ' + p.n + '?', 'What is on the timeline now (' + blocksOf(cur.tl) + ') is not saved as a preset. It is replaced.', 'Load it', go, preSheet);
+	};
+	body.appendChild(mk('p', '', 'The timeline is kept with each song by itself. A preset is a version of it that you can come back to, or use on another song.'));
+	if (s.tl.length) {
+		const row = body.appendChild(mk('div', 'presave')), i = row.appendChild(mk('input')), b = row.appendChild(mk('button', 'on', 'Save'));
+		let k = 1;
+		while ((s.pre || []).some(p => p.n === 'Preset ' + k)) k++;
+		i.type = 'text'; i.maxLength = 32; i.value = 'Preset ' + k; i.setAttribute('aria-label', 'Name of the preset'); i.onfocus = () => i.select();
+		b.onclick = now(s => {
+			const n = i.value.trim();
+			if (!n) { i.focus(); return; }
+			if ((s.pre || []).some(p => p.n === n)) sure('Save over ' + n + '?', 'The timeline as it is now takes its place.', 'Save', now(s => keep(s, n)), preSheet);
+			else if ((s.pre || []).length >= LSSong.MAX_PRE) toast('No more than ' + LSSong.MAX_PRE + ' presets for a song', true);
+			else keep(s, n);
+		});
+		i.onkeydown = e => { if (e.key === 'Enter') b.click(); };
+	}
+	let head = '';
+	preAll().forEach(({ s: x, p }) => {
+		const mine = LSSong.keyOf(x) === key, h = mine ? 'This song' : 'Other songs', row = mk('div', 'prerow'), b = row.appendChild(mk('button', mine && json(p.tl) === json(s.tl) ? 'now' : ''));
+		if (h !== head) { body.appendChild(mk('h3', '', h)); head = h; }
+		b.append(mk('b', '', p.n), mk('span', '', mine ? blocksOf(p.tl) : LSSong.keyOf(x) === LSSong.keyOf(FREE) ? 'Free loop' : x.t));
+		b.onclick = () => load(x, p);
+		if (mine) {
+			const m = row.appendChild(mk('button', 'icon', '⋯'));
+			m.setAttribute('aria-label', 'More for ' + p.n);
+			m.onclick = e => ctxOpen(e.clientX || innerWidth, e.clientY || m.getBoundingClientRect().top, p.n, {
+				'Save the timeline over it': s.tl.length && (() => sure('Save over ' + p.n + '?', 'The timeline as it is now takes its place.', 'Save', now(s => keep(s, p.n)), preSheet)),
+				Rename: () => {
+					const i = mk('input');
+					i.type = 'text'; i.maxLength = 32; i.value = p.n; i.setAttribute('aria-label', 'Name');
+					row.className = 'presave'; row.replaceChildren(i, mk('button', 'on', 'OK'));
+					row.lastChild.onclick = now(s => {
+						const n = i.value.trim(), q = (s.pre || []).find(y => y.n === p.n);
+						if (n && n !== p.n && s.pre.some(y => y.n === n)) { toast('There is one with that name', true); return; }
+						if (n && q) { q.n = n; songSoon(); }
+						preSheet();
+					});
+					i.onkeydown = e => { if (e.key === 'Enter') row.lastChild.click(); };
+					i.focus(); i.select();
+				},
+				Delete: () => sure('Delete ' + p.n + '?', 'The preset is gone for good. The timeline stays as it is.', 'Delete', now(s => { s.pre = s.pre.filter(y => y.n !== p.n); if (!s.pre.length) delete s.pre; songSoon(); tlDock(); preSheet(); }), preSheet)
+			});
+		}
+		body.appendChild(row);
+	});
+}
 // the panel at the bottom: how often the selected block comes, until when, and how long it is
 function tlDock() {
 	const d = gId('tlDock'), s = nowSong(), sel = tl.sel;
@@ -4271,7 +4357,10 @@ function tlDock() {
 	if (tl.multi) { multiDock(d, btn, back); return; }
 	if (!sel) { if (isFree() && !free.on && LSSong.shelf()) btn(d, 'Load a song (MP3)', () => fileOpen('')); const r = d.appendChild(mk('div', 'top'));
 		if (!isFree() && !study && !gridSay) { if (!song.parts.length && !canRead() && LSBeat.ears()) btn(d, 'Learn this song', () => songMap(), true); else if (song.parts.length && song.bpm && !song.tl.length) btn(d, 'Make a light show', songShow, true); if (d.lastChild !== r) d.appendChild(r); }
-		btn(r, '+ Add action', tlAdd).style.flex = '1'; if (s.tl.length) btn(r, 'Select', () => multiOn()); back(r); return; }
+		btn(r, '+ Add action', tlAdd).style.flex = '1 1 0'; if (s.tl.length) btn(r, 'Select', () => multiOn());
+		if (s.tl.length || preAll().length) btn(r, 'Presets', preSheet);
+		if (s.tl.length) { const b = btn(r, '', tlClear); b.className = 'icon'; b.innerHTML = svg('M9 3h6l1 2h4v2H4V5h4zM6 9h12l-1 12H7z'); b.setAttribute('aria-label', 'Delete all blocks'); }
+		back(r); return; }
 	const { q, v } = sel, w = q.w, change = fn => { tlMark(); own(q); fn(); songSoon(); tlDock(); tlPlay(); };
 	const top = d.appendChild(mk('div', 'top')), name = top.appendChild(mk('div'));
 	name.append(mk('b', '', rowName(w)), mk('small', '', [beatName(LSTime.startOf(v, sel.k)), rowWhere(w)].filter(Boolean).join(' · ')));
