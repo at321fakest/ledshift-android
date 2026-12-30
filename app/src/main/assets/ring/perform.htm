@@ -3368,13 +3368,14 @@ function drawRows(s, W, beat) {
 			for (let k = v.r ? Math.max(0, Math.floor((tl.x - o - v.l - v.b) / v.r)) : 0; k < cnt; k++) {
 				const b = LSTime.startOf(v, k), px = xAt(b), off = LSTime.left(v, k), hit = now != null && !off && now >= b && now < b + v.l;
 				if (px > W) break;
-				x.globalAlpha = off ? 0.4 : hit ? 1 : k ? 0.55 : 0.9; x.fillStyle = x.strokeStyle = col;
+				x.globalAlpha = off ? 0.4 : k ? (hit ? 0.75 : 0.26) : 1; x.fillStyle = x.strokeStyle = col;
 				rbox(x, px + 0.75, top + 2, w, TL_LANE - 4, 5);
-				if (off) { x.setLineDash([3, 3]); x.stroke(); x.setLineDash([]); } else x.fill();
+				if (off) { x.setLineDash([3, 3]); x.stroke(); x.setLineDash([]); }
+				else { x.fill(); if (k && w > 5) { x.globalAlpha = 0.55; rbox(x, px + 1.25, top + 2.5, w - 1, TL_LANE - 5, 5); x.stroke(); rbox(x, px + 0.75, top + 2, w, TL_LANE - 4, 5); } } // the block itself is solid, what repeats of it a ghost with an edge
 				x.globalAlpha = 1;
 				const many = tl.multi && tl.multi.has(v) && tl.multi.get(v).has(k);
-				if (many) { x.globalAlpha = 0.45; x.fillStyle = '#fff'; x.fill(); x.globalAlpha = 1; }
-				if (hit || many || (on && sel.k === k)) { x.strokeStyle = '#fff'; x.lineWidth = hit && !many ? 1 : 2; x.stroke(); x.lineWidth = 1; }
+				if (many) { x.globalAlpha = k ? 0.14 : 0.45; x.fillStyle = '#fff'; x.fill(); x.globalAlpha = 1; }
+				if (hit || many || (on && sel.k === k)) { x.strokeStyle = '#fff'; x.globalAlpha = many && k ? 0.6 : 1; x.lineWidth = hit && !many ? 1 : 2; x.stroke(); x.globalAlpha = 1; x.lineWidth = 1; }
 				if (on && !k && v.r && w > 16) { x.fillStyle = '#000a'; x.fillRect(px + w - 7, top + 11, 2, TL_LANE - 22); x.fillRect(px + w - 4, top + 11, 2, TL_LANE - 22); }
 			}
 			if (!on) return;
