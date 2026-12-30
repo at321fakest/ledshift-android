@@ -3447,6 +3447,43 @@ async function gauge() {
 	if (found) { lateSet(found.ms); toast(`The sound on ${outName(LSSong.prefs().out)} is ${LSSong.prefs().delay} ms late: the lights wait for it`); } else { if (!g.stop) toast(why, true); lateSay(); }
 }
 
+/*
+	The sound of the music apps the way a screen recorder gets it (PhoneSound.kt): Android asks for each start of the app. For
+	phones where the other way (InsideEars.kt) is silent and only the mic is left.
+*/
+let soundTold = false; // the sheet came by itself once
+function soundForm() {
+	const a = LSBeat.sound();
+	if (!a) return;
+	if (songSt && songSt.out === 'cast') { toast('The song plays on another device, so this phone has no sound to learn from. Play it on the phone while it learns', true); return; }
+	const mic = ear && ear.src === 'mic', body = sheetForm('Learn from the phone\'s own sound', closeForm, mic ? 'Keep using the mic' : 'Cancel'), ok = mk('button', 'on', 'Ask Android');
+	if (mic) body.appendChild(mk('p', '', 'Right now LEDshift listens to the room with the mic. The sound of the phone itself is much clearer, and works with headphones.'));
+	body.appendChild(mk('p', '', 'Android asks whether LEDshift may record or cast your screen. That is how it hands an app the sound. LEDshift only takes the sound, never a picture, and keeps no recording.'));
+	body.appendChild(mk('p', '', 'If it lets you choose, take the entire screen, not one app. It asks again when the app was closed.'));
+	ok.onclick = () => { closeForm(); LSBeat.askSound(true); soundWait(); };
+	gId('wform').insertBefore(ok, gId('wform').lastChild);
+}
+// waits for the answer; what the mic heard of the song so far is dropped, then it starts over
+function soundWait() {
+	const from = performance.now(), key = study;
+	let on = false;
+	const t = setInterval(() => {
+		const a = LSBeat.sound();
+		if (!a || performance.now() - from > 90000) { clearInterval(t); return; }
+		if (!on && a.on) {
+			on = true; learnNo = false;
+			if (key && study === key && heard) { heard.loud.fill(0); heard.bass.fill(0); heard.hits.fill(0); if (heard.five) heard.five.fill(0); heard.n = 0; heard.top = 0.01; heard.tried = false; LSSong.tell('seek', 0); LSSong.tell('play'); toast('LEDshift gets the phone\'s sound. The song starts over: let it play to the end'); } else toast('LEDshift gets the phone\'s sound');
+			tlSay();
+			setTimeout(() => clearInterval(t), 20000); // it can still turn out to be silent
+			return;
+		}
+		if (a.why && !a.on) {
+			clearInterval(t); tlSay();
+			toast(a.why === 'silent' ? 'Android gave only silence. Update "Android System WebView" in the Play Store and try again; some music apps forbid it' : a.why === 'no' ? 'Not allowed, so the mic is used' : 'This phone does not offer it', true);
+		}
+	}, 400);
+}
+
 // ---------- hearing the beat ----------
 /*
 	With the app the grid can be found with the mic (lsbeat.js). In a song every place heard makes the tempo more exact
@@ -3468,7 +3505,7 @@ function hear() {
 	const r = LSBeat.poll(ear.n), s = nowSong();
 	if (!r || !r.perm || !r.on) { ear.say = r && !r.perm ? 'The mic is not allowed yet' : 'The mic is starting…'; if (r && r.perm && ++ear.off % 8 === 0) LSBeat.listen(true, true, !isFree()); return; } // the app switched it off while it was not on the screen
 	if (r.n < ear.n || (ear.src && r.src !== ear.src)) { earReset(); ear.d = null; } // it went over to the mic
-	ear.src = r.src;
+	if (ear.src !== r.src) { ear.src = r.src; if (study && r.src === 'mic' && !ear.quiet && !soundTold) { soundTold = true; if (tlOpen && !gId('wsheet').classList.contains('open')) soundForm(); } tlSay(); }
 	if (ear.quiet && r.src === 'mic') { learnNo = true; listen(false); toast('This phone keeps its inner sound to itself, so songs are not learned by themselves. Learn it (⋯) uses the mic', true); return; }
 	ear.low = r.src === 'in' && songSt && songSt.on && r.lv != null && r.lv > 0 && r.lv < 20 ? (ear.low || 0) + 1 : 0; // of 128
 	if (ear.low === 40) toast('The phone\'s volume is low, so the song is hard to make out. Turn it up a little', true);
@@ -3561,6 +3598,7 @@ function tlDraw() {
 		<div class="line"><button class="icon" data-t="left" aria-label="Move the grid earlier">‹</button><span class="cap">Grid</span><button class="icon" data-t="right" aria-label="Move the grid later">›</button><button data-t="one" style="flex:1 1 0">This is 1</button><button data-t="on">Auto</button></div>
 		<div class="line"><select id="tlSnap" aria-label="Blocks snap to" style="flex:1 1 0">${SNAPS.slice(1).map(([v, n]) => `<option value="${v}">Snap ${n}</option>`).join('')}</select><span class="cap">Zoom</span><button class="icon" data-t="out" aria-label="Show more">−</button><button class="icon" data-t="in" aria-label="Show less">+</button></div>
 		<div class="line" id="tlMap"><span class="cap" style="flex:1 1 0"></span><button data-t="map">Map the song</button><button data-t="drums">Drums</button><button data-t="show">Show</button></div>
+		<div class="line" id="tlFrom"><span class="cap" style="flex:1 1 0"></span><button data-t="from">Use phone sound</button></div>
 		<label class="line" id="tlLearn"><input type="checkbox"><span class="cap">Learn every song that plays</span></label><label class="line" id="tlAuto"><input type="checkbox"><span class="cap">Make a show for each</span></label>
 		<div class="line" id="tlLate"><span class="cap" style="flex:1 1 0"></span><button class="icon" data-t="sooner" aria-label="10 ms less">−</button><input type="number" step="10" aria-label="Sound delay in milliseconds"><button class="icon" data-t="later" aria-label="10 ms more">+</button><button data-t="gauge">Measure</button></div>
 		<div class="line" id="tlLoop"><span class="cap">Loop, bars</span><div class="chips"></div></div></div>
@@ -3662,6 +3700,11 @@ function tlSay() {
 		b.textContent = study ? 'Stop' : canRead() || heardPart(wave) >= STUDY_ALL ? n ? 'Again' : 'Map it' : 'Learn it'; b.classList.toggle('on', !!study);
 		d.querySelector('.cap').textContent = study ? `Heard ${Math.round(heardPart(wave) * 100)}% · ${ear && ear.src === 'in' ? 'inside the phone' : 'with the mic'}` : n ? `${n} parts` : 'Not learned yet';
 	}
+	{ // where the sound comes from
+		const d = gId('tlFrom'), a = LSBeat.sound(), b = d.querySelector('button');
+		d.hidden = !a || isFree() || !!songSt.file;
+		if (a) { d.querySelector('.cap').textContent = a.on ? 'Hears the phone\'s own sound' : ear && ear.src === 'mic' ? 'Hears the room with the mic' : 'Sound to learn from'; b.textContent = a.on ? 'Stop' : 'Use phone sound'; b.classList.toggle('on', a.on || !!(ear && ear.src === 'mic')); }
+	}
 	lateSay();
 	t.querySelector('b').textContent = s.bpm ? +s.bpm.toFixed(1) + ' BPM' : 'No tempo';
 	const exact = !isFree() && s.at.length > 1, n = tl.taps && performance.now() - tl.tapT < 2500 ? tl.taps.n : 0;
@@ -3693,6 +3736,7 @@ function tlKey(k) {
 	else if (k === 'fold') { slim(!slim()); foldSay(); }
 	else if (k === 'gauge') gauge();
 	else if (k === 'map') songMap();
+	else if (k === 'from') { const s = LSBeat.sound(); if (s && s.on) { LSBeat.askSound(false); toast('LEDshift no longer gets the sound'); setTimeout(tlSay, 300); } else soundForm(); }
 	else if (k === 'drums') songDrums();
 	else if (k === 'show') songShow();
 	else if (k === 'sooner' || k === 'later') lateSet(LSSong.prefs().delay + (k === 'later' ? 10 : -10))

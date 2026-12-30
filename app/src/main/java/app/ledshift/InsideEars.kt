@@ -10,13 +10,15 @@ import kotlin.math.max
 /**
  * The same as the mic gives [BeatEars], from what the phone itself plays: Android lets visualizers see a coarse picture (8 bits,
  * no recording) of the mix of all apps, with the permission of the mic. So it also works with headphones and in a noisy
- * room, but not for sound that is cast, and a phone or an app can keep it silent: then [blocked] is called.
+ * room, but not for sound that is cast, and a phone or an app can keep it silent: then [blocked] is called, and [found] when
+ * there is something after all.
  */
-class InsideEars(context: Context, private val blocked: () -> Unit) {
+class InsideEars(context: Context, private val blocked: () -> Unit, private val found: () -> Unit) {
 	private val audio = context.getSystemService(AudioManager::class.java)
 	@Volatile var ears: BeatEars? = null
 		private set
 	@Volatile private var run = 0
+	private var alive = false
 	/** The loudest of the last second or so, 0 to 128: low when the phone's volume is. */
 	@Volatile var level = 0
 		private set
@@ -25,7 +27,7 @@ class InsideEars(context: Context, private val blocked: () -> Unit) {
 
 	/** [wait]: silence while nothing plays is fine; else it means that the music comes from somewhere else. False when the phone does not allow it. */
 	@Synchronized fun start(wait: Boolean): Boolean {
-		if (ears != null) return true
+		if (alive) return true
 		var v: Visualizer? = null
 		try {
 			v = Visualizer(0)
@@ -37,6 +39,7 @@ class InsideEars(context: Context, private val blocked: () -> Unit) {
 			if (rate < 8000 || v.setEnabled(true) != Visualizer.SUCCESS) { v.release(); return false }
 			val e = BeatEars(rate, n, rate / FPS)
 			ears = e
+			alive = true
 			val me = ++run
 			val vis = v
 			Thread({ loop(vis, e, n, rate, wait, me) }, "LEDshift inside").apply { isDaemon = true; start() }
@@ -44,7 +47,9 @@ class InsideEars(context: Context, private val blocked: () -> Unit) {
 		} catch (_: Exception) { try { v?.release() } catch (_: Exception) {}; return false }
 	}
 
-	@Synchronized fun stop() { run++; ears = null }
+	@Synchronized fun stop() { run++; ears = null; alive = false }
+	@Synchronized private fun hide(me: Int): Boolean { if (me != run || ears == null) return false; ears = null; return true }
+	@Synchronized private fun show(e: BeatEars, me: Int): Boolean { if (me != run || ears != null) return false; e.reset(); ears = e; return true }
 
 	private fun loop(v: Visualizer, e: BeatEars, n: Int, rate: Int, wait: Boolean, me: Int) {
 		val window = FloatArray(n) { 0.5f - 0.5f * cos(2.0 * Math.PI * it / (n - 1)).toFloat() }
@@ -54,6 +59,7 @@ class InsideEars(context: Context, private val blocked: () -> Unit) {
 		val step = 1_000_000_000L / FPS
 		var next = System.nanoTime()
 		var silent = 0
+		var loud = 0
 		try {
 			while (me == run) {
 				next += step
@@ -66,7 +72,10 @@ class InsideEars(context: Context, private val blocked: () -> Unit) {
 				fft(re, im)
 				e.add(re, im, System.nanoTime() - n * 500_000_000L / rate)
 				silent = if (peak > 1) 0 else if (wait && !audio.isMusicActive) silent else silent + 1
-				if (silent > FPS * BLOCKED_S) { if (me == run) { stop(); blocked() }; break }
+				loud = if (peak > 1) loud + 1 else 0
+				// the mic takes over, but this goes on looking
+				if (silent > FPS * BLOCKED_S && hide(me)) blocked()
+				else if (loud > FPS && show(e, me)) found()
 			}
 		} catch (_: Exception) { if (me == run) { stop(); blocked() } } finally { try { v.enabled = false } catch (_: Exception) {}; try { v.release() } catch (_: Exception) {} }
 	}

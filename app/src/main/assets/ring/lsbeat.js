@@ -414,11 +414,14 @@
 	function poll(from) {
 		const A = ears();
 		if (!A) return null;
-		try { const now = performance.now(), r = JSON.parse(A.beatFrames(from)); return { on: !!r.on, perm: !!r.perm, rate: r.rate, n: r.n, src: r.src, lv: r.lv, t: now - r.ago, f: r.f }; } catch (e) { return null; }
+		try { const now = performance.now(), r = JSON.parse(A.beatFrames(from)); return { on: !!r.on, perm: !!r.perm, rate: r.rate, n: r.n, src: r.src, why: r.why || '', lv: r.lv, t: now - r.ago, f: r.f }; } catch (e) { return null; }
 	}
 	// inside: what the phone itself plays where it can be seen, else the mic; wait: a song that is followed may be paused
 	const listen = (on, inside, wait) => { const A = ears(); if (!A) return; if (on && inside && A.beatInside) A.beatInside(!!wait); else A.beatListen(!!on); };
 	const inside = () => { const A = ears(); return !!(A && A.beatInside); };
-	return { LO, HI, KEEP_S, MIN_S, LATE_MS, detector, find, whole, sections, drums, three, halfOff, fit, unpack, against, lag, ears, inside, poll, listen };
+	// the sound of the music apps with Android's yes (PhoneSound.kt): {can, on, why}; null: not in this app or Android before 10
+	const sound = () => { const A = ears(); try { const s = A && A.soundState ? JSON.parse(A.soundState()) : null; return s && s.can ? s : null; } catch (e) { return null; } };
+	const askSound = on => { const A = ears(); if (A && A.soundAsk) { if (on) A.soundAsk(); else A.soundEnd(); } };
+	return { LO, HI, KEEP_S, MIN_S, LATE_MS, detector, find, whole, sections, drums, three, halfOff, fit, unpack, against, lag, ears, inside, sound, askSound, poll, listen };
 });
 // AI: end

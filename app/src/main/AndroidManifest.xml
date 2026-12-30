@@ -10,6 +10,9 @@
 	<uses-permission android:name="android.permission.RECORD_AUDIO" />
 	<!-- to see the sound the phone itself plays (InsideEars) -->
 	<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+	<!-- to take the sound of the music apps, asked for each time (PhoneSound) -->
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 	<!-- Self-update from GitHub releases; Android still asks before each install. -->
 	<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -34,6 +37,8 @@
 				<category android:name="android.intent.category.LAUNCHER" />
 			</intent-filter>
 		</activity>
+
+		<service android:name=".SoundService" android:exported="false" android:foregroundServiceType="mediaProjection" />
 
 		<!-- Notification access lets the app see which song plays (SongWatcher.kt); it asks for no notifications. -->
 		<service

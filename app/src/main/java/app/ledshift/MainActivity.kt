@@ -148,7 +148,7 @@ class MainActivity : Activity() {
 		web.onResume()
 		if (micWanted() && micAllowed()) { mic.setHosts(micHosts(prefs.getString("micHosts", null))); mic.start() }
 	}
-	override fun onPause() { inside.stop(); mic.stopAll(); web.onPause(); super.onPause() }
+	override fun onPause() { inside.stop(); sound?.stop(); mic.stopAll(); web.onPause(); super.onPause() }
 
 	// what a song sets off comes from the page on the screen, so neither goes on without the other
 	override fun onStop() { file.pause(); nano.awake(false); super.onStop() }
@@ -156,8 +156,20 @@ class MainActivity : Activity() {
 
 	@Volatile private var insideWanted = false // from the phone's own sound rather than the mic
 	@Volatile private var insideWait = false
-	private val inside by lazy { InsideEars(this) { runOnUiThread { insideWanted = false; if (beatWanted) mic.listen(true) } } }
-	private fun hear() { if (insideWanted && inside.start(insideWait)) mic.listen(false) else mic.listen(true) }
+	private val inside by lazy { InsideEars(this, { runOnUiThread { if (beatWanted && insideWanted) { why = "silent"; mic.listen(true) } } }, { runOnUiThread { why = ""; mic.listen(false) } }) }
+	/** The same as a screen recorder gets it, once the person said yes (PhoneSound). */
+	private val sound by lazy { if (Build.VERSION.SDK_INT < 29) null else PhoneSound(this, { if (beatWanted && insideWanted && web.isShown) hear() }, { soundWhy = "silent"; if (beatWanted && insideWanted) hear() }) }
+	@Volatile private var why = "" // the mic is used although the phone's own sound was wanted
+	@Volatile private var soundWhy = ""
+	private var soundAsked = false // waits for the permission of the mic
+	private fun hear() {
+		if (insideWanted && sound?.start() == true) { inside.stop(); mic.listen(false); why = ""; return }
+		if (insideWanted && inside.start(insideWait)) { mic.listen(inside.ears == null); return }
+		if (insideWanted) why = "refused"
+		mic.listen(true)
+	}
+	@Suppress("DEPRECATION")
+	private fun askSound() { soundAsked = false; val s = sound ?: return; soundWhy = ""; try { startActivityForResult(s.question(), ASK_SOUND) } catch (_: Exception) { soundWhy = "refused" } }
 	@Volatile private var beatWanted = false // a page asked to hear the beat and waits for the permission
 	private fun micWanted() = prefs.getBoolean("mic", false)
 	private fun micHosts(json: String?): List<String> = try {
@@ -168,11 +180,13 @@ class MainActivity : Activity() {
 
 	override fun onRequestPermissionsResult(req: Int, perms: Array<out String>, results: IntArray) {
 		if (req != MIC_PERMISSION) return super.onRequestPermissionsResult(req, perms, results)
-		if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) { if (micWanted()) mic.start(); if (beatWanted) hear() }
+		if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) { if (micWanted()) mic.start(); if (beatWanted) hear(); if (soundAsked) askSound() }
 		else prefs.edit().putBoolean("mic", false).apply()
+		soundAsked = false
 	}
 
 	override fun onDestroy() {
+		sound?.end()
 		mic.stopAll()
 		nano.close()
 		file.end()
@@ -185,6 +199,7 @@ class MainActivity : Activity() {
 	@Suppress("DEPRECATION")
 	override fun onActivityResult(req: Int, res: Int, data: Intent?) {
 		if (req == PICK_SONG) { if (res == RESULT_OK) data?.data?.let { file.add(it) }; return }
+		if (req == ASK_SOUND) { if (res == RESULT_OK && data != null) sound?.answer(res, data) else soundWhy = "no"; return }
 		if (req != PICK_FILE) return super.onActivityResult(req, res, data)
 		fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data))
 		fileCallback = null
@@ -266,7 +281,7 @@ class MainActivity : Activity() {
 		 */
 		@JavascriptInterface fun beatListen(on: Boolean) {
 			beatWanted = on; insideWanted = false
-			runOnUiThread { inside.stop(); if (!on) mic.listen(false) else if (micAllowed()) mic.listen(true) else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC_PERMISSION) }
+			runOnUiThread { inside.stop(); sound?.stop(); if (!on) mic.listen(false) else if (micAllowed()) mic.listen(true) else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC_PERMISSION) }
 		}
 		/** The same from what the phone itself plays when it can be seen (InsideEars), else from the mic. [wait]: a song that is followed may be paused. */
 		@JavascriptInterface fun beatInside(wait: Boolean) {
@@ -275,12 +290,19 @@ class MainActivity : Activity() {
 		}
 		/** {"on":listening,"perm":allowed,"src":"in" or "mic"} and the frames from number [from] on (BeatEars.since). */
 		@JavascriptInterface fun beatFrames(from: Int): String {
-			val e = inside.ears
+			val s = sound?.ears
+			val e = s ?: inside.ears
 			val o = org.json.JSONObject().put("on", e != null || mic.listening).put("perm", micAllowed()).put("src", if (e != null) "in" else "mic")
-			if (e != null) o.put("lv", inside.level)
+			if (e != null && s == null) o.put("lv", inside.level)
+			if (e == null && insideWanted) o.put("why", why)
 			(e ?: mic.ears).since(from, o)
 			return o.toString()
 		}
+
+		/** The sound of the music apps with Android's yes (PhoneSound): {"can":this Android has it,"on":allowed,"why":"no", "silent" or "refused" when it went wrong}; asking for it, and giving it back. */
+		@JavascriptInterface fun soundState(): String = org.json.JSONObject().put("can", sound != null).put("on", sound?.allowed == true).put("why", soundWhy).toString()
+		@JavascriptInterface fun soundAsk() = runOnUiThread { if (micAllowed()) askSound() else { soundAsked = true; requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC_PERMISSION) } }
+		@JavascriptInterface fun soundEnd() = runOnUiThread { sound?.end(); if (beatWanted && insideWanted) hear() }
 
 		/** The song a music app plays, for the sequence (SongWatcher): what and where, its buttons, and asking for the access. */
 		@JavascriptInterface fun songState(): String = song.state()
@@ -343,6 +365,7 @@ class MainActivity : Activity() {
 			onLauncher = url.startsWith(LAUNCHER)
 			beatWanted = false
 			inside.stop()
+			sound?.stop()
 			mic.listen(false)
 			if (onLauncher) file.pause() // it has no button for it
 			onPlayPage = !onLauncher && Uri.parse(url).path?.startsWith("/perform") == true
@@ -386,6 +409,7 @@ class MainActivity : Activity() {
 		private const val PICK_FILE = 7
 		private const val MIC_PERMISSION = 8
 		private const val PICK_SONG = 9
+		private const val ASK_SOUND = 10
 		private const val BG = 0xFF0C0C0C.toInt()
 		private val HOST_RE = Regex("^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$")
 		private const val TEST_MAX = 4_000_000
