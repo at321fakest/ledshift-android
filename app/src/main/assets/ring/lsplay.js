@@ -213,7 +213,7 @@
 		if (!button) maps = maps.map(m => m.a === 'on' ? mapAim(m.h, m.l, 'opacity') : m.a === 'power' ? mapAim(m.h, m.l, 'bri') : m).filter(m => !isSwitch(m));
 		const my = w.type === 'pad' ? w.my : [];
 		if (w.action) w.label = '';
-		['maps', 'mx', 'my', 'mode', 'in', 'out', 'action', 'spring', 'value', 'color', 'hz', 'duty', 'bpm', 'through', 'momentary', 'target', 'part', 'host'].forEach(k => delete w[k]);
+		['maps', 'mx', 'my', 'mode', 'in', 'out', 'action', 'spring', 'value', 'color', 'hz', 'duty', 'bpm', 'through', 'run', 'tail', 'way', 'pal', 'momentary', 'target', 'part', 'host'].forEach(k => delete w[k]);
 		w.type = button ? 'button' : kind;
 		if (kind === 'pad') { w.mx = maps; w.my = my; } else w.maps = maps;
 		if (button) { w.mode = kind; w.in = 0; w.out = kind === 'key' && maps.some(m => !isSwitch(m)) ? 0.3 : 0; }

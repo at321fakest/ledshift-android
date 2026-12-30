@@ -192,6 +192,7 @@ body.editing #board { touch-action: pan-y; }
 .plist .where { display: grid; grid-template-columns: 52px minmax(0, 1fr); } .plist .where span { color: var(--mut); } .plist .where select, .addl select { color: var(--tx); }
 #tlView { padding: 0 12px; flex: none; }
 .opts { display: flex; gap: 6px; } .opts > label { flex: 1 1 0; }
+.ctx { position: fixed; z-index: 12; min-width: 210px; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--bar); box-shadow: 0 14px 34px #000c; } .ctx small { display: block; padding: 6px 12px 8px; color: var(--mut); font-size: 12px; } .ctx button { display: block; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: none; text-align: left; font-size: 14px; } .ctx button:active { background: var(--s2); } .ctx button:last-child { color: var(--err); }
 .poss { display: flex; gap: 6px; } .pos { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; } .pos .cap { color: var(--mut); font-size: 12px; } .pos input { flex: 1 1 0; min-width: 0; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: linear-gradient(90deg, var(--s2), var(--s1) 18% 82%, var(--s2)); color: var(--tx); text-align: center; font-size: 15px; font-variant-numeric: tabular-nums; touch-action: none; cursor: ew-resize; } .pos.on input { border-color: var(--acc); } .pos input:not(:read-only) { background: var(--s1); cursor: text; }
 .ms { display: grid; grid-template-columns: auto minmax(0, 1fr) 62px auto; gap: 10px; align-items: center; } .ms .cap { color: var(--mut); font-size: 12px; } .ms input[type=number] { width: 100%; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); color: var(--tx); padding: 0 4px; text-align: center; font-size: 14px; }
 .opts > label, .plist .opts > label { display: grid; justify-content: stretch; gap: 4px; min-width: 0; } .opts .cap { color: var(--mut); font-size: 12px; } .opts select, .opts input { width: 100%; min-width: 0; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); color: var(--tx); padding: 0 2px 0 8px; font-size: 13px; }
@@ -418,7 +419,7 @@ function updGroups() {
 	const picked = c0 && c0.segs ? LSUI.pickedGroups(c0.segs) : [];
 	grp = picked.join(' + ');
 	// only buttons that step through effects or set a value on "Everything" follow the chosen group
-	const need = !!board && board.widgets.some(w => w.action && !w.part && !/^(power|preset|nextps|flash|strobe|blackout|seqtap)$/.test(w.action));
+	const need = !!board && board.widgets.some(w => w.action && !w.part && !/^(power|preset|nextps|flash|strobe|wipe|comet|blackout|seqtap)$/.test(w.action));
 	if (!need) grp = '';
 	LSUI.groupButton(gId('btnGrp'), need ? names : [], picked, pickGroup);
 }
@@ -1133,6 +1134,8 @@ const ACTIONS = {
 	} },
 	flash: { n: 'Solid color', color: true, held: true, down: w => holdDown(w, hexRgb(w.color)), up: w => holdUp(w) },
 	strobe: { n: 'Strobe color', color: true, held: true, rate: true, down: w => holdDown(w, hexRgb(w.color), c => strobeFx(c, w)), up: w => holdUp(w) },
+	wipe: { n: 'Wipe', color: true, held: true, sweep: true, down: w => sweepDown(w), up: w => sweepUp(w) },
+	comet: { n: 'Comet', color: true, held: true, sweep: true, down: w => sweepDown(w), up: w => sweepUp(w) },
 	blackout: { n: 'Blackout', held: true, down: w => holdDown(w, [0, 0, 0]), up: w => holdUp(w) },
 	seqtap: { n: 'Tap BPM', down: (w, e) => {
 		const t = LSSeq.when(e), now = performance.now(), tap = wTap[w.id] || (wTap[w.id] = LSSeq.tapper()), list = tapHosts(w).filter(c => !LSSeq.isEmpty(seqOf(c))), rates = bpmRates(w);
@@ -1205,7 +1208,7 @@ function sendW(w, obj) { send(obj, w.host, w.part); }
 // effects the next / previous / random buttons step through: not hidden in Settings, not reserved
 function fxIds(c) {
 	const names = (c && c.fxNames) || [], hid = new Set(LSUI.get().hideFx || []);
-	return names.map((n, i) => i).filter(i => { const n = names[i]; return n && n !== '-' && !n.startsWith('RSVD') && !/^LEDshift (Graph|Strobe)$/.test(n) && (i === 0 || !hid.has(n)); });
+	return names.map((n, i) => i).filter(i => { const n = names[i]; return n && n !== '-' && !n.startsWith('RSVD') && !/^LEDshift (Graph|Strobe|Sweep)$/.test(n) && (i === 0 || !hid.has(n)); });
 }
 // d = 1 next, -1 previous, 0 random
 function stepFx(w, d) {
@@ -1319,7 +1322,32 @@ function strobeFx(c, w) {
 	const hz = w.hz || HZ.def, duty = w.duty || DUTY.def, mhz = Math.round(hz * 1000), id = (c.fxNames || []).indexOf('LEDshift Strobe'), bm = w.through ? 16 : 0;
 	return id >= 0 ? { fx: id, sx: mhz >> 8, ix: mhz & 255, c1: Math.round(duty * 255), bm } : { fx: 1, sx: clamp(Math.round(255 - (1000 / hz - 48) / 20), 0, 255), ix: Math.round(duty * 255), bm };
 }
-function holdDown(w, rgb, fxOf) {
+/*
+	Wipe and Comet run once over the LEDs (LEDshift Sweep effect), in w.run seconds; on the timeline 0 = as long as the block
+	(blockMs). w.way: where from, w.tail: of a comet, w.pal: name of a gradient instead of the color. Every hit is a hold
+	of its own ("id~number"), so they overlap and each runs to its end: a comet ends by itself, a wipe stays until it is
+	let go or hit again. A controller without the effect lights up as with Solid color.
+*/
+const RUN = { lo: 0, hi: 10, def: 0.6 }, TAIL = { lo: 0.05, hi: 1, def: 0.35 }, blockMs = new WeakMap(), SWEEPS = 6; // most at once for one control
+const runMs = w => Math.max(40, w.run > 0 ? w.run * 1000 : blockMs.get(w) || RUN.def * 1000);
+const sweepsOf = id => Object.keys(holds).filter(k => k.startsWith(id + '~'));
+let sweepNo = 0;
+function sweepDown(w) {
+	const ms = Math.min(65535, Math.round(runMs(w))), comet = w.action === 'comet', v = Object.assign({}, w, { id: w.id + '~' + (++sweepNo), in: 0 });
+	const fx = c => {
+		const id = (c.fxNames || []).indexOf('LEDshift Sweep'), j = w.pal ? palNames.indexOf(w.pal) : -1, pal = j >= 0 ? palOn(c, j) : null;
+		return id < 0 ? {} : { fx: id, sx: ms >> 8, ix: ms & 255, c1: Math.round(clamp(((w.tail || TAIL.def) - TAIL.lo) / (TAIL.hi - TAIL.lo), 0, 1) * 255), c2: comet ? 255 : 0, c3: w.way || 0, o1: pal != null, pal: pal == null ? 0 : pal, bm: comet ? 8 : 16 };
+	};
+	sweepUp(w);
+	const old = sweepsOf(w.id);
+	old.slice(0, Math.max(0, old.length - SWEEPS + 1)).forEach(id => holdEnd(holds[id], { id }));
+	holdDown(v, hexRgb(w.color), fx, ms);
+	if (comet) holdUp(v);
+	level[w.id] = 1; drawW(w);
+}
+// the wipes of w may go when they are through
+function sweepUp(w) { sweepsOf(w.id).forEach(id => { if (!holds[id].up) holdUp(Object.assign({}, w, { id })); }); }
+function holdDown(w, rgb, fxOf, least) {
 	const was = holds[w.id];
 	if (was && was.list.length) { // hit again while it falls
 		was.up = false; was.at = Date.now();
@@ -1327,7 +1355,7 @@ function holdDown(w, rgb, fxOf) {
 		holdRamp(was, w, 1, +w.in || 0, () => { if (was.up) holdFall(was, w); });
 		return;
 	}
-	const soft = +w.in > 0, h = { at: Date.now(), list: [], v: soft ? 0 : 1, up: false };
+	const soft = +w.in > 0, h = { at: Date.now(), list: [], v: soft ? 0 : 1, up: false, least: least || 0 };
 	(w.host ? [w.host] : hosts).forEach(host => {
 		const c = conns[host];
 		if (!c || !c.info) return;
@@ -1356,13 +1384,15 @@ function holdUp(w) {
 }
 function holdFall(h, w) {
 	const fall = () => { if (holds[w.id] === h && h.up) holdRamp(h, w, 0, +w.out || 0, () => holdEnd(h, w)); };
-	const wait = HOLD_MIN - (Date.now() - h.at);
+	const wait = Math.max(HOLD_MIN, h.least) - (Date.now() - h.at);
 	if (wait <= 0) fall(); else setTimeout(fall, wait);
 }
 function holdEnd(h, w, now) {
 	if (holds[w.id] !== h) return;
 	delete holds[w.id];
 	level[w.id] = 0;
+	const base = w.id.split('~')[0], b = base !== w.id && !sweepsOf(base).length && board && board.widgets.find(x => x.id === base);
+	if (b) { level[base] = 0; drawW(b); }
 	h.list.forEach(x => {
 		const c = conns[x.host];
 		if (!c) return;
@@ -2131,8 +2161,9 @@ function fadeRow(w, edit) {
 	const time = { lo: 0, hi: FADE_MAX, def: 0, unit: 1, to: x => x * x * FADE_MAX, of: v => Math.sqrt(v / FADE_MAX) };
 	const rate = Object.assign({ unit: w.bpm ? 60 : 1, to: x => HZ.lo * Math.pow(HZ.hi / HZ.lo, x), of: v => Math.log(v / HZ.lo) / Math.log(HZ.hi / HZ.lo) }, HZ);
 	const lit = Object.assign({ unit: 100, to: x => DUTY.lo + (DUTY.hi - DUTY.lo) * x, of: v => (v - DUTY.lo) / (DUTY.hi - DUTY.lo) }, DUTY);
-	const strobe = w.action && ACTIONS[w.action].rate;
-	[['in', 'Attack s', time], ['out', 'Decay s', time]].concat(strobe ? [['hz', w.bpm ? 'BPM' : 'Speed Hz', rate], ['duty', 'Lit %', lit]] : []).forEach(([k, n, q]) => {
+	const strobe = w.action && ACTIONS[w.action].rate, sweep = w.action && ACTIONS[w.action].sweep;
+	const run = { lo: RUN.lo, hi: RUN.hi, def: w.auto ? 0 : RUN.def, unit: 1, to: x => x * x * RUN.hi, of: v => Math.sqrt(v / RUN.hi) }, tail = Object.assign({ unit: 100, to: x => TAIL.lo + (TAIL.hi - TAIL.lo) * x, of: v => (v - TAIL.lo) / (TAIL.hi - TAIL.lo) }, TAIL);
+	(sweep ? [['run', w.auto ? 'Time s, 0 = block' : 'Time s', run], w.action === 'comet' ? ['tail', 'Tail %', tail] : ['out', 'Decay s', time]] : [['in', 'Attack s', time], ['out', 'Decay s', time]]).concat(strobe ? [['hz', w.bpm ? 'BPM' : 'Speed Hz', rate], ['duty', 'Lit %', lit]] : []).forEach(([k, n, q]) => {
 		if (k === 'hz') {
 			const u = d.appendChild(mk('button', 'unit', w.bpm ? 'BPM' : 'Hz'));
 			u.setAttribute('aria-label', 'Speed in Hz or BPM');
@@ -2310,6 +2341,13 @@ function openWidget(w) {
 		if (w.action === 'set') row('Controls', sel(tOpts, w.target || 'bri', v => w.target = v));
 		if (a.val) row(a.val, inp(w.value, v => w.value = v, 'number'));
 		if (a.held) f.appendChild(fadeRow(w, () => {}));
+		if (a.sweep) {
+			row('Way', sel(Object.assign({}, LSSeq.WAYS), w.way || 0, v => { w.way = +v; }));
+			const g = { '': 'The color' };
+			palIds.filter(i => i > 5).forEach(i => { g[palNames[i]] = palNames[i]; });
+			if (w.pal && !g[w.pal]) g[w.pal] = w.pal;
+			row('Gradient', sel(g, w.pal || '', v => { if (v) w.pal = v; else delete w.pal; }));
+		}
 		if (a.rate) tick('Show the layer between flashes', w.through, v => w.through = v);
 		if (w.action === 'set') tick('Only while held', w.momentary, v => w.momentary = v);
 		actsOn(w, row, changed);
@@ -2385,7 +2423,7 @@ function pickItems(w, place, at) {
 	if (place === 'all') {
 		const h = hosts.length > 1 ? '' : hosts[0], st = x => conns[x] && conns[x].state && conns[x].state.ls;
 		if (btn && at === 0) {
-			g = 'Hit'; ['flash', 'strobe', 'blackout'].forEach(k => act(k));
+			g = 'Hit'; ['flash', 'strobe', 'wipe', 'comet', 'blackout'].forEach(k => act(k));
 			g = 'Change'; ['nextpal', 'nextfx', 'prevfx', 'randfx', 'nextps'].forEach(k => act(k));
 		}
 		if (btn) {
@@ -2405,7 +2443,7 @@ function pickItems(w, place, at) {
 	}
 	const [h, l] = place.split('\t'), c = conns[h], s = layersOf(c).find(x => LSUI.segName(x) === l), rec = recOf(c, s), hasFx = !rec || !!LSUI.stepsOf(s, c.segs);
 	if (btn && s) {
-		g = 'Hit'; if (at === 0) ['flash', 'strobe', 'blackout'].forEach(k => act(k, h, partOf(s)));
+		g = 'Hit'; if (at === 0) ['flash', 'strobe', 'wipe', 'comet', 'blackout'].forEach(k => act(k, h, partOf(s)));
 		g = 'Layer looks';
 		const q = saved[h] || { fx: [], graphs: [] };
 		q.fx.forEach(([v, n]) => line({ h, l, a: 'lfx', v, n, lo: 0, hi: 1 }));
@@ -2428,7 +2466,7 @@ function pickTake(w, key, at, x) {
 		return;
 	}
 	const was = w.action ? { n: ACTIONS[w.action].n } : now;
-	if (w.action) { w.mode = (ACTIONS[w.action] || {}).held ? 'key' : 'toggle'; ['action', 'part', 'host', 'color', 'hz', 'duty', 'bpm', 'through'].forEach(k => delete w[k]); w.in = w.out = 0; }
+	if (w.action) { w.mode = (ACTIONS[w.action] || {}).held ? 'key' : 'toggle'; ['action', 'part', 'host', 'color', 'hz', 'duty', 'bpm', 'through', 'run', 'tail', 'way', 'pal'].forEach(k => delete w[k]); w.in = w.out = 0; }
 	const list = w[key] || (w[key] = []);
 	list[at] = x.m;
 	if (key === 'maps' && at === 0) LSPlay.relabel(w, was);
@@ -2497,8 +2535,8 @@ function pickView(body, get) {
 	const v = lightView(box, (h, i, col) => {
 		(now && now[h] || []).forEach(q => {
 			if (i < q.from || i >= q.to || !q.level) return;
-			const was = col || [0, 0, 0];
-			col = q.color.map((x, k) => Math.round(was[k] + (x - was[k]) * q.level));
+			const was = col || [0, 0, 0], m = q.level * (q.at ? q.at(i - q.from)[0] : 1);
+			col = q.color.map((x, k) => Math.round(q.light ? Math.max(was[k], x * m) : was[k] + (x - was[k]) * m));
 		});
 		return col;
 	}, (h, l) => { const q = hit(h, l).pop(); return q ? (q.act && ACTIONS[q.act].color && q.color || 'var(--tx)') : ''; });
@@ -2510,10 +2548,15 @@ function pickView(body, get) {
 		const upAt = o => { const at = mod(beat - o / ms, rep || LSSong.BAR); return at < l ? 1 : clamp(1 - (at - l) * ms / 200, 0, 1); };
 		now = {};
 		lines.forEach(q => {
-			if (!q.act || !/^(flash|strobe|blackout)$/.test(q.act)) return;
+			if (!q.act || !/^(flash|strobe|wipe|comet|blackout)$/.test(q.act)) return;
 			hosts.forEach(h => layersOf(conns[h]).forEach(g => {
 				if (q.at !== 'all' && q.at !== h + '\t' + LSUI.segName(g)) return;
-				(now[h] || (now[h] = [])).push({ from: g.start, to: g.stop, color: q.act === 'blackout' ? [0, 0, 0] : hexRgb(q.color || '#ffffff'), level: q.act === 'strobe' && t % 125 > 62 ? 0 : upAt(q.o || 0) });
+				const list = now[h] || (now[h] = []), every = rep || LSSong.BAR, age = mod(beat - (q.o || 0) / ms, every);
+				if (ACTIONS[q.act].sweep) { // those that are still under way, the oldest below
+					for (let k = Math.max(0, Math.ceil((l - age) / every) - 1); k >= 0; k--) list.push({ at: LSSeq.sweep(q.act === 'comet', q.way || 0, q.tail || TAIL.def, Math.min(1, (age + k * every) / l), g.stop - g.start), light: q.act === 'comet', from: g.start, to: g.stop, color: hexRgb(q.color || '#ffffff'), level: k ? 1 : upAt(q.o || 0) });
+					return;
+				}
+				list.push({ from: g.start, to: g.stop, color: q.act === 'blackout' ? [0, 0, 0] : hexRgb(q.color || '#ffffff'), level: q.act === 'strobe' && t % 125 > 62 ? 0 : upAt(q.o || 0) });
 			}));
 		});
 		v.say(); LSLive.redraw();
@@ -2540,7 +2583,7 @@ function openPick(w, key, at, done) {
 		row('What', groupSel(items.map(x => [x.g, x.k, x.n]), want, 'What', v => { want = v; }));
 	};
 	draw();
-	pickView(body, () => { const x = items.find(x => x.k === want); return { rep: 2, len: 1, lines: [{ at: pickAt, act: x && x.act, color: w.color }] }; });
+	pickView(body, () => { const x = items.find(x => x.k === want); return { rep: 2, len: 1, lines: [{ at: pickAt, act: x && x.act, color: w.color, way: w.way, tail: w.tail }] }; });
 	const ok = mk('button', 'on', 'OK');
 	ok.onclick = () => {
 		const x = items.find(x => x.k === want);
@@ -2794,8 +2837,9 @@ function tlPlay() {
 		r.w = q.w;
 		if (key === was) return;
 		r.key = key;
-		if (was && key && lasts(q.w) && !+q.w.in && !+q.w.out && q.w.action !== 'set') return; // it goes right on
+		if (was && key && lasts(q.w) && !(ACTIONS[q.w.action] || {}).sweep && !+q.w.in && !+q.w.out && q.w.action !== 'set') return; // it goes right on
 		if (was) rowUp(q.w);
+		if (key) blockMs.set(q.w, q.ev[a.i].l * ms);
 		if (key && (lasts(q.w) || (!(back && back.q === q) && (b - a.b) * ms < TL_LATE))) rowDown(q.w);
 	});
 	const wait = Math.min(...s.tl.map(q => { const b = at(q), n = LSTime.next([q], b); return (len ? Math.min(n, len) : n) - b; }));
@@ -3459,13 +3503,14 @@ function tlBind() {
 		if (down.size === 2) { g = null; if (tl.drag) { const box = tl.drag.box; tl.drag = null; if (!box) songSoon(); tlDock(); } const [a, b] = [...down.values()]; mid = (a[0] + b[0]) / 2; pinch = Math.max(20, Math.abs(a[0] - b[0])); return; }
 		if (down.size > 2) return;
 		const h = tlHit(px, py), v = h && h.v, own = v && tl.sel && tl.sel.v === v;
-		g = { px, sx: e.clientX, sy: e.clientY, x0: tl.x, top: gId('tlBox').scrollTop, h, on: false, how: !own ? 'pan' : h.at !== 'body' ? h.at : h.k ? 'step' : 'move', was: v && Object.assign({}, v), off: v ? px - xOf(LSTime.endOf(v)) : 0, b0: tl.x + px / tl.p };
+		g = { px, sx: e.clientX, sy: e.clientY, x0: tl.x, top: gId('tlBox').scrollTop, h, on: false, how: !own ? 'pan' : h.at !== 'body' ? h.at : h.k ? 'step' : 'move', was: v && Object.assign({}, v), off: v ? px - xOf(LSTime.endOf(v)) : 0, b0: tl.x + px / tl.p, t: performance.now() };
 		if (tl.multi) { g.how = v && tl.multi.has(v) && tl.multi.get(v).has(h.k) ? 'all' : 'box'; g.py = py; }
-		else if (!v || h.at === 'body') hold = setTimeout(() => { // held anywhere: several at once, and going on it draws a box
+		else hold = setTimeout(() => { // held: the menu of a block, or several at once; going on from there draws a box
 			if (!g || g.on || tl.drag) return;
 			if (navigator.vibrate) navigator.vibrate(20);
-			multiOn(v, h && h.k);
-			Object.assign(g, { how: 'box', py, held: true });
+			if (v) { tlPick({ q: h.q, v, k: h.k }); ctxOpen(e.clientX, e.clientY, rowName(h.q.w) + ' · ' + beatName(LSTime.startOf(v, h.k)), blockItems(h.q, v, h.k)); }
+			else multiOn();
+			Object.assign(g, { how: v ? 'menu' : 'box', py, held: true });
 		}, 450);
 	};
 	c.onpointermove = e => {
@@ -3476,7 +3521,8 @@ function tlBind() {
 		if (!g) return;
 		const dx = e.clientX - g.sx, dy = e.clientY - g.sy;
 		if (!g.on) {
-			if (Math.hypot(dx, dy) < 7) return;
+			if (Math.hypot(dx, dy) < (g.held ? 16 : performance.now() - g.t < 450 ? 9 : 7)) return;
+			if (g.how === 'menu') { ctxClose(); multiOn(g.h.v, g.h.k); g.how = 'box'; }
 			g.on = true; clearTimeout(hold);
 			if (g.how === 'box') tl.drag = { edge: 0, px, box: [[g.b0, g.py], [g.b0, g.py]], had: tl.multi };
 			else if (g.how === 'all') {
@@ -3559,7 +3605,7 @@ function tlSeek(b) {
 }
 const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
 const lenName = l => (l < 1 ? '1/' + +(1 / l).toFixed(2) : +l.toFixed(3)) + (l > 1 ? ' beats' : ' beat');
-const newLen = w => w.action || isLookRow(w) ? 0.5 : w.maps.some(m => /^(seq|lfx)$/.test(m.a)) ? 4 : 1;
+const newLen = w => (ACTIONS[w.action] || {}).sweep ? 1 : w.action || isLookRow(w) ? 0.5 : w.maps.some(m => /^(seq|lfx)$/.test(m.a)) ? 4 : 1;
 // a new block of row q at beat b, as long as the one before
 function tlPut(q, b) {
 	if (q.ev.length >= LSTime.MAX_BLOCKS) { toast('This row is full: ' + LSTime.MAX_BLOCKS + ' blocks. A block that repeats counts once', true); return; }
@@ -3585,7 +3631,7 @@ function tlAdd() {
 		const w = blank();
 		pickTake(w, 'maps', 0, items(q).find(x => x.k === q.k));
 		if (!w.action) w.mode = 'key';
-		if (w.action && ACTIONS[w.action].color) { w.color = q.color; w.out = 0.2; }
+		if (w.action && ACTIONS[w.action].color) { w.color = q.color; w.out = w.action === 'comet' ? 0 : 0.2; }
 		return w;
 	};
 	const body = sheetForm('Add actions', closeForm, 'Cancel'), ok = mk('button', 'on');
@@ -3610,14 +3656,14 @@ function tlAdd() {
 			};
 		}
 		const two = body.appendChild(mk('div', 'opts')), held = ws.find(lasts);
-		optSel(two, 'Repeat', TL_REPS, rep == null ? (ws[0].action === 'flash' ? 1 : 0) : rep, everyName, v => { rep = v; draw(); });
+		optSel(two, 'Repeat', TL_REPS, rep == null ? (/^(flash|wipe|comet)$/.test(ws[0].action) ? 1 : 0) : rep, everyName, v => { rep = v; draw(); });
 		if (held) optSel(two, 'Length', TL_LENS.map(([l]) => [l, lenName(l)]), len == null ? newLen(held) : len, lenName, v => { len = v; draw(); });
 		if (lines.length > 1) offBox(body, 'Each later', off, 0, () => {}, v => { off = v; shown.lines.forEach((q, i) => { q.o = i * off; }); }, () => {});
-		shown = { rep: rep == null ? (ws[0].action === 'flash' ? 1 : 0) : rep, len: len == null ? held && newLen(held) : len, lines: lines.map((q, i) => ({ o: i * off, at: q.at, act: ws[i].action, get color() { return q.color; } })) };
+		shown = { rep: rep == null ? (/^(flash|wipe|comet)$/.test(ws[0].action) ? 1 : 0) : rep, len: len == null ? held && newLen(held) : len, lines: lines.map((q, i) => ({ o: i * off, at: q.at, act: ws[i].action, get color() { return q.color; } })) };
 		ok.textContent = lines.length > 1 ? 'Add ' + lines.length + ' actions' : 'Add';
 		ok.onclick = () => {
 			const bar = LSSong.BAR, n = loopLen(), all = songBeat(performance.now()), now = n ? mod(all, n) : all, seen = now >= tl.x && now < tl.x + tlVis();
-			const b = clamp((seen ? Math.floor(now / bar) : Math.ceil(tl.x / bar)) * bar, 0, songEnd() - LSTime.TINY), every = rep == null ? (ws[0].action === 'flash' ? 1 : 0) : rep;
+			const b = clamp((seen ? Math.floor(now / bar) : Math.ceil(tl.x / bar)) * bar, 0, songEnd() - LSTime.TINY), every = rep == null ? (/^(flash|wipe|comet)$/.test(ws[0].action) ? 1 : 0) : rep;
 			tlMark();
 			let first = null;
 			ws.forEach((w, i) => {
@@ -3715,6 +3761,16 @@ function multiRepeat(r, to) {
 	tl.multi.rep = r > 0;
 	tlDock();
 }
+// the picked ones once more, whole bars later
+function multiCopy() {
+	const m = tl.multi, [a, b] = multiSpan(), bar = LSSong.BAR;
+	const by = Math.max(1, Math.ceil((b - a) / bar - 1e-6)) * bar, left = songEnd() - a > by, rows = new Map();
+	if (!left) { toast('There is no room after them'); return; }
+	m.forEach((ks, v) => { const q = rowOf(v); rows.set(q, (rows.get(q) || 0) + (ks.size < LSTime.copies(v).length ? 2 * ks.size : 1)); });
+	for (const [q, k] of rows) if (q.ev.length + k > LSTime.MAX_BLOCKS) { toast('The row ' + rowName(q.w) + ' has no room for more blocks', true); return; }
+	multiDo(l => l.map(v => { const x = LSTime.block(v), q = rowOf(v); LSTime.move(x, v.b + by); if (x.b >= songEnd()) return null; q.ev.push(x); return x; }).filter(Boolean));
+	tl.x = Math.max(0, a + by - tlVis() * 0.2); tl.touch = performance.now();
+}
 function multiDock(d, btn, back) {
 	const s = nowSong(), m = tl.multi, n = [...m.values()].reduce((x, k) => x + k.size, 0), top = d.appendChild(mk('div', 'top')), name = top.appendChild(mk('div'));
 	const every = () => { tl.multi = multiAll([].concat(...s.tl.map(q => q.ev))); tl.dirty = true; tlDock(); };
@@ -3724,16 +3780,9 @@ function multiDock(d, btn, back) {
 		btn(top, '✕', () => tlPick(null)).setAttribute('aria-label', 'Close');
 		return;
 	}
-	const [a, b] = multiSpan(), bar = LSSong.BAR;
+	const [a, b] = multiSpan();
 	name.append(mk('b', '', n + (n === 1 ? ' block' : ' blocks')), mk('small', '', beatName(a) + ' · ' + +(b - a).toFixed(2) + (Math.abs(b - a - 1) < 0.005 ? ' beat' : ' beats')));
-	btn(top, 'Copy', () => {
-		const by = Math.max(1, Math.ceil((b - a) / bar - 1e-6)) * bar, left = songEnd() - a > by, rows = new Map();
-		if (!left) { toast('There is no room after them'); return; }
-		m.forEach((ks, v) => { const q = rowOf(v); rows.set(q, (rows.get(q) || 0) + (ks.size < LSTime.copies(v).length ? 2 * ks.size : 1)); });
-		for (const [q, k] of rows) if (q.ev.length + k > LSTime.MAX_BLOCKS) { toast('The row ' + rowName(q.w) + ' has no room for more blocks', true); return; }
-		multiDo(l => l.map(v => { const x = LSTime.block(v), q = rowOf(v); LSTime.move(x, v.b + by); if (x.b >= songEnd()) return null; q.ev.push(x); return x; }).filter(Boolean));
-		tl.x = Math.max(0, a + by - tlVis() * 0.2); tl.touch = performance.now();
-	}).setAttribute('aria-label', 'Copy them to after the last one');
+	btn(top, 'Copy', multiCopy).setAttribute('aria-label', 'Copy them to after the last one');
 	btn(top, 'Delete', () => { multiDo(l => { s.tl.forEach(q => { q.ev = q.ev.filter(v => !l.includes(v)); }); s.tl = s.tl.filter(q => q.ev.length); return []; }); });
 	back(top);
 	btn(top, '✕', () => tlPick(null)).setAttribute('aria-label', 'Close');
@@ -3756,6 +3805,33 @@ function multiBox(p, z) {
 		q.ev.forEach(v => { const ks = LSTime.copies(v).filter(k => { const x = LSTime.startOf(v, k) + o; return x < b && x + v.l > a; }); if (ks.length) m.set(v, new Set(ks)); });
 	});
 	return m;
+}
+// a small menu at a place on the screen: {name: what it does, or something false to leave it out}
+let ctx = null;
+function ctxClose() { if (ctx) { ctx.remove(); ctx = null; } }
+document.addEventListener('pointerdown', e => { if (ctx && !ctx.contains(e.target)) { ctxClose(); e.stopPropagation(); } }, true);
+function ctxOpen(x, y, title, items) {
+	ctxClose();
+	ctx = document.body.appendChild(mk('div', 'ctx'));
+	ctx.setAttribute('role', 'menu');
+	ctx.appendChild(mk('small', '', title));
+	Object.keys(items).forEach(k => { if (!items[k]) return; const b = ctx.appendChild(mk('button', '', k)); b.setAttribute('role', 'menuitem'); b.onclick = () => { ctxClose(); items[k](); }; });
+	const w = ctx.offsetWidth, h = ctx.offsetHeight;
+	ctx.style.left = clamp(x - w / 2, 8, innerWidth - w - 8) + 'px';
+	ctx.style.top = (y - h - 24 > 8 ? y - h - 24 : Math.min(y + 24, innerHeight - h - 8)) + 'px'; // above the finger when there is room
+}
+// what can be done with copy k of block v in row q
+function blockItems(q, v, k) {
+	const s = nowSong(), w = q.w, change = fn => { tlMark(); fn(); songSoon(); tlDock(); tlPlay(); tl.dirty = true; };
+	return {
+		'Edit action': () => openWidget(w),
+		'Select more blocks': () => multiOn(v, k),
+		'Copy after this': !v.r && (() => { multiOn(v, k); multiCopy(); }),
+		'Make this its own block': k && q.ev.length < LSTime.MAX_BLOCKS && (() => change(() => { const [x] = LSTime.take(q, v, new Set([k])); tl.sel = { q, v: x, k: 0 }; })),
+		[LSTime.left(v, k) ? 'Bring this one back' : 'Leave this one out']: k && (() => change(() => { const x = v.x || []; v.x = x.includes(k) ? x.filter(n => n !== k) : x.concat(k); if (!v.x.length) delete v.x; })),
+		'Split into single blocks': v.r && LSTime.count(v) + q.ev.length <= LSTime.MAX_BLOCKS && (() => change(() => { LSTime.split(q, q.ev.indexOf(v)); tl.sel = null; })),
+		[v.r ? 'Delete with all repeats' : 'Delete']: () => change(() => { q.ev = q.ev.filter(x => x !== v); if (!q.ev.length) s.tl = s.tl.filter(x => x !== q); tl.sel = null; })
+	};
 }
 // the panel at the bottom: how often the selected block comes, until when, and how long it is
 function tlDock() {

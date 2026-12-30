@@ -344,6 +344,16 @@
 		});
 		return { a, b, m: all };
 	}
+	// a wipe or comet by itself, x of the way (0..1) over n LEDs: LED -> [how much of it, its place in the gradient]; as mode_lssweep
+	function sweep(comet, way, tail, x, n) {
+		const edge = (way > 1 ? 3 : 1.5) / n;
+		return i => {
+			const u = (i + 0.5) / n, mid = Math.abs(2 * u - 1), v = way === 1 ? 1 - u : way === 2 ? mid : way === 3 ? 1 - mid : u;
+			if (!comet) return [Math.max(0, Math.min(1, (x * (1 + edge) - v) / edge)), v];
+			const d = x * (1 + tail) - v, near = 1 - d / tail;
+			return [d < 0 ? Math.max(0, 1 + d / edge) : near > 0 ? near * near : 0, Math.max(0, Math.min(1, near))];
+		};
+	}
 	/*
 		How bright the layer of segment g is, 0..1: what plays over it follows the brightness of the layer, and
 		is off with it. Of the segments a layer is made of that is the topmost one that is no mask: over its
@@ -518,6 +528,6 @@
 		if (r.ok) kept[base] = text;
 	}
 
-	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, gain, tap, join, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
+	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, sweep, gain, tap, join, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
 });
 // AI: end
