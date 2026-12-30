@@ -158,7 +158,9 @@ body.editing #board { touch-action: pan-y; }
 #dock .line > .cap { flex: none; align-self: center; color: var(--mut); font-size: 13px; }
 /* the timeline of a song */
 #tl { position: fixed; inset: 0 0 calc(57px + env(safe-area-inset-bottom)); z-index: 8; display: flex; flex-direction: column; gap: 8px; background: var(--bg); padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
-#tlTune { display: grid; gap: 8px; } #tlTune .line { display: flex; gap: 6px; align-items: center; padding: 0 12px; }
+#tlTune, #tlTune [data-g] { display: grid; gap: 8px; } #tlTune { flex: 0 1 auto; min-height: 96px; overflow-y: auto; } #tlTabs { display: flex; gap: 6px; padding: 0 12px; } #tlTabs button { flex: 1 1 0; min-height: 36px; border-radius: 18px; color: var(--mut); } #tlTabs button.on { color: var(--on-acc); }
+#tlStudy { display: flex; gap: 6px; align-items: center; } #tlStudy span { flex: 1 1 0; min-width: 0; } #tlStudy b, #tlStudy small { display: block; } #tlStudy small { font-size: 12px; color: var(--mut); } #tlStudy i { display: block; height: 3px; margin-top: 5px; border-radius: 2px; background: var(--acc); }
+#tlTune .line { display: flex; gap: 6px; align-items: center; padding: 0 12px; }
 #tl[hidden], #tl [hidden] { display: none !important; }
 #tl > .line { display: flex; gap: 6px; align-items: center; padding: 0 12px; }
 #tl button { padding: 0 10px; font-size: 13px; }
@@ -3037,7 +3039,7 @@ async function songMap(sure) {
 	if (!LSBeat.ears()) { toast('Learning a song needs the LEDshift app'); return; }
 	study = LSSong.keyOf(song);
 	if (!ear) listen(true); else ear.quiet = false;
-	toast(heardPart(wave) > 0.05 ? 'Play the parts that are missing: the map comes when the song was heard' : 'Play the song from the start to the end: the map comes when it is through', false);
+	if (heardPart(wave) > 0.05) toast('Only the parts that are missing have to play');
 	if (songSt && !songSt.on) LSSong.tell('play');
 	tlSay();
 }
@@ -3505,7 +3507,7 @@ function hear() {
 	const r = LSBeat.poll(ear.n), s = nowSong();
 	if (!r || !r.perm || !r.on) { ear.say = r && !r.perm ? 'The mic is not allowed yet' : 'The mic is starting…'; if (r && r.perm && ++ear.off % 8 === 0) LSBeat.listen(true, true, !isFree()); return; } // the app switched it off while it was not on the screen
 	if (r.n < ear.n || (ear.src && r.src !== ear.src)) { earReset(); ear.d = null; } // it went over to the mic
-	if (ear.src !== r.src) { ear.src = r.src; if (study && r.src === 'mic' && !ear.quiet && !soundTold) { soundTold = true; if (tlOpen && !gId('wsheet').classList.contains('open')) soundForm(); } tlSay(); }
+	if (ear.src !== r.src) { ear.src = r.src; if (study && r.src === 'mic' && !ear.quiet && !soundTold) { soundTold = true; if (tlOpen && !gId('wsheet').classList.contains('open')) soundForm(); } if (tlOpen && !tl.sel && !tl.multi) tlDock(); tlSay(); }
 	if (ear.quiet && r.src === 'mic') { learnNo = true; listen(false); toast('This phone keeps its inner sound to itself, so songs are not learned by themselves. Learn it (⋯) uses the mic', true); return; }
 	ear.low = r.src === 'in' && songSt && songSt.on && r.lv != null && r.lv > 0 && r.lv < 20 ? (ear.low || 0) + 1 : 0; // of 128
 	if (ear.low === 40) toast('The phone\'s volume is low, so the song is hard to make out. Turn it up a little', true);
@@ -3594,19 +3596,20 @@ const navSay = () => gId('nav').querySelectorAll('button').forEach(b => { const 
 function tlDraw() {
 	const box = gId('tl'), s = nowSong();
 	box.innerHTML = `<div class="line" id="tlHead"><label id="tlSong"><i class="art"></i><span><b></b><small></small></span><select id="tlWho" aria-label="Song"></select></label><button class="round" data-t="play" aria-label="Play"></button><button class="icon" data-t="lay" data-lay aria-label="Layers on and off">${EYE}</button><button class="icon" data-t="tune" aria-label="Tempo, grid and sound delay">⋯</button></div>
-		<div id="tlTune"><div class="line"><button id="tlTap"><b></b><span></span></button><button data-t="ear">Listen</button><button data-t="half" aria-label="Half the tempo">½</button><button data-t="twice" aria-label="Twice the tempo">×2</button></div>
+		<div id="tlTune"><div id="tlTabs"><button data-tab="beat">Beat</button><button data-tab="song">Song</button><button data-tab="late">Delay</button></div><div data-g="beat"><div class="line"><button id="tlTap"><b></b><span></span></button><button data-t="ear">Listen</button><button data-t="half" aria-label="Half the tempo">½</button><button data-t="twice" aria-label="Twice the tempo">×2</button></div>
 		<div class="line"><button class="icon" data-t="left" aria-label="Move the grid earlier">‹</button><span class="cap">Grid</span><button class="icon" data-t="right" aria-label="Move the grid later">›</button><button data-t="one" style="flex:1 1 0">This is 1</button><button data-t="on">Auto</button></div>
 		<div class="line"><select id="tlSnap" aria-label="Blocks snap to" style="flex:1 1 0">${SNAPS.slice(1).map(([v, n]) => `<option value="${v}">Snap ${n}</option>`).join('')}</select><span class="cap">Zoom</span><button class="icon" data-t="out" aria-label="Show more">−</button><button class="icon" data-t="in" aria-label="Show less">+</button></div>
-		<div class="line" id="tlMap"><span class="cap" style="flex:1 1 0"></span><button data-t="map">Map the song</button><button data-t="drums">Drums</button><button data-t="show">Show</button></div>
-		<div class="line" id="tlFrom"><span class="cap" style="flex:1 1 0"></span><button data-t="from">Use phone sound</button></div>
-		<label class="line" id="tlLearn"><input type="checkbox"><span class="cap">Learn every song that plays</span></label><label class="line" id="tlAuto"><input type="checkbox"><span class="cap">Make a show for each</span></label>
-		<div class="line" id="tlLate"><span class="cap" style="flex:1 1 0"></span><button class="icon" data-t="sooner" aria-label="10 ms less">−</button><input type="number" step="10" aria-label="Sound delay in milliseconds"><button class="icon" data-t="later" aria-label="10 ms more">+</button><button data-t="gauge">Measure</button></div>
 		<div class="line" id="tlLoop"><span class="cap">Loop, bars</span><div class="chips"></div></div></div>
+		<div data-g="song"><div class="line" id="tlMap"><span class="cap" style="flex:1 1 0"></span><button data-t="map">Map the song</button><button data-t="drums">Drums</button><button data-t="show">Show</button></div>
+		<div class="line" id="tlFrom"><span class="cap" style="flex:1 1 0"></span><button data-t="from">Use phone sound</button></div>
+		<label class="line" id="tlLearn"><input type="checkbox"><span class="cap">Learn every song that plays</span></label><label class="line" id="tlAuto"><input type="checkbox"><span class="cap">Make a show for each</span></label></div>
+		<div data-g="late"><div class="line" id="tlLate"><span class="cap" style="flex:1 1 0"></span><button class="icon" data-t="sooner" aria-label="10 ms less">−</button><input type="number" step="10" aria-label="Sound delay in milliseconds"><button class="icon" data-t="later" aria-label="10 ms more">+</button><button data-t="gauge">Measure</button></div></div></div>
 		<div class="line" id="tlPos"><button class="icon" data-t="prev" aria-label="Previous song">${svg('M6 5h2v14H6zM20 5v14L9 12z')}</button><span class="cap"></span><canvas id="tlAll" role="slider" aria-label="Where the song is"></canvas><span class="cap"></span><button class="icon" data-t="next" aria-label="Next song">${svg('M16 5h2v14h-2zM4 5v14l11-7z')}</button></div>
 		<div id="tlView"></div><button id="tlFold" data-t="fold"></button>
 		<canvas id="tlW"></canvas><canvas id="tlR"></canvas><div id="tlBox"><canvas id="tlC"></canvas><div id="tlSay" hidden></div></div><div id="tlDock"></div>`;
 	if (!s) { box.querySelectorAll('button, select').forEach(b => { b.disabled = true; }); return; }
 	box.querySelectorAll('[data-t]').forEach(b => { b.onclick = () => tlKey(b.dataset.t); });
+	box.querySelectorAll('[data-tab]').forEach(b => { b.onclick = () => { tl.tab = b.dataset.tab; tlSay(); }; });
 	['left', 'right'].forEach(k => { // held, it goes on
 		const b = box.querySelector(`[data-t=${k}]`);
 		let t = 0, r = 0;
@@ -3675,14 +3678,19 @@ function tlTop() {
 	if (b('undo')) b('undo').disabled = !tl.undo.length;
 	tlSay(); tl.dirty = true;
 }
-// are the tempo tools open: by themselves until there is a tempo, and while the mic listens
-const tlTuning = () => tl.tune == null ? !nowSong().bpm || !!ear : tl.tune;
+// are the tools under the head open: only when they were asked for
+const tlTuning = () => !!tl.tune;
 function tlSay() {
 	const s = nowSong(), t = gId('tlTap'), say = gId('tlSay');
 	if (!s || !t) return;
 	const open = tlTuning();
 	if (gId('tlTune').hidden === open) tl.dirty = true;
 	gId('tlTune').hidden = !open;
+	const tab = isFree() ? 'beat' : tl.tab || 'beat';
+	gId('tlTabs').hidden = isFree();
+	gId('tlTabs').querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.tab === tab); b.setAttribute('aria-pressed', b.dataset.tab === tab); });
+	gId('tlTune').querySelectorAll('[data-g]').forEach(g => { g.hidden = g.dataset.g !== tab; });
+	studySay();
 	const more = gId('tlHead').querySelector('[data-t=tune]'), [nm, sub] = gId('tlSong').querySelectorAll('b, small'), busy = shelf && shelf.busy >= 0;
 	more.classList.toggle('on', open); more.setAttribute('aria-expanded', open);
 	nm.textContent = busy ? 'Loading the song… ' + shelf.busy + '%' : isFree() ? 'Free loop' : s.t;
@@ -3702,7 +3710,7 @@ function tlSay() {
 	}
 	{ // where the sound comes from
 		const d = gId('tlFrom'), a = LSBeat.sound(), b = d.querySelector('button');
-		d.hidden = !a || isFree() || !!songSt.file;
+		d.hidden = !a || isFree() || !!songSt.file || (!a.on && !!ear && ear.src === 'in');
 		if (a) { d.querySelector('.cap').textContent = a.on ? 'Hears the phone\'s own sound' : ear && ear.src === 'mic' ? 'Hears the room with the mic' : 'Sound to learn from'; b.textContent = a.on ? 'Stop' : 'Use phone sound'; b.classList.toggle('on', a.on || !!(ear && ear.src === 'mic')); }
 	}
 	lateSay();
@@ -3710,8 +3718,18 @@ function tlSay() {
 	const exact = !isFree() && s.at.length > 1, n = tl.taps && performance.now() - tl.tapT < 2500 ? tl.taps.n : 0;
 	t.querySelector('span').textContent = gridSay && canRead() ? gridSay : ear ? ear.say : n && n < LSSeq.TAP_MIN ? `Tap ${LSSeq.TAP_MIN - n} more` : exact ? 'Exact. Tap to change' : 'Tap to the beat';
 	t.classList.toggle('good', ear ? ear.say === 'Beat found' : exact && !n);
-	const hint = !s.bpm ? (isFile() || canRead() ? (gridSay ? 'Reading the beat from the whole song…' : 'Tap Read to find the beat in this file, or play it and tap the tempo.') : LSSong.shelf() && isFree() ? 'Load a song at the top, or play music out loud and tap Listen.' : LSBeat.ears() ? 'Play the song and tap Listen: LEDshift finds the tempo and draws the beat grid. Learn this song also finds its drops and breakdowns. Or tap the tempo to the beat, 8 times or more.' : 'Tap the tempo at the top to the beat, 8 times or more, to get a beat grid.') : !s.tl.length ? 'Add an action, then choose how often it repeats.' : '';
+	const hint = !s.bpm ? (isFile() || canRead() ? (gridSay ? 'Reading the beat from the whole song…' : 'Tap ⋯, then Read, to find the beat in this file.') : LSSong.shelf() && isFree() ? 'Load a song at the top, or play music out loud and tap ⋯, then Listen.' : LSBeat.ears() ? study ? 'The beat grid and the parts of the song show up here.' : 'Learn this song: play it once to its end, and LEDshift finds its beat, drops and breakdowns.' : 'Tap ⋯, then tap the tempo to the beat, 8 times or more, to get a beat grid.') : !s.tl.length ? 'Add an action, then choose how often it repeats.' : '';
 	say.hidden = !hint; say.textContent = hint;
+}
+// how far learning is, at the bottom, with the way to stop it
+function studySay() {
+	const show = !!study && !isFree() && !(ear && ear.quiet) && !tl.sel && !tl.multi, d = gId('tlStudy');
+	if (show !== !!d) { tlDock(); return; }
+	if (!d) return;
+	const p = Math.round(heardPart(wave) * 100);
+	d.querySelector('b').textContent = songSt.on ? `Learning ${p}%` : `Learning ${p}%, paused`;
+	d.querySelector('small').textContent = !songSt.on ? 'Play the song to go on' : ear && ear.src === 'in' ? 'Hears the phone itself. Let it play to the end' : ear && ear.src ? 'Hears the room with the mic. Let it play to the end' : 'Starting…';
+	d.querySelector('i').style.width = Math.max(2, p) + '%';
 }
 function tlTap(e) {
 	const s = nowSong(), t = LSSeq.when(e), tap = tl.taps || (tl.taps = LSSeq.tapper());
@@ -4435,8 +4453,15 @@ function tlDock() {
 	const btn = (to, t, fn, on) => { const b = mk('button', on ? 'on' : '', t); b.onclick = fn; to.appendChild(b); return b; };
 	const back = to => { const b = btn(to, '↶', () => tlKey('undo')); b.dataset.t = 'undo'; b.setAttribute('aria-label', 'Undo'); b.disabled = !tl.undo.length; };
 	if (tl.multi) { multiDock(d, btn, back); return; }
+	if (!sel && study && !isFree() && !(ear && ear.quiet)) {
+		const r = d.appendChild(mk('div')), t = r.appendChild(mk('span')), mic = LSBeat.sound();
+		r.id = 'tlStudy'; t.append(mk('b'), mk('small'), mk('i'));
+		if (mic && !mic.on && ear && ear.src === 'mic') btn(r, 'Phone sound', soundForm);
+		btn(r, 'Stop', () => songMap());
+		studySay();
+	}
 	if (!sel) { if (isFree() && !free.on && LSSong.shelf()) btn(d, 'Load a song (MP3)', () => fileOpen('')); const r = d.appendChild(mk('div', 'top'));
-		if (!isFree() && !study && !gridSay) { if (!song.parts.length && !canRead() && LSBeat.ears()) btn(d, 'Learn this song', () => songMap(), true); else if (song.parts.length && song.bpm && !song.tl.length) btn(d, 'Make a light show', songShow, true); if (d.lastChild !== r) d.appendChild(r); }
+		if (!isFree() && !study && !gridSay) { if (!song.parts.length && !canRead() && LSBeat.ears()) { btn(d, 'Learn this song', () => songMap(), true); if (!song.bpm) btn(d, 'Tap the tempo instead', () => { tl.tune = true; tl.tab = 'beat'; tlSay(); }); } else if (song.parts.length && song.bpm && !song.tl.length) btn(d, 'Make a light show', songShow, true); if (d.lastChild !== r) d.appendChild(r); }
 		btn(r, '+ Add action', tlAdd).style.flex = '1 1 0'; if (s.tl.length) btn(r, 'Select', () => multiOn());
 		if (s.tl.length || preAll().length) btn(r, 'Presets', preSheet);
 		if (s.tl.length) { const b = btn(r, '', tlClear); b.className = 'icon'; b.innerHTML = svg('M9 3h6l1 2h4v2H4V5h4zM6 9h12l-1 12H7z'); b.setAttribute('aria-label', 'Delete all blocks'); }
