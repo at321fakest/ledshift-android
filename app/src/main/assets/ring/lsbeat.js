@@ -189,6 +189,86 @@
 		const h = part(hit.map((v, i) => v / Math.max(1, cnt[i]))), t = part(turn), one = h.map((v, i) => v + t[i]), bar = one.indexOf(Math.max(...one));
 		return { bpm: Math.round(bpm * 100) / 100, b0: Math.round(((first + bar * l) / rate - LATE_MS / 1000) * 1e4) / 1e4, sure: all ? on / all : 0, loose: at.length ? at[at.length >> 1] : 0 };
 	}
+	/*
+		The parts of a song from how loud it is, how much bass and how many hits there are in each bar.
+		w: {loud, bass, fps, first, fr or hits: how much louder it gets}, g: {bpm, b0}, d: length in s. Gives null when too
+		little of it is known, else [{b: beat it starts on, k: intro, groove, break, build, drop or outro, n: name}, ...].
+
+		Dance music changes every 4 bars, mostly every 8 or 16. So first the cuts: of all ways to cut the song into pieces of
+		whole phrases the one in which every piece is most like itself (cuts); then what each piece is, from its
+		bass and loudness against the rest of the song and against its neighbors. A verse and a chorus are not told
+		apart: they differ in what is sung, which is not in these numbers.
+	*/
+	const PHRASE = 4, CUT_COST = 0.55; // bars; how much better a cut must make it
+	function sections(w, g, d) {
+		const bar = 240 / g.bpm, n = Math.floor((d - g.b0) / bar), F = [];
+		if (!(n >= 8)) return null;
+		let known = 0;
+		for (let b = 0; b < n; b++) { // loudness, bass, hits, high hits of each bar; null = not heard
+			const i = Math.max(0, Math.round((g.b0 + b * bar - w.first) * w.fps)), j = Math.min(w.loud.length, Math.round((g.b0 + (b + 1) * bar - w.first) * w.fps));
+			let l = 0, s = 0, h = 0, t = 0, c = 0;
+			for (let k = i; k < j; k++) { l += w.loud[k] * w.loud[k]; s += w.bass[k] * w.bass[k]; const q = w.fr ? w.fr[k] : null; h += q ? q[0] + q[1] + q[2] : w.hits ? w.hits[k] : 0; t += q ? q[2] : 0; if (w.loud[k] > 0) c++; }
+			if (j - i < 4 || c < (j - i) * 0.3 && !w.fr) { F.push(null); continue; }
+			known++; F.push([Math.sqrt(l / (j - i)), Math.sqrt(s / (j - i)), h / (j - i), t / (j - i)]);
+		}
+		if (known < n * 0.6) return null;
+		for (let b = 0; b < n; b++) if (!F[b]) { let a = b, z = b; while (a >= 0 && !F[a]) a--; while (z < n && !F[z]) z++; F[b] = (F[a] || F[z]).slice(); }
+		const top = [0, 1, 2, 3].map(k => { const s = F.map(v => v[k]).sort((x, y) => x - y); return Math.max(1e-6, s[Math.floor(n * 0.9)]); });
+		const X = F.map(v => v.map((x, k) => Math.min(1.3, x / top[k])));
+		// sums, so that how unlike a piece is to itself takes no time
+		const W = [1, 1.6, 0.8, 0.5], P = [[0, 0, 0, 0]], Q = [0];
+		X.forEach((v, i) => { P.push(v.map((x, k) => P[i][k] + x)); Q.push(Q[i] + v.reduce((s, x, k) => s + W[k] * x * x, 0)); });
+		const spread = (a, z) => Q[z] - Q[a] - [0, 1, 2, 3].reduce((s, k) => s + W[k] * Math.pow(P[z][k] - P[a][k], 2), 0) / (z - a);
+		const mean = (a, z, k) => (P[z][k] - P[a][k]) / Math.max(1, z - a);
+		// the best cuts, for each bar a phrase can start on
+		let best = null;
+		for (let o = 0; o < PHRASE; o++) {
+			const at = [0]; for (let b = o || PHRASE; b < n; b += PHRASE) at.push(b); at.push(n);
+			const cost = [0], from = [0];
+			for (let z = 1; z < at.length; z++) {
+				cost[z] = Infinity;
+				for (let a = Math.max(0, z - 24); a < z; a++) {
+					const len = at[z] - at[a], odd = len % 8 ? 0.25 : len % 16 ? 0.08 : 0, c = cost[a] + spread(at[a], at[z]) + CUT_COST * (1 + (at[a] && at[z] < n ? odd : 0));
+					if (c < cost[z]) { cost[z] = c; from[z] = a; }
+				}
+			}
+			const last = at.length - 1;
+			if (!best || cost[last] < best.c) { const cuts = []; for (let z = last; z > 0; z = from[z]) cuts.unshift(at[from[z]]); best = { c: cost[last], cuts }; }
+		}
+		let S = best.cuts.map((a, i) => ({ a, z: i + 1 < best.cuts.length ? best.cuts[i + 1] : n }));
+		const feel = s => { s.l = mean(s.a, s.z, 0); s.s = mean(s.a, s.z, 1); s.h = mean(s.a, s.z, 2); s.t = mean(s.a, s.z, 3); s.e = 0.45 * s.l + 0.55 * s.s; return s; };
+		S.forEach(feel);
+		// a rise at the end of a quiet piece is a piece of its own
+		const full = Math.max(...S.map(s => s.e)), low = s => s.s < 0.55 && s.e < full * 0.75;
+		S = [].concat(...S.map((s, i) => {
+			const next = S[i + 1];
+			if (!next || !low(s) || next.e < s.e + 0.2 || s.z - s.a < 12) return [s];
+			const len = s.z - s.a >= 24 ? 8 : 4, m = s.z - len, up = (mean(m, s.z, 2) + mean(m, s.z, 3) + mean(m, s.z, 0)) - (mean(s.a, m, 2) + mean(s.a, m, 3) + mean(s.a, m, 0));
+			return up > 0.12 ? [feel({ a: s.a, z: m }), Object.assign(feel({ a: m, z: s.z }), { up: true })] : [s];
+		}));
+		S.forEach((s, i) => {
+			const was = S[i - 1], next = S[i + 1], jump = next ? next.e - s.e : 0;
+			if (low(s)) s.k = i === 0 ? 'intro' : !next ? 'outro' : s.up || (jump > 0.2 && s.z - s.a <= 8) ? 'build' : 'break';
+			else if (i === 0 && jump > 0.1) s.k = 'intro';
+			else if (!next && was && s.e < was.e - 0.12) s.k = 'outro';
+			else s.k = was && (was.k === 'break' || was.k === 'build') && s.e > full * 0.8 ? 'drop' : 'groove';
+		});
+		// of two quiet pieces before a drop the louder one is the way up to it, the one before is still quiet
+		S.forEach((s, i) => {
+			const was = S[i - 1], next = S[i + 1];
+			if (s.k !== 'break' || !was || !next || !low(was) || next.e < s.e + 0.15 || low(next) || s.e < was.e + 0.1 || s.z - s.a > 16) return;
+			s.k = 'build';
+			if (was.k === 'build') was.k = i === 1 || S[i - 2].k === 'intro' ? 'intro' : 'break';
+		});
+		// the quiet at both ends belongs to the ends
+		for (let i = 1; i < S.length && S[i - 1].k === 'intro' && S[i].e < full * 0.7 && S[i].k !== 'build'; i++) S[i].k = 'intro';
+		for (let i = S.length - 2; i > 0 && S[i + 1].k === 'outro' && S[i].e < full * 0.7; i--) S[i].k = 'outro';
+		const out = [];
+		S.forEach(s => { const p = out[out.length - 1]; if (p && p.k === s.k && (s.k === 'intro' || s.k === 'outro' || s.k === 'break' || Math.abs(p.e - s.e) < 0.08)) return; out.push({ b: s.a * 4, k: s.k, e: s.e }); });
+		const names = { intro: 'Intro', groove: 'Groove', break: 'Breakdown', build: 'Build', drop: 'Drop', outro: 'Outro' }, num = {};
+		out.forEach(p => { num[p.k] = (num[p.k] || 0) + 1; p.i = num[p.k]; });
+		return out.map(p => ({ b: p.b, k: p.k, n: names[p.k] + (num[p.k] > 1 ? ' ' + p.i : '') }));
+	}
 	// what SongFile.kt keeps of a file: for each frame three numbers of 16 bits (thousandths) and two of 8, how loud all and the bass are
 	function unpack(bytes) {
 		const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), n = bytes.byteLength >> 3, o = { fr: [], loud: new Float32Array(n), bass: new Float32Array(n) };
@@ -230,9 +310,10 @@
 	function poll(from) {
 		const A = ears();
 		if (!A) return null;
-		try { const now = performance.now(), r = JSON.parse(A.beatFrames(from)); return { on: !!r.on, perm: !!r.perm, rate: r.rate, n: r.n, t: now - r.ago, f: r.f }; } catch (e) { return null; }
+		try { const now = performance.now(), r = JSON.parse(A.beatFrames(from)); return { on: !!r.on, perm: !!r.perm, rate: r.rate, n: r.n, src: r.src, t: now - r.ago, f: r.f }; } catch (e) { return null; }
 	}
-	const listen = on => { const A = ears(); if (A) A.beatListen(!!on); };
-	return { LO, HI, KEEP_S, MIN_S, LATE_MS, detector, find, whole, unpack, against, lag, ears, poll, listen };
+	// inside: what the phone itself plays where it can be seen, else the mic; wait: a song that is followed may be paused
+	const listen = (on, inside, wait) => { const A = ears(); if (!A) return; if (on && inside && A.beatInside) A.beatInside(!!wait); else A.beatListen(!!on); };
+	return { LO, HI, KEEP_S, MIN_S, LATE_MS, detector, find, whole, sections, unpack, against, lag, ears, poll, listen };
 });
 // AI: end

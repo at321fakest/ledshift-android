@@ -8,13 +8,13 @@ import kotlin.math.sqrt
 
 /**
  * What the pages need to find the beat of the music around (wled00/data/lsmap/lsbeat.js in the firmware repo):
- * for every frame of the mic how much louder it got in three bands since the one before. Only these numbers are kept,
+ * for every frame of the mic how much louder it got in three bands since the one before, and how loud all of it and only the bass are. Only these numbers are kept,
  * for a few seconds, no sound. tools/lsbeat-ears.js there does the same for the tests: keep both alike.
  */
 class BeatEars(private val rate: Int, private val n: Int, hop: Int) {
 	private val bins = intArrayOf(30, 200, 2000, 9000).map { max(1, it * n / rate) }
 	private val was = FloatArray(n / 2)
-	private val out = Array(KEEP) { FloatArray(3) }
+	private val out = Array(KEEP) { FloatArray(5) }
 	private var count = 0L
 	private var lastNs = 0L // when the middle of the last frame was heard (System.nanoTime)
 	private val fps = rate.toDouble() / hop
@@ -33,11 +33,16 @@ class BeatEars(private val rate: Int, private val n: Int, hop: Int) {
 			}
 			f[b] = sum / (bins[b + 1] - bins[b])
 		}
+		var all = 0f
+		var low = 0f
+		for (k in 1 until n / 2) { val p = re[k] * re[k] + im[k] * im[k]; all += p; if (k < bins[1]) low += p }
+		f[3] = level(all); f[4] = level(low)
 		count++
 		lastNs = ns
 	}
+	private fun level(p: Float) = 1.4f * sqrt(2 * p / 0.375f) / n // as in FileEars, 0..1
 
-	/** The frames from number [from] on: {"rate":a second,"n":number after the last,"ago":ms since the last,"f":[[low,mid,high],...]} */
+	/** The frames from number [from] on: {"rate":a second,"n":number after the last,"ago":ms since the last,"f":[[low,mid,high,loud,bass],...]} */
 	@Synchronized fun since(from: Int, o: org.json.JSONObject) {
 		val first = if (from > count) 0L else max(from.toLong(), max(0L, count - KEEP))
 		val list = org.json.JSONArray()

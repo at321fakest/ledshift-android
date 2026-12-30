@@ -189,7 +189,7 @@ body.editing #board { touch-action: pan-y; }
 .lv { display: flex; gap: 10px; align-items: center; } .lv .art { flex: 0 0 auto; width: 34%; display: flex; gap: 6px; } .lv .art canvas { flex: 1 1 0; min-width: 0; width: 100%; display: block; } .lv .art:not(.ls-scene) canvas { height: 104px; }
 .lv .strips { flex: 1 1 0; min-width: 0; position: relative; max-height: 104px; overflow-y: auto; scrollbar-width: none; } .lv .strips::-webkit-scrollbar { display: none; } .lv .strips > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 6px; align-items: center; height: 20px; } .lv .strips span { font-size: 11px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lv .strips canvas { display: block; width: 100%; height: 14px; }
 .lv .ls-scene { position: relative; height: 104px; } .lv .ls-scene canvas { position: absolute; inset: 0; margin: auto 0; }
-.plist .where { display: grid; grid-template-columns: 52px minmax(0, 1fr); } .plist .where span { color: var(--mut); } .plist .where select, .addl select { color: var(--tx); }
+.plist .where { display: grid; grid-template-columns: 52px minmax(0, 1fr); } .plist .where { grid-template-columns: 66px minmax(0, 1fr); } .plist .where input { width: 100%; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--s1); color: var(--tx); padding: 0 12px; font-size: 16px; } .plist .where span { color: var(--mut); } .plist .where select, .addl select { color: var(--tx); }
 #tlView { padding: 0 12px; flex: none; }
 .opts { display: flex; gap: 6px; } .opts > label { flex: 1 1 0; }
 .ctx { position: fixed; z-index: 12; min-width: 210px; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--bar); box-shadow: 0 14px 34px #000c; } .ctx small { display: block; padding: 6px 12px 8px; color: var(--mut); font-size: 12px; } .ctx button { display: block; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: none; text-align: left; font-size: 14px; } .ctx button:active { background: var(--s2); } .ctx button:last-child { color: var(--err); }
@@ -2823,6 +2823,7 @@ async function songTick() {
 	if (has && songWait) { songWait = false; closeForm(); }
 	fileTick();
 	hear();
+	studyTick(before);
 	tlPlay();
 	if (tlOpen) tlSay();
 	if (songBusy || !conns[hosts[0]] || !conns[hosts[0]].state || !saved[hosts[0]]) return;
@@ -2919,20 +2920,20 @@ function fileTick() {
 }
 /*
 	The sound of a song in a music app, which Android gives to no other app: what the mic heard of it while Listen was
-	on, at its place in the song. How much louder it got, not how loud it is, so every hit stands out. Kept in the browser.
+	on, at its place in the song: how loud, how much bass, and the hits. Kept in the browser.
 */
-const HEARD_FPS = 43, HEARD_KEEP = 20, HEARD_KEY = 'lsHeard'; // columns a second; songs kept
+const HEARD_FPS = 43, HEARD_KEEP = 30, HEARD_KEY = 'lsHeard'; // columns a second; songs kept
 let heard = null, heardT = 0; // the wave of the song now; when it was kept
 const heardRead = () => { try { const l = JSON.parse(localStorage.getItem(HEARD_KEY)); return Array.isArray(l) ? l : []; } catch (e) { return []; } };
 function waveHeard() {
 	const k = songSt && songSt.t && song ? LSSong.keyOf(song) : '';
-	if (heard && heard.k !== k) { heardSave(); heard = null; }
+	if (heard && heard.k !== k) { heardSave(); lastHeard = heard; heard = null; }
 	if (k && !heard) {
 		const n = Math.ceil(Math.min(1200, songSt.d || 600) * HEARD_FPS), was = heardRead().find(x => x.k === k);
-		heard = { id: 'mic', k, loud: new Float32Array(n), bass: new Float32Array(n), fps: HEARD_FPS, first: 0, n: 0, top: 0.01 };
+		heard = { id: 'mic', k, loud: new Float32Array(n), bass: new Float32Array(n), hits: new Float32Array(n), bands: Array.from({ length: n }, () => [0, 0, 0]), fps: HEARD_FPS, first: 0, n: 0, top: 0.01 };
 		if (was) try {
-			const b = atob(was.v), m = b.length / 2, top = +was.top || 1;
-			for (let i = 0; i < m && i < n; i++) { heard.loud[i] = b.charCodeAt(i) / 255 * top; heard.bass[i] = b.charCodeAt(m + i) / 255 * top; }
+			const b = atob(was.v), m = was.h ? b.length / 3 : b.length / 2, top = +was.top || 1;
+			for (let i = 0; i < m && i < n; i++) { heard.loud[i] = b.charCodeAt(i) / 255 * top; heard.bass[i] = b.charCodeAt(m + i) / 255 * top; heard.hits[i] = was.h ? b.charCodeAt(2 * m + i) / 85 : heard.loud[i]; }
 			heard.top = top; heard.n = heard.kept = 1;
 		} catch (e) {}
 	}
@@ -2945,10 +2946,11 @@ function heardPut(f, t, rate, since) {
 	f.forEach((q, i) => {
 		const at = t - (f.length - 1 - i) * 1000 / rate, k = Math.floor((songSt.pos + (at - songSt.at) / 1000 + LSSong.prefs().nudge / 1000) * HEARD_FPS);
 		if (at < since || !(k >= 0 && k < heard.loud.length)) return;
-		const all = q[0] + q[1] + q[2];
-		if (heard.last !== k) { heard.last = k; heard.loud[k] = heard.bass[k] = 0; } // heard again: the new one counts
-		heard.loud[k] = Math.max(heard.loud[k], all); heard.bass[k] = Math.max(heard.bass[k], q[0]);
-		heard.top = Math.max(heard.top, all); heard.n++;
+		const hit = q[0] + q[1] + q[2], all = q.length > 4 ? Math.max(1e-4, q[3]) : hit, low = q.length > 4 ? q[4] : q[0];
+		if (heard.last !== k) { heard.last = k; heard.loud[k] = heard.bass[k] = heard.hits[k] = 0; heard.bands[k] = [0, 0, 0]; heard.full = heard.full || {}; heard.full[Math.floor(k / HEARD_FPS)] = 1; } // heard again: the new one counts
+		heard.loud[k] = Math.max(heard.loud[k], all); heard.bass[k] = Math.max(heard.bass[k], low); heard.hits[k] = Math.max(heard.hits[k], hit);
+		for (let j = 0; j < 3; j++) heard.bands[k][j] = Math.max(heard.bands[k][j], q[j]);
+		heard.top = Math.max(heard.top, all); heard.d = songSt.d; heard.n++;
 	});
 	if (performance.now() - heardT > 15000) heardSave();
 }
@@ -2957,10 +2959,121 @@ function heardSave() {
 	if (!heard || heard.n < 2 || heard.n === heard.kept) return;
 	heard.kept = heard.n;
 	let v = '';
-	[heard.loud, heard.bass].forEach(l => l.forEach(q => { v += String.fromCharCode(Math.round(Math.min(1, q / heard.top) * 255)); }));
-	const l = [{ k: heard.k, top: heard.top, v: btoa(v) }].concat(heardRead().filter(x => x.k !== heard.k)).slice(0, HEARD_KEEP);
+	[heard.loud, heard.bass].forEach(l => l.forEach(q => { v += String.fromCharCode(q > 0 ? Math.max(1, Math.round(Math.min(1, q / heard.top) * 255)) : 0); }));
+	heard.hits.forEach(q => { v += String.fromCharCode(Math.round(Math.min(3, q) * 85)); });
+	const l = [{ k: heard.k, top: heard.top, h: 1, v: btoa(v) }].concat(heardRead().filter(x => x.k !== heard.k)).slice(0, HEARD_KEEP);
 	while (l.length) try { localStorage.setItem(HEARD_KEY, JSON.stringify(l)); return; } catch (e) { l.pop(); } // full: the oldest goes
 }
+// ---------- the map of a song ----------
+/*
+	Its parts (intro, groove, breakdown, build, drop, outro; LSBeat.sections) from the sound of the file, or, for a song in
+	a music app, from what was heard of it while it played: study = the key of the song that is listened to for that, to
+	its end. Parts that were there keep what they play when they start at about the same place.
+*/
+let study = '';
+const STUDY_ALL = 0.93, PART_COLS = { Intro: '#33507a', Groove: '#0f7f86', Breakdown: '#5a45a8', Build: '#a8691a', Drop: '#b0317d', Outro: '#4a5060' };
+const partCol = (p, i) => PART_COLS[Object.keys(PART_COLS).find(k => (p.n || '').startsWith(k))] || TL_SHADES[i % TL_SHADES.length];
+// how much of the song was heard, 0..1
+function heardPart(w) {
+	if (!w || w.fr || !songSt || !songSt.d) return w && w.fr ? 1 : 0;
+	const n = Math.min(w.loud.length, Math.floor(songSt.d * w.fps)), S = 40;
+	let c = 0;
+	for (let i = 0; i < S; i++) { const a = Math.floor(i * n / S), z = Math.floor((i + 1) * n / S); let k = 0; for (let j = a; j < z; j++) if (w.loud[j] > 0) k++; if (k > (z - a) * 0.4) c++; }
+	return c / S;
+}
+function mapFrom(w, s, d) {
+	const l = s.bpm ? LSBeat.sections(w, { bpm: s.bpm, b0: s.b0 }, d) : null;
+	if (!l) return false;
+	const old = s.parts.slice();
+	s.parts = LSSong.tidy(l.map(p => { const o = old.find(x => Math.abs(x.b - p.b) <= LSSong.BAR); return { b: p.b, n: p.n, k: o ? o.k : '', v: o ? o.v : '' }; }));
+	return true;
+}
+async function songMap(sure) {
+	if (isFree()) { toast('A map needs a song'); return; }
+	if (study) { study = ''; listen(false); toast('Stopped. What was heard is kept'); return; }
+	if (!sure && song.parts.length) {
+		const body = sheetForm('Map this song again?', closeForm, 'Cancel'), ok = mk('button', 'on', 'Make a new map');
+		body.appendChild(mk('p', '', `The ${song.parts.length} parts it has now are replaced. Parts that start at the same place keep what they play. Actions stay.`));
+		ok.onclick = () => { closeForm(); songMap(true); };
+		gId('wform').insertBefore(ok, gId('wform').lastChild);
+		return;
+	}
+	if (canRead()) { if (!song.bpm) await fileGrid(); mapDone(); return; }
+	if (heardPart(wave) >= STUDY_ALL && (song.bpm || wave.full)) { mapDone(); return; }
+	if (!LSBeat.ears()) { toast('Studying a song needs the LEDshift app'); return; }
+	study = LSSong.keyOf(song);
+	if (!ear) listen(true);
+	toast(heardPart(wave) > 0.05 ? 'Play the parts that are missing: the map comes when the song was heard' : 'Play the song from the start to the end: the map comes when it is through', false);
+	if (songSt && !songSt.on) LSSong.tell('play');
+	tlSay();
+}
+/*
+	The grid of song s from all that was heard of it since the page opened (its bands are not kept for longer), as exact as
+	from a file. A grid it had keeps its bars, and half or double the tempo when there are actions on it.
+*/
+async function gridHeard(w, s) {
+	if (!w || w.fr || !w.full || !w.d || Object.keys(w.full).length < w.d * 0.8) return s;
+	let r = null;
+	try { r = await LSBeat.whole(w.bands, w.fps, w.loud, w.bass, q => { gridSay = 'Reading the beat… ' + Math.round(q * 100) + '%'; tlSay(); return new Promise(f => setTimeout(f, 0)); }); } catch (e) {}
+	gridSay = '';
+	if (!r || (s.bpm && r.sure < 0.5)) return s;
+	const b0 = r.b0 + 0.5 / w.fps - 0.005; // a column is as wide as its frames are apart
+	if (s.bpm && s.tl.length) [2, 0.5].forEach(k => { if (Math.abs(s.bpm * k / r.bpm - 1) < 0.02) r.bpm /= k; });
+	const l = 60 / r.bpm;
+	return LSSong.exact(s, r.bpm, s.bpm ? b0 + Math.round((s.b0 - b0) / l) * l : b0);
+}
+async function mapDone() {
+	study = '';
+	const w = wave || heard, key = LSSong.keyOf(song);
+	if (w && !w.fr) {
+		const s = await gridHeard(w, song);
+		if (LSSong.keyOf(song) !== key) return;
+		if (s !== song) { const first = !song.bpm; songSwap(s); if (first) tlFit(); }
+	}
+	if (!w || !mapFrom(w, song, songSt.d)) { toast(song.bpm ? 'Too little of the song was heard for a map' : 'First a beat grid: tap Listen, or tap the tempo', true); tlTop(); return; }
+	if (songRun) songRun.reset();
+	songSoon(); tlDraw();
+	toast(`${song.parts.length} parts: ` + song.parts.map(p => p.n).join(', '));
+}
+// every tick: is what was studied through
+function studyTick(was) {
+	if (!study) return;
+	if (!song || LSSong.keyOf(song) !== study) { // the next song began: the one before may be complete
+		const k = study, s = was && LSSong.keyOf(was) === k ? was : LSSong.find(songs, { t: k.split('\n')[0], a: k.split('\n')[1] || '' });
+		study = '';
+		const w = lastHeard;
+		if (s && w && w.k === k) gridHeard(w, s).then(x => { if (x.bpm && mapFrom(w, x, w.d)) { songs = LSSong.put(songs, x); toast(`${x.t}: ${x.parts.length} parts found`); songSoon(); } });
+		return;
+	}
+	if (heardPart(wave) >= STUDY_ALL && !gridSay) { listen(false); mapDone(); }
+}
+let lastHeard = null; // of the song before
+// the settings of a part
+function partForm(p) {
+	const body = sheetForm('Part of the song', closeForm, 'Done'), row = (n, i) => { const d = mk('label', 'where'); d.append(mk('span', '', n), i); body.appendChild(d); return i; }, h = hosts[0], again = () => { song.parts = LSSong.tidy(song.parts); if (songRun) songRun.reset(); songSoon(); tl.dirty = true; };
+	const name = row('Name', mk('input')); name.type = 'text'; name.maxLength = 24; name.value = p.n; name.onchange = () => { p.n = name.value.trim(); again(); };
+	const quick = body.appendChild(mk('div', 'chips'));
+	Object.keys(PART_COLS).concat('Verse', 'Chorus').forEach(n => { const b = mk('button', '', n); b.onclick = () => { p.n = name.value = n; again(); }; quick.appendChild(b); });
+	const at = row('Starts at', mk('input')); at.type = 'text'; at.inputMode = 'decimal'; at.value = posText(p.b);
+	at.onchange = () => { const b = posRead(at.value); if (b != null && !song.parts.some(x => x !== p && x.b === Math.round(b))) p.b = clamp(Math.round(b), 0, songEnd() - 1); at.value = posText(p.b); again(); };
+	const s = saved[h] || { seqs: [] }, opts = [['', '', 'What played before'], ['', 'none', 'Layers only, no sequence']].concat(looks.map(x => ['Looks', 'look\t' + x[1], x[1]]), s.seqs.map(x => ['Sequences', 'seq\t' + x[1], x[1]]));
+	const now = p.k === 'look' || p.k === 'seq' ? p.k + '\t' + p.v : p.k;
+	if (!opts.some(o => o[1] === now)) opts.push(['', now, p.v]);
+	row('Plays', groupSel(opts, now, 'What this part plays', v => { [p.k, p.v] = v.includes('\t') ? v.split('\t') : [v, '']; again(); }));
+}
+function partMenu(p, x, y) {
+	const i = song.parts.indexOf(p), end = i + 1 < song.parts.length ? song.parts[i + 1].b : songEnd(), again = () => { if (songRun) songRun.reset(); songSoon(); tl.dirty = true; tlDock(); };
+	const inside = new Map();
+	song.tl.forEach(q => q.ev.forEach(v => { const ks = LSTime.copies(v).filter(k => { const b = LSTime.startOf(v, k); return b >= p.b - 1e-6 && b < end - 1e-6; }); if (ks.length) inside.set(v, new Set(ks)); }));
+	ctxOpen(x, y, `${p.n || 'Part ' + (i + 1)} · bar ${Math.floor(p.b / LSSong.BAR) + 1} · ${+((end - p.b) / LSSong.BAR).toFixed(2)} bars`, {
+		'Go here': () => tlSeek(p.b),
+		'Name, start and look': () => partForm(p),
+		'Select its blocks': inside.size && (() => { multiOn(); tl.multi = inside; tl.dirty = true; tlDock(); }),
+		'Delete all parts': song.parts.length > 1 && (() => { song.parts = []; again(); tlDraw(); }),
+		'Delete this part': () => { song.parts = song.parts.filter(q => q !== p); again(); if (!song.parts.length) tlDraw(); }
+	});
+}
+
 // the beat grid from all of the file
 async function fileGrid() {
 	const w = wave, key = LSSong.keyOf(song);
@@ -2974,7 +3087,8 @@ async function fileGrid() {
 	const first = !song.bpm;
 	songSwap(LSSong.exact(song, r.bpm, r.b0 + w.first));
 	if (first) tlFit();
-	toast(r.sure < 0.5 ? 'The tempo is not steady all through this song: check the grid against the picture of the sound' : +r.bpm.toFixed(2) + ' BPM, from the whole song');
+	if (!song.parts.length && mapFrom(w, song, songSt.d)) { songSoon(); tlDraw(); }
+	toast(r.sure < 0.5 ? 'The tempo is not steady all through this song: check the grid against the picture of the sound' : +r.bpm.toFixed(2) + ' BPM, from the whole song' + (song.parts.length ? '. ' + song.parts.length + ' parts found' : ''));
 }
 // the sound over the grid: all of it, and the bass in front
 function drawWave(s, W, beat) {
@@ -3114,15 +3228,17 @@ function listen(on) {
 	if (!LSBeat.ears() || !!ear === on || (on && canRead())) return;
 	ear = on ? { d: null, n: 0, put: 0, other: 0, tick: 0, off: 0, from: performance.now(), say: 'Listening…' } : null;
 	if (!on) heardSave();
-	LSBeat.listen(on);
+	LSBeat.listen(on, true, !isFree());
+	if (!on) study = '';
 	tlTop();
 }
 function earReset() { if (ear) ear.from = performance.now(); if (ear && ear.d) { const s = nowSong(); ear.d.reset(); ear.d.hint(s && (!isFree() || ear.found) ? s.bpm : 0); ear.say = 'Listening…'; } }
 function hear() {
 	if (!ear) return;
 	const r = LSBeat.poll(ear.n), s = nowSong();
-	if (!r || !r.perm || !r.on) { ear.say = r && !r.perm ? 'The mic is not allowed yet' : 'The mic is starting…'; if (r && r.perm && ++ear.off % 8 === 0) LSBeat.listen(true); return; } // the app switched it off while it was not on the screen
-	if (r.n < ear.n) earReset();
+	if (!r || !r.perm || !r.on) { ear.say = r && !r.perm ? 'The mic is not allowed yet' : 'The mic is starting…'; if (r && r.perm && ++ear.off % 8 === 0) LSBeat.listen(true, true, !isFree()); return; } // the app switched it off while it was not on the screen
+	if (r.n < ear.n || (ear.src && r.src !== ear.src)) { earReset(); ear.d = null; } // it went over to the mic
+	ear.src = r.src;
 	ear.off = 0;
 	if (!ear.d) { ear.d = LSBeat.detector(r.rate); ear.d.hint(isFree() ? 0 : s.bpm); }
 	if (r.f.length) ear.d.push(r.f, r.t);
@@ -3169,6 +3285,7 @@ function songSwap(s) {
 }
 
 // ---------- the screen of the timeline ----------
+const TL_PART = 22; // px, the names of the parts over the grid
 const TL_ROW = 58, TL_LANE = 36, TL_TOP = 18, TL_COLS = ['#ff6ac6', '#7f6bf0', '#00d0d4', '#ffb347', '#98ff98', '#ff7a6b', '#6aa8ff', '#e6e04a'];
 const TL_SHADES = ['#33507a', '#5a45a8', '#b0317d', '#0f7f86', '#a8622a', '#3f7d3a'];
 const TL_REPS = [[0, 'Once'], [0.25, 'Every 1/4 beat'], [0.5, 'Every 1/2 beat'], [1, 'Every beat'], [2, 'Every 2nd beat'], [4, 'Every bar'], [8, 'Every 2 bars'], [16, 'Every 4 bars']], TL_LENS = [[0.25, '1/4'], [0.5, '1/2'], [1, '1'], [2, '2'], [4, '4'], [8, '8']];
@@ -3210,6 +3327,7 @@ function tlDraw() {
 		<div id="tlTune"><div class="line"><button id="tlTap"><b></b><span></span></button><button data-t="ear">Listen</button><button data-t="half" aria-label="Half the tempo">½</button><button data-t="twice" aria-label="Twice the tempo">×2</button></div>
 		<div class="line"><button class="icon" data-t="left" aria-label="Move the grid earlier">‹</button><span class="cap">Grid</span><button class="icon" data-t="right" aria-label="Move the grid later">›</button><button data-t="one" style="flex:1 1 0">This is 1</button><button data-t="on">Auto</button></div>
 		<div class="line"><select id="tlSnap" aria-label="Blocks snap to" style="flex:1 1 0">${SNAPS.slice(1).map(([v, n]) => `<option value="${v}">Snap ${n}</option>`).join('')}</select><span class="cap">Zoom</span><button class="icon" data-t="out" aria-label="Show more">−</button><button class="icon" data-t="in" aria-label="Show less">+</button></div>
+		<div class="line" id="tlMap"><span class="cap" style="flex:1 1 0"></span><button data-t="map">Map the song</button></div>
 		<div class="line" id="tlLate"><span class="cap" style="flex:1 1 0"></span><button class="icon" data-t="sooner" aria-label="10 ms less">−</button><input type="number" step="10" aria-label="Sound delay in milliseconds"><button class="icon" data-t="later" aria-label="10 ms more">+</button><button data-t="gauge">Measure</button></div>
 		<div class="line" id="tlLoop"><span class="cap">Loop, bars</span><div class="chips"></div></div></div>
 		<div class="line" id="tlPos"><button class="icon" data-t="prev" aria-label="Previous song">${svg('M6 5h2v14H6zM20 5v14L9 12z')}</button><span class="cap"></span><canvas id="tlAll" role="slider" aria-label="Where the song is"></canvas><span class="cap"></span><button class="icon" data-t="next" aria-label="Next song">${svg('M16 5h2v14h-2zM4 5v14l11-7z')}</button></div>
@@ -3294,18 +3412,24 @@ function tlSay() {
 	const more = gId('tlHead').querySelector('[data-t=tune]'), [nm, sub] = gId('tlSong').querySelectorAll('b, small'), busy = shelf && shelf.busy >= 0;
 	more.classList.toggle('on', open); more.setAttribute('aria-expanded', open);
 	nm.textContent = busy ? 'Loading the song… ' + shelf.busy + '%' : isFree() ? 'Free loop' : s.t;
-	sub.textContent = [gridSay && canRead() ? gridSay : ear ? ear.say : s.bpm ? +s.bpm.toFixed(1) + ' BPM' : 'No tempo', isFree() ? s.n + (s.n > 1 ? ' bars' : ' bar') : !LSSong.prefs().on ? 'Lights do not follow' : songSt.app || s.a].filter(Boolean).join(' · ') + ' ▾';
+	sub.textContent = [gridSay ? gridSay : study && !isFree() ? `Studying ${Math.round(heardPart(wave) * 100)}%` + (s.bpm ? '' : ', ' + (ear ? ear.say.toLowerCase() : '')) : ear ? ear.say : s.bpm ? +s.bpm.toFixed(1) + ' BPM' : 'No tempo', isFree() ? s.n + (s.n > 1 ? ' bars' : ' bar') : !LSSong.prefs().on ? 'Lights do not follow' : songSt.app || s.a].filter(Boolean).join(' · ') + ' ▾';
 	if (!isFree()) {
 		const [a, b] = gId('tlPos').querySelectorAll('.cap'), f = gId('tlAll').f;
 		a.textContent = LSSong.clock(f != null ? f * songSt.d : songSec(performance.now()));
 		b.textContent = LSSong.clock(songSt.d);
+	}
+	{ // what the map row says
+		const d = gId('tlMap'), b = d.querySelector('button'), n = s.parts.length;
+		d.hidden = isFree();
+		b.textContent = study ? 'Stop' : canRead() || heardPart(wave) >= STUDY_ALL ? n ? 'Map again' : 'Map the song' : 'Study the song'; b.classList.toggle('on', !!study);
+		d.querySelector('.cap').textContent = study ? `Heard ${Math.round(heardPart(wave) * 100)}% · ${ear && ear.src === 'in' ? 'inside the phone' : 'with the mic'}` : n ? `Map: ${n} parts` : 'Map: finds the drops and breakdowns';
 	}
 	lateSay();
 	t.querySelector('b').textContent = s.bpm ? +s.bpm.toFixed(1) + ' BPM' : 'No tempo';
 	const exact = !isFree() && s.at.length > 1, n = tl.taps && performance.now() - tl.tapT < 2500 ? tl.taps.n : 0;
 	t.querySelector('span').textContent = gridSay && canRead() ? gridSay : ear ? ear.say : n && n < LSSeq.TAP_MIN ? `Tap ${LSSeq.TAP_MIN - n} more` : exact ? 'Exact. Tap to change' : 'Tap to the beat';
 	t.classList.toggle('good', ear ? ear.say === 'Beat found' : exact && !n);
-	const hint = !s.bpm ? (isFile() || canRead() ? (gridSay ? 'Reading the beat from the whole song…' : 'Tap Read to find the beat in this file, or play it and tap the tempo.') : LSSong.shelf() && isFree() ? 'Load a song at the top, or play music out loud and tap Listen.' : LSBeat.ears() ? 'Play the music out loud and tap Listen. LEDshift finds the tempo, draws the beat grid and the sound over it. Or tap the tempo to the beat, 8 times or more.' : 'Tap the tempo at the top to the beat, 8 times or more, to get a beat grid.') : !s.tl.length ? 'Add an action, then choose how often it repeats.' : '';
+	const hint = !s.bpm ? (isFile() || canRead() ? (gridSay ? 'Reading the beat from the whole song…' : 'Tap Read to find the beat in this file, or play it and tap the tempo.') : LSSong.shelf() && isFree() ? 'Load a song at the top, or play music out loud and tap Listen.' : LSBeat.ears() ? 'Play the song and tap Listen: LEDshift finds the tempo and draws the beat grid. Study the song (⋯) also finds its drops and breakdowns. Or tap the tempo to the beat, 8 times or more.' : 'Tap the tempo at the top to the beat, 8 times or more, to get a beat grid.') : !s.tl.length ? 'Add an action, then choose how often it repeats.' : '';
 	say.hidden = !hint; say.textContent = hint;
 }
 function tlTap(e) {
@@ -3330,6 +3454,7 @@ function tlKey(k) {
 	else if (k === 'tune') { tl.tune = !tlTuning(); tlSay(); }
 	else if (k === 'fold') { slim(!slim()); foldSay(); }
 	else if (k === 'gauge') gauge();
+	else if (k === 'map') songMap();
 	else if (k === 'sooner' || k === 'later') lateSet(LSSong.prefs().delay + (k === 'later' ? 10 : -10))
 	else if (k === 'undo') { if (tl.undo.length) { tlRelease(); s.tl = LSTime.clean(JSON.parse(tl.undo.pop())); if (tl.multi) multiOn(); else tlPick(null); songSoon(); tlPlay(); tlTop(); } }
 	else if (k === 'play') {
@@ -3414,18 +3539,20 @@ function tlFrame() {
 function eachBeat(W, fn) { const step = tl.p < 6 ? LSSong.BAR : 1; for (let b = Math.ceil(tl.x / step - 1) * step; xOf(b) < W; b += step) if (b >= 0) fn(b, xOf(b), b % LSSong.BAR === 0); }
 // the beat grid: a mark for every beat, a tall one and a number for a bar
 function drawRuler(s, W, beat) {
-	const x = sheetOf(gId('tlR'), W, 44), end = songEnd(), bar = tl.p * LSSong.BAR, names = bar < 9 ? 16 : bar < 34 ? 4 : 1;
+	const up = s.parts.length && s.bpm ? TL_PART : 0, H = 44 + up, el = gId('tlR');
+	if (el.style.height !== H + 'px') el.style.height = H + 'px';
+	const x = sheetOf(el, W, H), end = songEnd(), bar = tl.p * LSSong.BAR, names = bar < 9 ? 16 : bar < 34 ? 4 : 1;
 	if (!s.bpm) return;
-	s.parts.forEach((p, i) => { const a = Math.max(0, xOf(p.b)), z = Math.min(W, xOf(i + 1 < s.parts.length ? s.parts[i + 1].b : end)); if (z <= a) return; x.fillStyle = TL_SHADES[i % TL_SHADES.length]; x.fillRect(a, 0, z - a - 1, 3); });
+	s.parts.forEach((p, i) => { const a = Math.max(0, xOf(p.b)), z = Math.min(W, xOf(i + 1 < s.parts.length ? s.parts[i + 1].b : end)); if (z <= a) return; x.fillStyle = partCol(p, i); x.fillRect(a, 0, z - a - 1, TL_PART); if (z - a > 14) { x.save(); x.beginPath(); x.rect(a, 0, z - a - 4, TL_PART); x.clip(); x.fillStyle = '#fff'; x.font = '600 11px system-ui, sans-serif'; x.textBaseline = 'middle'; x.fillText(p.n || 'Part ' + (i + 1), a + 6, TL_PART / 2 + 1); x.restore(); } });
 	x.font = '11px system-ui, sans-serif'; x.textBaseline = 'top';
 	eachBeat(W, (b, px, one) => {
 		if (b >= end) return;
 		const w = Math.max(1, (tl.p < 6 ? bar : tl.p) - 3), h = one ? 18 : 10;
 		x.fillStyle = beat != null && Math.floor(beat) === b ? '#fff' : one ? '#5a6070' : '#2a2e38';
-		rbox(x, px, 25 - h, w, h, 3); x.fill();
-		if (one && (b / LSSong.BAR) % names === 0) { x.fillStyle = '#9BA1AB'; x.fillText(String(b / LSSong.BAR + 1), px, 29); }
+		rbox(x, px, 25 + up - h, w, h, 3); x.fill();
+		if (one && (b / LSSong.BAR) % names === 0) { x.fillStyle = '#9BA1AB'; x.fillText(String(b / LSSong.BAR + 1), px, 29 + up); }
 	});
-	if (beat != null) { x.fillStyle = '#fff'; x.fillRect(xOf(beat) - 1, 6, 2, 38); }
+	if (beat != null) { x.fillStyle = '#fff'; x.fillRect(xOf(beat) - 1, up ? up : 6, 2, 38); }
 }
 function drawRows(s, W, beat) {
 	const c = gId('tlC'), H = Math.max(gId('tlBox').clientHeight, s.tl.length * TL_ROW + 8), end = songEnd();
@@ -3484,7 +3611,7 @@ function drawAll(s, beat) {
 	const c = gId('tlAll'), W = c.clientWidth, H = c.clientHeight, x = sheetOf(c, W, H), d = songSt && songSt.d, big = H > 20;
 	if (!d || !W) return;
 	const at = b => LSSong.timeOf(s, b) / d * W, now = (c.f != null ? c.f : clamp(songSec(performance.now()) / d, 0, 1)) * W, acc = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#ff6ac6';
-	if (s.bpm) s.parts.forEach((p, i) => { x.fillStyle = TL_SHADES[i % TL_SHADES.length]; x.globalAlpha = 0.6; const a = Math.max(0, at(Math.max(0, p.b))); x.fillRect(a, 0, (i + 1 < s.parts.length ? at(s.parts[i + 1].b) : W) - a - 1, H); });
+	if (s.bpm) s.parts.forEach((p, i) => { x.fillStyle = partCol(p, i); x.globalAlpha = 0.6; const a = Math.max(0, at(Math.max(0, p.b))); x.fillRect(a, 0, (i + 1 < s.parts.length ? at(s.parts[i + 1].b) : W) - a - 1, H); });
 	x.globalAlpha = 1;
 	const mid = big ? H / 2 - 2 : H / 2;
 	if (hasWave() && big) waveAll(W, d).forEach((v, i) => { const h = Math.max(1.5, v * (H - 9)); x.fillStyle = i * 3 < now ? acc : '#6b7280'; x.fillRect(i * 3, mid - h / 2, 2, h); });
@@ -3621,7 +3748,8 @@ function tlBind() {
 	[gId('tlR'), gId('tlW')].forEach(r => {
 		r.onpointerdown = e => { r.setPointerCapture(e.pointerId); rx = { x: e.clientX, x0: tl.x, on: false }; };
 		r.onpointermove = e => { if (!rx) return; const dx = e.clientX - rx.x; if (rx.on || Math.abs(dx) > 7) { rx.on = true; tl.x = rx.x0 - dx / tl.p; tl.touch = performance.now(); tl.dirty = true; } };
-		r.onpointerup = e => { const s = rx; rx = null; if (s && !s.on && nowSong().bpm) tlSeek(tl.x + (e.clientX - r.getBoundingClientRect().left) / tl.p); };
+		r.onpointerup = e => { const s = rx; rx = null; if (s && !s.on && nowSong().parts.length && r.id === 'tlR' && e.clientY - r.getBoundingClientRect().top < TL_PART) { const b = tl.x + (e.clientX - r.getBoundingClientRect().left) / tl.p, p = nowSong().parts.filter(q => q.b <= b).pop(); if (p) partMenu(p, e.clientX, e.clientY); return; }
+			if (s && !s.on && nowSong().bpm) tlSeek(tl.x + (e.clientX - r.getBoundingClientRect().left) / tl.p); };
 		r.onpointercancel = () => { rx = null; };
 	});
 	// on the picture of the whole song: held, the timeline goes along; let go, the song goes there

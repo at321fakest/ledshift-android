@@ -145,11 +145,15 @@ class MainActivity : Activity() {
 		web.onResume()
 		if (micWanted() && micAllowed()) { mic.setHosts(micHosts(prefs.getString("micHosts", null))); mic.start() }
 	}
-	override fun onPause() { mic.stopAll(); web.onPause(); super.onPause() }
+	override fun onPause() { inside.stop(); mic.stopAll(); web.onPause(); super.onPause() }
 
 	// what a song sets off comes from the page on the screen, so neither goes on without the other
 	override fun onStop() { file.pause(); super.onStop() }
 
+	@Volatile private var insideWanted = false // from the phone's own sound rather than the mic
+	@Volatile private var insideWait = false
+	private val inside by lazy { InsideEars(this) { runOnUiThread { insideWanted = false; if (beatWanted) mic.listen(true) } } }
+	private fun hear() { if (insideWanted && inside.start(insideWait)) mic.listen(false) else mic.listen(true) }
 	@Volatile private var beatWanted = false // a page asked to hear the beat and waits for the permission
 	private fun micWanted() = prefs.getBoolean("mic", false)
 	private fun micHosts(json: String?): List<String> = try {
@@ -160,7 +164,7 @@ class MainActivity : Activity() {
 
 	override fun onRequestPermissionsResult(req: Int, perms: Array<out String>, results: IntArray) {
 		if (req != MIC_PERMISSION) return super.onRequestPermissionsResult(req, perms, results)
-		if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) { if (micWanted()) mic.start(); if (beatWanted) mic.listen(true) }
+		if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) { if (micWanted()) mic.start(); if (beatWanted) hear() }
 		else prefs.edit().putBoolean("mic", false).apply()
 	}
 
@@ -249,13 +253,19 @@ class MainActivity : Activity() {
 		 * page opens or the app leaves the screen; nothing is recorded or sent.
 		 */
 		@JavascriptInterface fun beatListen(on: Boolean) {
-			beatWanted = on
-			runOnUiThread { if (!on) mic.listen(false) else if (micAllowed()) mic.listen(true) else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC_PERMISSION) }
+			beatWanted = on; insideWanted = false
+			runOnUiThread { inside.stop(); if (!on) mic.listen(false) else if (micAllowed()) mic.listen(true) else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC_PERMISSION) }
 		}
-		/** {"on":listening,"perm":allowed} and the frames from number [from] on (BeatEars.since). */
+		/** The same from what the phone itself plays when it can be seen (InsideEars), else from the mic. [wait]: a song that is followed may be paused. */
+		@JavascriptInterface fun beatInside(wait: Boolean) {
+			beatWanted = true; insideWanted = true; insideWait = wait
+			runOnUiThread { if (micAllowed()) hear() else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC_PERMISSION) }
+		}
+		/** {"on":listening,"perm":allowed,"src":"in" or "mic"} and the frames from number [from] on (BeatEars.since). */
 		@JavascriptInterface fun beatFrames(from: Int): String {
-			val o = org.json.JSONObject().put("on", mic.listening).put("perm", micAllowed())
-			mic.ears.since(from, o)
+			val e = inside.ears
+			val o = org.json.JSONObject().put("on", e != null || mic.listening).put("perm", micAllowed()).put("src", if (e != null) "in" else "mic")
+			(e ?: mic.ears).since(from, o)
 			return o.toString()
 		}
 
@@ -318,6 +328,7 @@ class MainActivity : Activity() {
 		override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
 			onLauncher = url.startsWith(LAUNCHER)
 			beatWanted = false
+			inside.stop()
 			mic.listen(false)
 			if (onLauncher) file.pause() // it has no button for it
 			onPlayPage = !onLauncher && Uri.parse(url).path?.startsWith("/perform") == true
