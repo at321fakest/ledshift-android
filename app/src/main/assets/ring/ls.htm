@@ -5166,7 +5166,7 @@ function updSettings() {
 
 	// about
 	const app = (navigator.userAgent.match(/LEDshiftApp\/([\w.]+)/) || [])[1];
-	const ac = el('div', 'card', `<h2>About</h2><div class="mut">${app ? 'LEDshift app ' + esc(app) + ' · updates show on the app\'s start screen' : 'LEDshift in the browser'}</div>`);
+	const ac = el('div', 'card', `<h2>About</h2><div class="mut">${app ? 'LEDshift app ' + esc(app) + (window.LSApp && LSApp.screens && LSApp.screens() ? ' · screens ' + esc(LSApp.screens()) : '') + ' · updates show on the app\'s start screen' : 'LEDshift in the browser'}</div>`);
 	const links = el('div', 'chips');
 	[['WLED', '/'], ['WLED settings', '/settings']].forEach(([n, u]) => { const b = el('button', '', n); b.onclick = () => location.href = u; links.appendChild(b); });
 	ac.appendChild(links);
