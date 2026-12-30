@@ -444,7 +444,7 @@ function updGroups() {
 	const picked = c0 && c0.segs ? LSUI.pickedGroups(c0.segs) : [];
 	grp = picked.join(' + ');
 	// only buttons that step through effects or set a value on "Everything" follow the chosen group
-	const need = !!board && board.widgets.some(w => w.action && !w.part && !/^(power|preset|nextps|flash|strobe|wipe|comet|breathe|glimmer|blackout|seqtap)$/.test(w.action));
+	const need = !!board && board.widgets.some(w => w.action && !w.part && !/^(power|preset|nextps|flash|strobe|wipe|comet|burst|breathe|glimmer|blackout|seqtap)$/.test(w.action));
 	if (!need) grp = '';
 	LSUI.groupButton(gId('btnGrp'), need ? names : [], picked, pickGroup);
 }
@@ -1161,6 +1161,7 @@ const ACTIONS = {
 	strobe: { n: 'Strobe color', color: true, held: true, rate: true, down: w => holdDown(w, hexRgb(w.color), c => strobeFx(c, w)), up: w => holdUp(w) },
 	wipe: { n: 'Wipe', color: true, held: true, sweep: true, down: w => sweepDown(w), up: w => sweepUp(w) },
 	comet: { n: 'Comet', color: true, held: true, sweep: true, down: w => sweepDown(w), up: w => sweepUp(w) },
+	burst: { n: 'Explosion', color: true, held: true, pop: true, down: w => burstDown(w) },
 	breathe: { n: 'Breathe', color: true, held: true, rate: true, glow: true, down: w => holdDown(w, hexRgb(w.color), c => glowFx(c, w)), up: w => holdUp(w) },
 	glimmer: { n: 'Glimmer', color: true, held: true, rate: true, glow: true, down: w => holdDown(w, hexRgb(w.color), c => glowFx(c, w)), up: w => holdUp(w) },
 	blackout: { n: 'Blackout', held: true, down: w => holdDown(w, [0, 0, 0]), up: w => holdUp(w) },
@@ -1235,7 +1236,7 @@ function sendW(w, obj) { send(obj, w.host, w.part); }
 // effects the next / previous / random buttons step through: not hidden in Settings, not reserved
 function fxIds(c) {
 	const names = (c && c.fxNames) || [], hid = new Set(LSUI.get().hideFx || []);
-	return names.map((n, i) => i).filter(i => { const n = names[i]; return n && n !== '-' && !n.startsWith('RSVD') && !/^LEDshift (Graph|Strobe|Sweep|Glow|Hit)$/.test(n) && (i === 0 || !hid.has(n)); });
+	return names.map((n, i) => i).filter(i => { const n = names[i]; return n && n !== '-' && !n.startsWith('RSVD') && !/^LEDshift (Graph|Strobe|Sweep|Glow|Hit|Burst)$/.test(n) && (i === 0 || !hid.has(n)); });
 }
 // d = 1 next, -1 previous, 0 random
 function stepFx(w, d) {
@@ -1423,6 +1424,25 @@ function sweepDown(w) {
 	old.slice(0, Math.max(0, old.length - SWEEPS + 1)).forEach(id => holdEnd(holds[id], { id }));
 	holdDown(v, hexRgb(w.color), fx, ms);
 	if (comet) holdUp(v);
+	level[w.id] = 1; drawW(w);
+}
+/*
+	Explosions (LEDshift Burst effect, LSSeq.burst): w.num spots of w.size (width, part of the layer) spread within w.run seconds and then fade LED by LED within
+	w.out, unevenly by w.va, through the gradient w.pal or as the color. w.head: color they start with, '' = none, for w.sf seconds. w.from: place of the first, else
+	at random. Every hit runs to its end by itself, as a comet does. A controller without the effect lights up as with Solid color.
+*/
+const BURST = { size: 0.2, num: 3, run: 0.15, out: 0.8, va: 0.6, sf: 0.25 };
+const boomOf = (w, thru, seed) => { const v = k => w[k] == null || w[k] === '' ? BURST[k] : +w[k]; return { size: v('size'), num: Math.round(v('num')), at: w.from == null || w.from === '' ? null : +w.from, spread: v('run'), out: v('out') || 0.05, va: v('va'), sf: w.head === '' ? 0 : v('sf'), thru, seed }; };
+function burstDown(w) {
+	const q = boomOf(w, false, 0), v = Object.assign({}, w, { id: w.id + '~' + (++sweepNo), in: 0, out: 0 }), byte = x => Math.round(clamp(x, 0, 1) * 255), secs = x => byte(Math.sqrt(clamp(x, 0, 5) / 5));
+	const fx = c => {
+		const id = (c.fxNames || []).indexOf('LEDshift Burst'), pal = tintPal(c, w), rgb = hexRgb(w.color);
+		return id < 0 ? {} : { fx: id, sx: byte(q.size), ix: q.num + (q.at == null ? 0 : 128), c1: secs(q.spread), c2: byte(q.at || 0), c3: Math.round(q.va * 31), col: [q.sf ? hexRgb(w.head || '#ffffff') : rgb, rgb.concat(secs(q.sf)), [secs(q.out), 0, 0]], o1: q.sf > 0, o2: pal != null, pal: pal == null ? 0 : pal, bm: 8 };
+	};
+	const old = sweepsOf(w.id);
+	old.slice(0, Math.max(0, old.length - SWEEPS + 1)).forEach(id => holdEnd(holds[id], { id }));
+	holdDown(v, hexRgb(w.color), fx, LSSeq.burstMs(q) + 40);
+	holdUp(v);
 	level[w.id] = 1; drawW(w);
 }
 // the wipes of w may go when they are through
@@ -2429,7 +2449,7 @@ function hitPick(o, say, before, after) {
 }
 const hasFades = w => w.type === 'button' && (w.action ? !!(ACTIONS[w.action] || {}).held : (w.maps || []).some(m => !specOf(m).sw));
 function fadeRow(w, edit, tinted) {
-	const tint = w.action && ACTIONS[w.action].color, d = mk('div', 'fades' + (tint ? ' col' : '') + (w.action && ACTIONS[w.action].sweep ? ' sweep' + (w.action === 'comet' ? ' five' : '') : ''));
+	const tint = w.action && ACTIONS[w.action].color, d = mk('div', 'fades' + (tint ? ' col' : '') + (w.action && (ACTIONS[w.action].sweep || ACTIONS[w.action].pop) ? ' sweep' + (w.action !== 'wipe' ? ' five' : '') : ''));
 	let shown = d; // the row is drawn anew, as the sheet of the color has the decay too
 	if (tint) d.appendChild(tintBtn(w, 'Color', edit, tinted || (() => { saveBoard(false); drawW(w); if (shown.isConnected) { const n = fadeRow(w, edit, tinted); shown.replaceWith(n); shown = n; } }), w.action === 'flash'));
 	const time = { lo: 0, hi: FADE_MAX, def: 0, unit: 1, to: x => x * x * FADE_MAX, of: v => Math.sqrt(v / FADE_MAX) };
@@ -2438,7 +2458,9 @@ function fadeRow(w, edit, tinted) {
 	const strobe = w.action && ACTIONS[w.action].rate, sweep = w.action && ACTIONS[w.action].sweep;
 	const run = { lo: RUN.lo, hi: RUN.hi, def: w.auto ? 0 : RUN.def, unit: 1, to: x => x * x * RUN.hi, of: v => Math.sqrt(v / RUN.hi) }, tail = Object.assign({ unit: 100, to: x => TAIL.lo + (TAIL.hi - TAIL.lo) * x, of: v => (v - TAIL.lo) / (TAIL.hi - TAIL.lo) }, TAIL);
 	const glow = w.action && ACTIONS[w.action].glow && GLOW[w.action], pct = def => ({ lo: 0, hi: 1, def, unit: 100, to: x => x, of: v => v });
-	(sweep ? [['run', 'Time s', run], ...(w.action === 'comet' ? [['tail', 'Tail %', tail], ['va', 'Var. decay %', { lo: 0, hi: 1, def: 0, unit: 100, to: x => x, of: v => v }], ['dim', 'Head fade %', { lo: 0, hi: 1, def: 0, unit: 100, to: x => x, of: v => v }]] : [['out', 'Decay s', time]]), ['from', 'Start %', { lo: 0, hi: 1, def: fromOf(w), unit: 100, to: x => x, of: v => v }]] : [['in', 'Attack s', time], ['out', 'Decay s', time]]).concat(glow ? [['hz', w.bpm ? 'BPM' : 'Speed Hz', { lo: 0, hi: glow.hi, def: w.auto && w.action === 'breathe' ? 0 : glow.hz, unit: w.bpm ? 60 : 1, to: x => x * x * glow.hi, of: v => Math.sqrt(v / glow.hi) }], w.action === 'breathe' ? ['dim', 'Depth %', pct(1)] : ['duty', 'Amount %', pct(glow.much)]] : strobe ? [['hz', w.bpm ? 'BPM' : 'Speed Hz', rate], ['duty', 'Lit %', lit]] : []).forEach(([k, n, q]) => {
+	const sec = (def, hi) => ({ lo: 0, hi, def, unit: 1, to: x => x * x * hi, of: v => Math.sqrt(v / hi) });
+	(w.action === 'burst' ? [['size', 'Size %', { lo: 0.02, hi: 1, def: BURST.size, unit: 100, to: x => 0.02 + 0.98 * x * x, of: v => Math.sqrt((v - 0.02) / 0.98) }], ['num', 'How many', { lo: 1, hi: LSSeq.MAX_BURST, def: BURST.num, unit: 1, to: x => 1 + Math.round(x * (LSSeq.MAX_BURST - 1)), of: v => (v - 1) / (LSSeq.MAX_BURST - 1) }],
+		['run', 'Spread s', sec(BURST.run, 2)], ['out', 'Decay s', sec(BURST.out, FADE_MAX)], ['va', 'Var. decay %', pct(BURST.va)], w.head === '' ? null : ['sf', w.pal ? 'To gradient s' : 'To color s', sec(BURST.sf, 2)], w.from == null || w.from === '' ? null : ['from', 'Place %', pct(0)]].filter(Boolean) : sweep ? [['run', 'Time s', run], ...(w.action === 'comet' ? [['tail', 'Tail %', tail], ['va', 'Var. decay %', { lo: 0, hi: 1, def: 0, unit: 100, to: x => x, of: v => v }], ['dim', 'Head fade %', { lo: 0, hi: 1, def: 0, unit: 100, to: x => x, of: v => v }]] : [['out', 'Decay s', time]]), ['from', 'Start %', { lo: 0, hi: 1, def: fromOf(w), unit: 100, to: x => x, of: v => v }]] : [['in', 'Attack s', time], ['out', 'Decay s', time]]).concat(glow ? [['hz', w.bpm ? 'BPM' : 'Speed Hz', { lo: 0, hi: glow.hi, def: w.auto && w.action === 'breathe' ? 0 : glow.hz, unit: w.bpm ? 60 : 1, to: x => x * x * glow.hi, of: v => Math.sqrt(v / glow.hi) }], w.action === 'breathe' ? ['dim', 'Depth %', pct(1)] : ['duty', 'Amount %', pct(glow.much)]] : strobe ? [['hz', w.bpm ? 'BPM' : 'Speed Hz', rate], ['duty', 'Lit %', lit]] : []).forEach(([k, n, q]) => {
 		if (k === 'hz') {
 			const u = d.appendChild(mk('button', 'unit', w.bpm ? 'BPM' : 'Hz'));
 			u.setAttribute('aria-label', 'Speed in Hz or BPM');
@@ -2619,7 +2641,7 @@ function openWidget(w) {
 		if (a.val) row(a.val, inp(w.value, v => w.value = v, 'number'));
 		if (a.color) { // the lights with it, as it is set now
 			const at = f.appendChild(mk('div'));
-			pickView(at, () => { const bpm = (tlOpen && nowSong() && nowSong().bpm) || clock.bpm || 120, l = a.sweep ? runMs(w) * bpm / 60000 : a.glow ? w.auto && !(w.hz > 0) && blockMs.get(w) ? blockMs.get(w) * bpm / 60000 : 8 : 1; return { rep: Math.max(2, Math.ceil(l + 0.5)), len: l, lines: [{ at: w.part && w.part.n != null ? (w.host || hosts[0]) + '\t' + w.part.n : 'all', act: w.action, color: w.color, way: w.way, tail: w.tail, from: w.from, va: w.va, dim: w.dim, head: w.head, pal: w.pal, look: w.look, out: w.out, hz: w.hz, duty: w.duty, through: w.through }] }; });
+			pickView(at, () => { const bpm = (tlOpen && nowSong() && nowSong().bpm) || clock.bpm || 120, l = a.sweep ? runMs(w) * bpm / 60000 : a.glow ? w.auto && !(w.hz > 0) && blockMs.get(w) ? blockMs.get(w) * bpm / 60000 : 8 : 1; return { rep: Math.max(2, Math.ceil(l + 0.5)), len: l, lines: [{ at: w.part && w.part.n != null ? (w.host || hosts[0]) + '\t' + w.part.n : 'all', act: w.action, color: w.color, way: w.way, tail: w.tail, from: w.from, va: w.va, dim: w.dim, head: w.head, pal: w.pal, look: w.look, out: w.out, w, hz: w.hz, duty: w.duty, through: w.through }] }; });
 		}
 		if (a.held) f.appendChild(fadeRow(w, () => {}, changed));
 		if (a.color) {
@@ -2627,6 +2649,12 @@ function openWidget(w) {
 			palIds.filter(i => i > 5).forEach(i => { g[palNames[i]] = palNames[i]; });
 			if (w.pal && !g[w.pal]) g[w.pal] = w.pal;
 			row(w.action === 'comet' ? 'Tail' : 'Gradient', sel(g, w.pal || '', v => { if (v) w.pal = v; else delete w.pal; }));
+		}
+		if (a.pop) {
+			const k = w.head === '' ? 'off' : !w.head || w.head === '#ffffff' ? 'white' : 'own', hs = [sel({ off: 'Its color', white: 'White', own: 'Own color' }, k, v => { w.head = v === 'off' ? '' : v === 'white' ? '#ffffff' : '#ffd9a0'; })];
+			if (k === 'own') { const c = inp(w.head, v => { w.head = v; }, 'color'); c.setAttribute('aria-label', 'Color it starts with'); hs.push(c); }
+			row('Starts as', hs, hs.length > 1 ? 'frow2 headrow' : 'frow');
+			row('Where', sel({ r: 'Random places', f: 'Always the same' }, w.from == null || w.from === '' ? 'r' : 'f', v => { if (v === 'r') delete w.from; else w.from = 0.5; }));
 		}
 		if (a.sweep) {
 			row('Way', sel(Object.assign({}, WAY_NAMES), w.way || 0, v => { w.way = +v; }));
@@ -2708,7 +2736,7 @@ function pickPlaces() {
 	return [['', 'all', 'Everything']].concat(out);
 }
 const mapKey = m => 'm:' + ['a', 't', 'i', 'k', 'f', 'v'].map(k => m[k] == null ? '' : m[k]).join('|') + (m.a === 'seq' ? '|' + (m.h || '') : '');
-const HITS = ['flash', 'strobe', 'wipe', 'comet', 'breathe', 'glimmer', 'blackout'];
+const HITS = ['flash', 'strobe', 'wipe', 'comet', 'burst', 'breathe', 'glimmer', 'blackout'];
 // what w can do at place: [{g: group, k: the same for the same thing at another place, n: name, m: map} or {.., act, h, part}, ...]
 function pickItems(w, place, at) {
 	const btn = w.type === 'button', A = LSPlay.AIMS, out = [];
@@ -2781,13 +2809,13 @@ function pickTake(w, key, at, x) {
 	if (x.act) {
 		const was = w.action ? ACTIONS[w.action].n : now && [now.n, now.l].includes(w.label) ? w.label : '';
 		if (!w.label || w.label === was) w.label = ACTIONS[x.act].n;
-		if (ACTIONS[x.act].held && !(ACTIONS[w.action] || {}).held) { w.in = 0; w.out = FLASH_OUT; }
+		if (ACTIONS[x.act].held && !(ACTIONS[w.action] || {}).held) { w.in = 0; w.out = x.act === 'burst' ? BURST.out : FLASH_OUT; }
 		if (x.part) { w.host = x.h; w.part = x.part; } else { delete w.host; delete w.part; }
 		w.mode = 'action'; w.action = x.act; delete w.maps;
 		return;
 	}
 	const was = w.action ? { n: ACTIONS[w.action].n } : now;
-	if (w.action) { w.mode = (ACTIONS[w.action] || {}).held ? 'key' : 'toggle'; ['action', 'part', 'host', 'color', 'hz', 'rise', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'pal', 'look'].forEach(k => delete w[k]); w.in = w.out = 0; }
+	if (w.action) { w.mode = (ACTIONS[w.action] || {}).held ? 'key' : 'toggle'; ['action', 'part', 'host', 'color', 'hz', 'rise', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'pal', 'look', 'size', 'num', 'sf'].forEach(k => delete w[k]); w.in = w.out = 0; }
 	const list = w[key] || (w[key] = []);
 	list[at] = x.m;
 	if (key === 'maps' && at === 0) LSPlay.relabel(w, was);
@@ -2878,6 +2906,11 @@ function pickView(body, get) {
 					for (let k = Math.max(0, Math.ceil((l - age) / every) - 1); k >= 0; k--) list.push({ at: LSSeq.sweep({ comet: q.act === 'comet', way: q.way, start: fromOf(q), tail: q.tail || TAIL.def, va: q.va, dim: q.dim, seed: Math.floor((beat - (q.o || 0) / ms) / every) - k }, Math.min(1, (age + k * every) / l), g.stop - g.start), head: q.head && hexRgb(q.head), lut: q.pal && palLut(palNames.indexOf(q.pal)), light: q.act === 'comet', from: g.start, to: g.stop, color: hexRgb(q.color || '#ffffff'), level: k ? 1 : upAt(q.o || 0) });
 					return;
 				}
+				if (ACTIONS[q.act].pop) {
+					const boom = boomOf(q.w || {}, !!q.pal, 0), L = LSSeq.burstMs(boom) / ms;
+					for (let k = Math.max(0, Math.ceil((L - age) / every) - 1); k >= 0; k--) list.push({ at: LSSeq.burst(Object.assign({}, boom, { seed: mod(Math.floor((beat - (q.o || 0) / ms) / every) - k, 60000) }), (age + k * every) * ms / 1000, g.stop - g.start), head: boom.sf ? hexRgb((q.w && q.w.head) || '#ffffff') : null, lut: q.pal && palLut(palNames.indexOf(q.pal)), light: true, from: g.start, to: g.stop, color: hexRgb(q.color || '#ffffff'), level: 1 });
+					return;
+				}
 				if (GLOW[q.act]) {
 					const hz = q.hz > 0 ? q.hz : q.act === 'breathe' ? 1000 / (l * ms) : GLOW.glimmer.hz, dim = q.dim == null || q.dim === '' ? 1 : +q.dim, sec = q.act === 'breathe' ? age * ms / 1000 : t / 1000;
 					list.push({ at: LSSeq.glow({ glimmer: q.act === 'glimmer', hz, low: 1 - dim, much: q.duty || GLOW.glimmer.much, seed: 7 }, sec, g.stop - g.start), lut: q.pal && palLut(palNames.indexOf(q.pal)), light: seesThrough({ action: q.act, through: q.through }), from: g.start, to: g.stop, color: hexRgb(q.color || '#ffffff'), level: upAt(q.o || 0) });
@@ -2912,7 +2945,7 @@ function openPick(w, key, at, done) {
 		row('What', groupSel(items.map(x => [x.g, x.k, x.n]), want, 'What', v => { want = v; }));
 	};
 	draw();
-	pickView(body, () => { const x = items.find(x => x.k === want); return { rep: 2, len: 1, lines: [{ at: pickAt, act: x && x.act, color: w.color, way: w.way, tail: w.tail, from: w.from, va: w.va, dim: w.dim, head: w.head, pal: w.pal, look: w.look, out: w.out }] }; });
+	pickView(body, () => { const x = items.find(x => x.k === want); return { rep: 2, len: 1, lines: [{ at: pickAt, act: x && x.act, color: w.color, way: w.way, tail: w.tail, from: w.from, va: w.va, dim: w.dim, head: w.head, pal: w.pal, look: w.look, out: w.out, w }] }; });
 	const ok = mk('button', 'on', 'OK');
 	ok.onclick = () => {
 		const x = items.find(x => x.k === want);
@@ -3182,6 +3215,14 @@ function turned(q, n) {
 	}
 	return m.v[n] = x;
 }
+// q.flow: every hit has the color of its place in the song (LSTime.flowAt). w: what the row does; beat: where the hit starts
+function flowed(q, w, beat) {
+	const f = q.flow, lut = f && canVary(w) ? palLut(palNames.indexOf(f.pal)) : null;
+	if (!lut) return w;
+	const x = Object.assign({}, w, { color: showColor(lut, LSTime.flowAt(f, beat)) });
+	delete x.pal;
+	return x;
+}
 // w.rise: a strobe that gets faster in steps from the start of its block to the end, up to its own speed. riseNo: which step
 const RISE = [0.2, 0.4, 0.7, 1], rises = w => w.action === 'strobe' && !!w.rise;
 const riseNo = (w, into, l) => rises(w) ? clamp(Math.floor(into / l * RISE.length + 1e-6), 0, RISE.length - 1) : 0;
@@ -3208,7 +3249,7 @@ function tlPlay() {
 	if (back) rowDown(back.q.w); // first, as it changes everything
 	s.tl.forEach(q => {
 		const b = at(q), a = LSTime.active(q, b), key = a ? (len ? Math.floor((all - (q.o || 0) / ms) / len) : lap) + '/' + a.b : '', r = tl.run[q.w.id] || (tl.run[q.w.id] = { key: '' }), was = r.key;
-		const n = a ? turnNo(q, lasts(q.w) && !(ACTIONS[q.w.action] || {}).sweep ? b : a.b, len ? all - (q.o || 0) / ms - (b - a.b) : 0) : 0, w0 = turned(q, n), up = a ? riseNo(w0, b - a.b, q.ev[a.i].l) : 0, step = n + '/' + up, w = risen(w0, up), same = r.n === step, old = same ? w : r.w; // what lasts changes on the beat, all else with its next block
+		const n = a ? turnNo(q, lasts(q.w) && !(ACTIONS[q.w.action] || {}).sweep ? b : a.b, len ? all - (q.o || 0) / ms - (b - a.b) : 0) : 0, w0 = turned(q, n), up = a ? riseNo(w0, b - a.b, q.ev[a.i].l) : 0, step = n + '/' + up, w = risen(a ? flowed(q, w0, len ? all - (q.o || 0) / ms - (b - a.b) : a.b) : w0, up), same = r.n === step, old = same ? w : r.w; // what lasts changes on the beat, all else with its next block
 		if (key) { r.w = w; r.n = step; } else if (same) r.w = w;
 		if (key === was && (same || !key)) return;
 		r.key = key;
@@ -3479,6 +3520,7 @@ async function songDrums() {
 	const places = pickPlaces(), lights = places.filter(p => p[1] !== 'all'), nil = none(found), sel = (tl.lastDrums || DRUMS.map((_, i) => ({ at: (lights[i] || lights[lights.length - 1] || places[0])[1], k: 'act:flash', color: ['#ff6ac6', '#ffffff', '#00d0d4'][i] }))).map((q, i) => { const n = found[DRUMS[i][0]].length; return Object.assign({}, q, { src: n ? 'heard' : DRUM_USUAL[DRUMS[i][0]], on: nil ? i < 2 : n > 0 }); });
 	const body = sheetForm('Drums as actions', closeForm, 'Cancel'), ok = mk('button', 'on'), blank = () => ({ id: '', type: 'button', auto: 1, label: '', mode: 'key', maps: [] });
 	const hits = l => l.reduce((n, x) => n + Math.round((x.e - x.b) / x.r + 0.49), 0);
+	const flow = flowPrefs();
 	let part = -1;
 	// the blocks of drum k: what was heard, or a steady beat
 	const blocks = (k, q) => q.src === 'heard' ? found[k] : [].concat(...drumSpans(part).map(([a, e]) => { const [, o, r] = DRUM_BEATS[q.src]; return a + o < e ? [{ b: a + o, r, e }] : []; }));
@@ -3500,17 +3542,19 @@ async function songDrums() {
 			r.appendChild(groupSel(places, q.at, name + ', where', v => { q.at = v; draw(); }));
 			r.appendChild(groupSel(items.map(x => [x.g, x.k, x.n]), q.k, name + ', what', v => { q.k = v; draw(); }));
 			const act = items.find(x => x.k === q.k).act;
-			if (act && ACTIONS[act].color) r.appendChild(tintBtn(q, name + ', color', null, null, act === 'flash'));
+			if (act && ACTIONS[act].color && (!flow.per || q.pal || act === 'flash')) r.appendChild(tintBtn(q, name + ', color', null, null, act === 'flash'));
 		});
 		const two = body.appendChild(mk('div', 'opts'));
 		if (song.parts.length) { const d = two.appendChild(mk('label')), s = mk('select'); d.append(mk('span', 'cap', 'In'), s); s.add(new Option('The whole song', -1)); song.parts.forEach((p, i) => s.add(new Option(p.n || 'Part ' + (i + 1), i))); s.value = part; s.onchange = () => { part = +s.value; draw(); }; }
 		if (heard) { const d = two.appendChild(mk('label')), s = mk('select'); d.append(mk('span', 'cap', 'Look for'), s); DRUM_EASE.forEach(([v, n]) => s.add(new Option(n, v))); s.value = ease; s.onchange = () => { ease = +s.value; const was = found; found = look(); sel.forEach((q, i) => { const k = DRUMS[i][0]; if (found[k].length && !was[k].length) { q.src = 'heard'; q.on = true; } else if (!found[k].length && q.src === 'heard') { q.src = DRUM_USUAL[k]; q.on = false; } }); draw(); }; }
+		body.appendChild(mk('span', 'cap', 'Colors'));
+		flowFields(body, flow, true, draw);
 		const n = sel.filter(q => q.on).length;
 		ok.disabled = !n; ok.textContent = n ? `Make ${n} row${n > 1 ? 's' : ''}` : 'Pick a drum';
 	};
 	ok.onclick = () => {
 		const s = song, from = part < 0 ? 0 : s.parts[part].b, to = part < 0 ? Infinity : part + 1 < s.parts.length ? s.parts[part + 1].b : Infinity;
-		tl.lastDrums = sel;
+		tl.lastDrums = sel; flowPrefs(flow);
 		tlMark();
 		let first = null, cut = false;
 		DRUMS.forEach(([k, name, len], i) => {
@@ -3521,7 +3565,7 @@ async function songDrums() {
 			pickTake(w, 'maps', 0, pickItems(blank(), q.at, 0).find(x => x.k === q.k));
 			if (!w.action) w.mode = 'key';
 			w.label = name;
-			if (w.action && ACTIONS[w.action].color) { tintTo(w, q); w.out = w.action === 'flash' && q.out != null ? q.out : w.action === 'comet' ? 0 : k === 'hat' ? 0.05 : 0.12; }
+			if (w.action && ACTIONS[w.action].color) { tintTo(w, q); w.out = w.action === 'flash' && q.out != null ? q.out : w.action === 'burst' ? 0.5 : w.action === 'comet' ? 0 : k === 'hat' ? 0.05 : 0.12; }
 			let row = s.tl.find(x => x.w.label === name && !x.w.by);
 			if (!row && s.tl.length >= LSTime.MAX_ROWS) { cut = true; return; }
 			const old = row ? row.ev.filter(v => part >= 0 && (LSTime.startOf(v, LSTime.count(v) - 1) < from - 1e-6 || v.b >= to - 1e-6)) : []; // of other parts
@@ -3529,6 +3573,8 @@ async function songDrums() {
 			if (old.length + ev.length > LSTime.MAX_BLOCKS) cut = true;
 			w.id = row ? row.w.id : LSTime.newId(s.tl);
 			if (row) { row.w = w; row.ev = old.concat(ev).slice(0, LSTime.MAX_BLOCKS); } else { row = { w, ev: ev.slice(0, LSTime.MAX_BLOCKS) }; s.tl.push(row); }
+			const f = canVary(w) && !w.pal ? flowFor(flow, i) : null; // a gradient that was picked for a drum stays
+			if (f) row.flow = f; else delete row.flow;
 			first = first || row;
 		});
 		tlRelease(); closeForm(); tlPick(null); songSoon(); tlPlay();
@@ -3574,13 +3620,52 @@ function varyForm(q) {
 	};
 	gId('wform').insertBefore(ok, gId('wform').lastChild);
 }
+/*
+	Colors that drift through a gradient. flowFields: what to choose for it, v: {pal, per: 0 = off, off: how far rows are apart}; draw() draws the form anew.
+	q: the row, null = all that have a color of their own; rows with a gradient keep it, unless it is that row that is meant.
+*/
+const FLOW_PER = [[0, 'Off'], [4, 'Every 4 beats'], [8, 'Every 8 beats'], [16, 'Every 16 beats'], [32, 'Every 32 beats'], [64, 'Every 64 beats'], [128, 'Every 128 beats']];
+function flowFields(body, v, many, draw) {
+	const row = (n, i) => { const d = mk('label', 'where'); d.append(mk('span', '', n), i); body.appendChild(d); }, pals = palIds.filter(i => i > 5).map(i => ['', palNames[i], palNames[i]]);
+	if (!pals.some(x => x[1] === v.pal)) v.pal = pals.length ? pals[0][1] : '';
+	row('Drift', groupSel(FLOW_PER.map(([x, t]) => ['', x, t]), v.per, 'How long the colors take through the gradient', x => { v.per = +x; draw(); }));
+	if (!v.per) return;
+	const bar = mk('div', 'palbar'); bar.pal = v.pal;
+	row('Through', groupSel(pals, v.pal, 'Gradient', x => { v.pal = bar.pal = x; palPaint(bar, x); }));
+	body.appendChild(bar); palPaint(bar, v.pal);
+	const d = body.appendChild(mk('div', 'fades')), box = d.appendChild(mk('div')), cap = box.appendChild(mk('div', 'cap')), i = mk('input'), r = box.appendChild(mk('input')), say = () => { i.value = Math.round(v.off * 100); };
+	d.style.gridTemplateColumns = '1fr';
+	cap.append(mk('span', '', many ? 'Offset between rows %' : 'Offset %'), i);
+	i.type = 'number'; i.min = 0; i.max = 100; r.type = 'range'; r.min = 0; r.max = 1; r.step = 0.01; r.value = v.off; [i, r].forEach(x => x.setAttribute('aria-label', 'Offset in the gradient'));
+	r.oninput = () => { v.off = +r.value; say(); }; i.onchange = () => { v.off = clamp((parseFloat(i.value) || 0) / 100, 0, 1); r.value = v.off; say(); };
+	say();
+	body.appendChild(mk('p', '', `Every hit takes its color from its place in the song. It goes through the gradient in ${v.per} beats, then back.`));
+}
+const FLOW_KEY = 'ls-flow', flowPrefs = v => { let p = {}; try { p = JSON.parse(localStorage.getItem(FLOW_KEY)) || {}; if (v) localStorage.setItem(FLOW_KEY, JSON.stringify(v)); } catch (e) {} return Object.assign({ pal: showPrefs().pal, per: 32, off: 0.25 }, p); };
+const flowFor = (v, i) => LSTime.flowed(v.per ? { pal: v.pal, per: v.per, off: v.off * i % 1 } : null);
+function flowForm(q) {
+	const s = nowSong(), rows = () => s.tl.filter(x => canVary(x.w) && (!x.w.pal || x.flow)), from = q || rows().find(x => x.flow);
+	if (!q && !rows().length) { toast('Add a Solid color, Strobe, Wipe, Comet or Explosion first: those have colors'); return; }
+	const v = Object.assign(flowPrefs(), q && from.flow, !q && from ? { pal: from.flow.pal, per: from.flow.per } : {}), body = sheetForm('Colors through a gradient', closeForm, 'Cancel'), ok = mk('button', 'on', 'Use it');
+	if (q && !q.flow) v.off = 0;
+	const draw = () => { body.innerHTML = ''; body.appendChild(mk('p', '', q ? 'For ' + rowName(q.w) + '.' : 'For all rows with a color of their own. Rows with a gradient keep it.')); flowFields(body, v, !q, draw); };
+	draw();
+	ok.onclick = () => {
+		tlMark();
+		(q ? [q] : rows()).forEach((x, i) => { const f = flowFor(v, q ? 1 : i); own(x); if (f) x.flow = f; else delete x.flow; });
+		if (!q) flowPrefs(v);
+		closeForm(); songSoon(); tlDock(); tlPlay(); tl.dirty = true;
+		toast(v.per ? 'The colors drift through ' + v.pal : 'Every row has its own color again');
+	};
+	gId('wform').insertBefore(ok, gId('wform').lastChild);
+}
 function varySet(q, v) { const x = LSTime.varied(v); own(q); if (x) q.vary = x; else delete q.vary; }
 // ---------- a light show for a song ----------
 /*
 	The rows of LSShow.make with the lights, colors and actions of this place. They carry by: 1, so that another show takes
 	their place and rows made by hand stay; one that is changed by hand stays too (own()). SHOW_KEY: the last choices.
 */
-const SHOW_KEY = 'ls-show', showPrefs = v => { let p = {}; try { p = JSON.parse(localStorage.getItem(SHOW_KEY)) || {}; if (v) localStorage.setItem(SHOW_KEY, JSON.stringify(Object.assign(p, v))); } catch (e) {} return Object.assign({ pal: '', energy: 1, off: [], learn: false, auto: false, vary: 'new' }, p); };
+const SHOW_KEY = 'ls-show', showPrefs = v => { let p = {}; try { p = JSON.parse(localStorage.getItem(SHOW_KEY)) || {}; if (v) localStorage.setItem(SHOW_KEY, JSON.stringify(Object.assign(p, v))); } catch (e) {} return Object.assign({ pal: '', energy: 1, off: [], learn: false, auto: false, vary: 'new', flow: 32 }, p); };
 const showLights = () => { const p = showPrefs(), l = pickPlaces().filter(x => x[1] !== 'all'), on = l.filter(x => !p.off.includes(x[1])); return on.length ? on : l; };
 const rgbHex = c => '#' + c.map(v => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, '0')).join('');
 // a color of the gradient that is worth a flash: as bright as it gets
@@ -3594,6 +3679,7 @@ function showRows(s, w, d) {
 	const p = showPrefs(), lights = showLights(), pal = p.pal && palNames.includes(p.pal) ? p.pal : palNames[palIds.find(i => i > 5)] || '', lut = pal ? palLut(palNames.indexOf(pal)) : null, keep = s.tl.filter(q => !q.w.by), out = keep.slice();
 	const drums = w && w.five ? LSBeat.drums(Object.assign({}, w, w.fr ? null : { first: 0.5 / w.fps }), { bpm: s.bpm, b0: s.b0 }, d, s.parts) : null;
 	newsFrom(w, s, d);
+	let hits = 0; // rows whose colors drift, each a bit further on
 	LSShow.make({ parts: s.parts, news: LSSong.newsOf(s).filter(x => x.w & 15).map(x => x.b), vary: p.vary, drums, lights: lights.length, end: Math.max(16, Math.floor(LSSong.beatAt(s, d))), bpm: s.bpm, energy: p.energy }).forEach(x => {
 		if (out.length >= LSTime.MAX_ROWS) return;
 		const a = { id: '', type: 'button', auto: 1, by: 1, label: x.n, mode: 'action', action: x.act, in: x.in || 0, out: x.out || 0 };
@@ -3603,7 +3689,8 @@ function showRows(s, w, d) {
 		if (x.head) a.head = '#ffffff';
 		['tail', 'va', 'dim', 'way', 'from', 'hz', 'rise', 'duty'].forEach(k => { if (x[k]) a[k] = x[k]; });
 		a.id = LSTime.newId(out);
-		out.push(Object.assign(x.vary ? { vary: Object.assign({}, x.vary, pal ? { pal } : {}) } : {}, { w: a, ev: x.ev.map(LSTime.block) }));
+		const flow = pal && a.color && !a.pal && x.at !== 'white' ? flowFor({ pal, per: p.flow, off: 0.25 }, hits++) : null;
+		out.push(Object.assign(x.vary ? { vary: Object.assign({}, x.vary, pal ? { pal } : {}) } : {}, flow ? { flow } : {}, { w: a, ev: x.ev.map(LSTime.block) }));
 	});
 	return out;
 }
@@ -3621,13 +3708,14 @@ function songShow() {
 	row('Colors', groupSel(pals, p.pal, 'Colors of the show', v => { p.pal = v; paint(); })); body.appendChild(bar); paint();
 	row('Energy', groupSel([['', 0, 'Calm, no strobe'], ['', 1, 'Normal'], ['', 2, 'Wild']], p.energy, 'Energy', v => { p.energy = +v; }));
 	row('Changes', groupSel(VARY_AT.map(([v, n]) => ['', v, n]), p.vary, 'When the drums change light and color', v => { p.vary = v === 'new' ? v : +v; }));
+	row('Drift', groupSel(FLOW_PER.map(([v, n]) => ['', v, n]), p.flow, 'How long the colors of the drums take through the gradient', v => { p.flow = +v; }));
 	if (all.length > 1) {
 		body.appendChild(mk('span', 'cap', 'Lights'));
 		const box = body.appendChild(mk('div', 'chips'));
 		all.forEach(([g, v, n]) => { const b = mk('button', p.off.includes(v) ? '' : 'on', n); b.onclick = () => { p.off = p.off.includes(v) ? p.off.filter(x => x !== v) : p.off.concat(v); b.className = p.off.includes(v) ? '' : 'on'; }; box.appendChild(b); });
 	}
 	ok.onclick = async () => {
-		showPrefs({ pal: p.pal, energy: p.energy, off: p.off, vary: p.vary });
+		showPrefs({ pal: p.pal, energy: p.energy, off: p.off, vary: p.vary, flow: p.flow });
 		const s = song;
 		await showReady();
 		if (song !== s) return;
@@ -3968,6 +4056,7 @@ function tlDraw() {
 		<div class="line" id="tlLoop"><span class="cap">Loop, bars</span><div class="chips"></div></div></div>
 		<div data-g="song"><div class="line" id="tlMap"><span class="cap" style="flex:1 1 0"></span><button data-t="map">Map the song</button><button data-t="drums">Drums</button><button data-t="show">Show</button></div>
 		<div class="line"><span class="cap" style="flex:1 1 0">Blocks change as the song goes on</span><button data-t="vary">Change</button></div>
+		<div class="line"><span class="cap" style="flex:1 1 0">Colors drift through a gradient</span><button data-t="flow">Colors</button></div>
 		<div class="line" id="tlFrom"><span class="cap" style="flex:1 1 0"></span><button data-t="from">Use phone sound</button></div>
 		<label class="line" id="tlLearn"><input type="checkbox"><span class="cap">Learn every song that plays</span></label><label class="line" id="tlAuto"><input type="checkbox"><span class="cap">Make a show for each</span></label></div>
 		<div data-g="late"><div class="line" id="tlLate"><span class="cap" style="flex:1 1 0"></span><button class="icon" data-t="sooner" aria-label="10 ms less">−</button><input type="number" step="10" aria-label="Sound delay in milliseconds"><button class="icon" data-t="later" aria-label="10 ms more">+</button><button data-t="gauge">Measure</button></div></div></div>
@@ -4125,6 +4214,7 @@ function tlKey(k) {
 	else if (k === 'drums') songDrums();
 	else if (k === 'show') songShow();
 	else if (k === 'vary') varyForm(null);
+	else if (k === 'flow') flowForm(null);
 	else if (k === 'sooner' || k === 'later') lateSet(LSSong.prefs().delay + (k === 'later' ? 10 : -10))
 	else if (k === 'undo') { if (tl.undo.length) { tlRelease(); s.tl = LSTime.clean(JSON.parse(tl.undo.pop())); if (tl.multi) multiOn(); else tlPick(null); songSoon(); tlPlay(); tlTop(); } }
 	else if (k === 'play') {
@@ -4254,7 +4344,7 @@ function drawRows(s, W, beat) {
 			for (let k = v.r ? Math.max(0, Math.floor((tl.x - o - v.l - v.b) / v.r)) : 0; k < cnt; k++) {
 				const b = LSTime.startOf(v, k), px = xAt(b), off = LSTime.left(v, k), hit = now != null && !off && now >= b && now < b + v.l;
 				if (px > W) break;
-				x.globalAlpha = off ? 0.4 : k ? (hit ? 0.75 : q.vary ? 0.42 : 0.26) : 1; const as = q.vary ? turned(q, turnNo(q, b)) : q.w; x.fillStyle = x.strokeStyle = blockFill(x, as, q.vary ? rowColor({ w: as }, i) : col, px, w);
+				x.globalAlpha = off ? 0.4 : k ? (hit ? 0.75 : q.vary || q.flow ? 0.42 : 0.26) : 1; const as = flowed(q, q.vary ? turned(q, turnNo(q, b)) : q.w, b); x.fillStyle = x.strokeStyle = blockFill(x, as, q.vary || q.flow ? rowColor({ w: as }, i) : col, px, w);
 				rbox(x, px + 0.75, top + 2, w, TL_LANE - 4, 5);
 				if (off) { x.setLineDash([3, 3]); x.stroke(); x.setLineDash([]); }
 				else { x.fill(); if (k && w > 5) { x.globalAlpha = 0.55; rbox(x, px + 1.25, top + 2.5, w - 1, TL_LANE - 5, 5); x.stroke(); rbox(x, px + 0.75, top + 2, w, TL_LANE - 4, 5); } } // the block itself is solid, what repeats of it a ghost with an edge
@@ -4448,7 +4538,7 @@ function tlSeek(b) {
 }
 const cap1 = s => s.charAt(0).toUpperCase() + s.slice(1);
 const lenName = l => (l < 1 ? '1/' + +(1 / l).toFixed(2) : +l.toFixed(3)) + (l > 1 ? ' beats' : ' beat');
-const repOf = act => /^(flash|wipe|comet)$/.test(act) ? 1 : act === 'breathe' ? 4 : 0; // beats
+const repOf = act => /^(flash|wipe|comet|burst)$/.test(act) ? 1 : act === 'breathe' ? 4 : 0; // beats
 const newLen = w => w.action === 'breathe' ? 4 : w.action === 'glimmer' ? 16 : (ACTIONS[w.action] || {}).sweep ? 1 : w.action || isLookRow(w) ? 0.5 : w.maps.some(m => /^(seq|lfx)$/.test(m.a)) ? 4 : 1;
 // a new block of row q at beat b, as long as the one before
 function tlPut(q, b) {
@@ -4477,7 +4567,7 @@ function tlAdd() {
 		pickTake(w, 'maps', 0, it);
 		if (it.mo) { if (ACTIONS[w.action].color) tintTo(w, q); w.in = 0; w.label = it.n; return Object.assign(w, it.mo.w); }
 		if (!w.action) w.mode = 'key';
-		if (w.action && ACTIONS[w.action].color) { tintTo(w, q); w.out = w.action === 'flash' && q.out != null ? q.out : /^(comet|breathe)$/.test(w.action) ? 0 : 0.2; }
+		if (w.action && ACTIONS[w.action].color) { tintTo(w, q); w.out = w.action === 'flash' && q.out != null ? q.out : w.action === 'burst' ? BURST.out : /^(comet|breathe)$/.test(w.action) ? 0 : 0.2; }
 		return w;
 	};
 	const body = sheetForm('Add actions', closeForm, 'Cancel'), ok = mk('button', 'on');
@@ -4520,7 +4610,7 @@ function tlAdd() {
 		optSel(two, 'Repeat', TL_REPS, rep == null ? (own1.length && repOf(own1[0].action)) : rep, everyName, v => { rep = v; draw(); });
 		if (held) optSel(two, 'Length', TL_LENS.map(([l]) => [l, lenName(l)]), len == null ? newLen(held) : len, lenName, v => { len = v; draw(); });
 		if (lines.length > 1) offBox(body, 'Each later', off, 0, () => {}, v => { off = v; shown.lines.forEach((q, i) => { q.o = i * off; }); }, () => {});
-		shown = { rep: !own1.length ? 4 : rep == null ? (repOf(own1[0].action)) : rep, len: !own1.length ? 2 : len == null ? held && newLen(held) : len, lines: lines.map((q, i) => ({ o: i * off, at: q.at, act: ws[i].action, color: q.color, pal: ws[i].pal, look: ws[i].look, out: ws[i].out })) };
+		shown = { rep: !own1.length ? 4 : rep == null ? (repOf(own1[0].action)) : rep, len: !own1.length ? 2 : len == null ? held && newLen(held) : len, lines: lines.map((q, i) => ({ o: i * off, at: q.at, act: ws[i].action, color: q.color, pal: ws[i].pal, look: ws[i].look, out: ws[i].out, w: ws[i] })) };
 		ok.textContent = lines.length > 1 ? 'Add ' + lines.length + ' actions' : 'Add';
 		ok.disabled = ws.some(w => mos.has(w) && !mos.get(w).length);
 		ok.onclick = () => {
@@ -4714,18 +4804,18 @@ function replaceForm(q, v, k, vs) {
 		if (!vs && n > 1) row('For', groupSel([['', 0, 'Only this block'], ['', 1, `All ${n} in this row`]], +all, 'For which blocks', x => { all = x === '1'; }));
 	};
 	draw();
-	pickView(body, () => { const x = items.find(i => i.k === what); return { rep: 2, len: 1, lines: [{ at, act: x && x.act, color: tint.color, pal: tint.pal, look: tint.look, out: tint.out }] }; });
+	pickView(body, () => { const x = items.find(i => i.k === what); return { rep: 2, len: 1, lines: [{ at, act: x && x.act, color: tint.color, pal: tint.pal, look: tint.look, out: tint.out, w: x && x.act === was.action ? was : {} }] }; });
 	ok.onclick = () => {
 		const x = items.find(i => i.k === what), w = blank();
 		pickTake(w, 'maps', 0, x);
-		if (!w.action) w.mode = 'key'; else if (ACTIONS[w.action].color) { tintTo(w, tint); w.out = w.action === 'flash' && tint.out != null ? tint.out : /^(comet|breathe)$/.test(w.action) ? 0 : was.action === w.action || (ACTIONS[was.action] || {}).color ? +was.out || 0.2 : 0.2; }
-		if (w.action === was.action) ['run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'hz', 'rise', 'duty', 'bpm', 'through', 'in', 'out', 'value', 'target'].forEach(i => { if (was[i] !== undefined) w[i] = was[i]; });
+		if (!w.action) w.mode = 'key'; else if (ACTIONS[w.action].color) { tintTo(w, tint); w.out = w.action === 'flash' && tint.out != null ? tint.out : w.action === 'burst' && was.action !== 'burst' ? BURST.out : /^(comet|breathe)$/.test(w.action) ? 0 : was.action === w.action || (ACTIONS[was.action] || {}).color ? +was.out || 0.2 : 0.2; }
+		if (w.action === was.action) ['run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'size', 'num', 'sf', 'hz', 'rise', 'duty', 'bpm', 'through', 'in', 'out', 'value', 'target'].forEach(i => { if (was[i] !== undefined) w[i] = was[i]; });
 		tlRelease();
 		const into = blocks => {
 			const same = y => !y.w.by && y.w.action === w.action && (y.w.host || '') === (w.host || '') && JSON.stringify([y.w.part, y.w.color, y.w.pal || '', y.w.look || 0, (y.w.maps || []).map(mapKey)]) === JSON.stringify([w.part, w.color, w.pal || '', w.look || 0, (w.maps || []).map(mapKey)]);
 			const from = blocks.map(rowOf), i = Math.max(...from.map(y => s.tl.indexOf(y)));
 			let to = s.tl.find(y => same(y) && !from.includes(y) && y.ev.length + blocks.length <= LSTime.MAX_BLOCKS);
-			if (!to) { if (s.tl.length >= LSTime.MAX_ROWS && from.some(y => y.ev.some(e => !blocks.includes(e)))) { toast('No more than ' + LSTime.MAX_ROWS + ' rows', true); return false; } w.id = LSTime.newId(s.tl); to = { w, ev: [] }; if (from[0].o) to.o = from[0].o; if (from[0].vary) to.vary = JSON.parse(JSON.stringify(from[0].vary)); s.tl.splice(i + 1, 0, to); }
+			if (!to) { if (s.tl.length >= LSTime.MAX_ROWS && from.some(y => y.ev.some(e => !blocks.includes(e)))) { toast('No more than ' + LSTime.MAX_ROWS + ' rows', true); return false; } w.id = LSTime.newId(s.tl); to = { w, ev: [] }; if (from[0].o) to.o = from[0].o; if (from[0].vary) to.vary = JSON.parse(JSON.stringify(from[0].vary)); if (from[0].flow) to.flow = Object.assign({}, from[0].flow); s.tl.splice(i + 1, 0, to); }
 			from.forEach(y => { y.ev = y.ev.filter(e => !blocks.includes(e)); });
 			to.ev.push(...blocks);
 			s.tl = s.tl.filter(y => y.ev.length);
@@ -4876,6 +4966,7 @@ function tlDock() {
 	const more = {
 		'Replace action': () => replaceForm(q, v, sel.k),
 		Edit: () => { own(q); openWidget(w); },
+		'Colors through a gradient': canVary(w) && (() => flowForm(q)),
 		'Select more': () => multiOn(v, sel.k),
 		[LSTime.left(v, sel.k) ? 'Bring back this one' : 'Skip this one']: sel.k && (() => change(() => { const x = v.x || []; v.x = x.includes(sel.k) ? x.filter(k => k !== sel.k) : x.concat(sel.k); if (!v.x.length) delete v.x; })),
 		'Split into single blocks': v.r && LSTime.count(v) + q.ev.length <= LSTime.MAX_BLOCKS && (() => change(() => { LSTime.split(q, q.ev.indexOf(v)); tl.sel = null; })),

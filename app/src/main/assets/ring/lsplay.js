@@ -33,6 +33,7 @@
 		sqde: { n: 'Sequence decay', lo: 0, hi: 3, unit: 1, digits: 2, all: true, sq: 'de' },
 		sqva: { n: 'Sequence var. decay', lo: 0, hi: 1, unit: 100, digits: 0, all: true, sq: 'va' },
 		sqtl: { n: 'Sequence tail', lo: 0.05, hi: 1, unit: 100, digits: 0, all: true, sq: 'tl' },
+		sqbz: { n: 'Explosion size', lo: 0.02, hi: 1, unit: 100, digits: 0, all: true, sq: 'bz' },
 		sqbs: { n: 'Blend opacity', lo: 0, hi: 1, unit: 100, digits: 0, all: true, sq: 'bs' },
 		sqam: { n: 'Layers between beats', lo: 0, hi: 1, unit: 100, digits: 0, all: true, sq: 'am' },
 		// painting on a live preview (LSLive.paint): pt is its setting
@@ -213,7 +214,7 @@
 		if (!button) maps = maps.map(m => m.a === 'on' ? mapAim(m.h, m.l, 'opacity') : m.a === 'power' ? mapAim(m.h, m.l, 'bri') : m).filter(m => !isSwitch(m));
 		const my = w.type === 'pad' ? w.my : [];
 		if (w.action) w.label = '';
-		['maps', 'mx', 'my', 'mode', 'in', 'out', 'action', 'spring', 'value', 'color', 'hz', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'pal', 'look', 'momentary', 'target', 'part', 'host'].forEach(k => delete w[k]);
+		['maps', 'mx', 'my', 'mode', 'in', 'out', 'action', 'spring', 'value', 'color', 'hz', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'pal', 'look', 'size', 'num', 'sf', 'momentary', 'target', 'part', 'host'].forEach(k => delete w[k]);
 		w.type = button ? 'button' : kind;
 		if (kind === 'pad') { w.mx = maps; w.my = my; } else w.maps = maps;
 		if (button) { w.mode = kind; w.in = 0; w.out = kind === 'key' && maps.some(m => !isSwitch(m)) ? 0.3 : 0; }

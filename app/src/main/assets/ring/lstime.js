@@ -20,7 +20,7 @@
 	'use strict';
 	const MAX_ROWS = 24, MAX_BLOCKS = 80, MAX_OFF = 2000, MAX_LEFT = 400, TINY = 1 / 16, FAR = 1e5, EPS = 1e-6;
 	const CHANGES = ['col', 'act', 'light'], NEW_MAX = 32; // beats without anything new after which it changes all the same
-	const W_KEYS = ['id', 'by', 'label', 'mode', 'action', 'maps', 'part', 'host', 'color', 'in', 'out', 'hz', 'rise', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'pal', 'look', 'value', 'target', 'momentary'];
+	const W_KEYS = ['id', 'by', 'label', 'mode', 'action', 'maps', 'part', 'host', 'color', 'in', 'out', 'hz', 'rise', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'pal', 'look', 'size', 'num', 'sf', 'value', 'target', 'momentary'];
 	const num = (v, lo, hi, def) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
 	const fine = v => Math.round(v * 768) / 768; // halves and thirds of 1/16 and up are exact
 	function block(e) {
@@ -36,6 +36,14 @@
 		const at = v.at === 'new' ? 'new' : Math.round(num(v.at, 0, 1024, 0)), what = CHANGES.filter(k => Array.isArray(v.do) && v.do.includes(k));
 		return !at || !what.length ? null : Object.assign({ at, do: what }, typeof v.pal === 'string' && v.pal ? { pal: v.pal.slice(0, 64) } : {}, v.part ? { part: 1 } : {});
 	}
+	/*
+		flow of a row: each hit has the color of its place in the song: {pal: gradient, per: beats from its beginning to its end (and back
+		again), off: 0..1 how far on in it the row starts}. flowAt: the place in the gradient at a beat.
+	*/
+	function flowed(v) {
+		return v && typeof v === 'object' && typeof v.pal === 'string' && v.pal && v.per > 0 ? { pal: v.pal.slice(0, 64), per: num(v.per, 1, 1024, 32), off: num(v.off, 0, 1, 0) } : null;
+	}
+	function flowAt(f, beat) { const x = ((beat / f.per + f.off) % 2 + 2) % 2; return x > 1 ? 2 - x : x; }
 	function clean(tl) {
 		const ids = new Set();
 		return (Array.isArray(tl) ? tl : []).filter(q => q && q.w && typeof q.w === 'object' && (typeof q.w.action === 'string' || Array.isArray(q.w.maps))).slice(0, MAX_ROWS).map((q, i) => {
@@ -43,8 +51,8 @@
 			W_KEYS.forEach(k => { if (q.w[k] !== undefined) w[k] = q.w[k]; });
 			if (typeof w.id !== 'string' || ids.has(w.id)) w.id = 'tl' + i + '-' + ids.size;
 			ids.add(w.id);
-			const o = Math.round(num(q.o, -MAX_OFF, MAX_OFF, 0)), vary = varied(q.vary);
-			return Object.assign(o ? { o } : {}, vary ? { vary } : {}, { w, ev: (Array.isArray(q.ev) ? q.ev : []).slice(0, MAX_BLOCKS).map(block).sort((x, y) => x.b - y.b) });
+			const o = Math.round(num(q.o, -MAX_OFF, MAX_OFF, 0)), vary = varied(q.vary), flow = flowed(q.flow);
+			return Object.assign(o ? { o } : {}, vary ? { vary } : {}, flow ? { flow } : {}, { w, ev: (Array.isArray(q.ev) ? q.ev : []).slice(0, MAX_BLOCKS).map(block).sort((x, y) => x.b - y.b) });
 		});
 	}
 	const newId = tl => { let i = 1; while (tl.some(q => q.w.id === 'tl' + i)) i++; return 'tl' + i; };
@@ -170,6 +178,6 @@
 		const t = r % 100, u = r % 10;
 		return 'every ' + r + (t > 10 && t < 14 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th') + ' beat';
 	}
-	return { MAX_ROWS, MAX_BLOCKS, MAX_OFF, rowBeat, NEW_MAX, varied, marks, changes, TINY, clean, block, newId, count, copyAt, startOf, endOf, left, active, last, next, snap, repeat, times, move, split, copies, take, pattern, moved, carried, every };
+	return { MAX_ROWS, MAX_BLOCKS, MAX_OFF, rowBeat, NEW_MAX, varied, flowed, flowAt, marks, changes, TINY, clean, block, newId, count, copyAt, startOf, endOf, left, active, last, next, snap, repeat, times, move, split, copies, take, pattern, moved, carried, every };
 });
 // AI: end
