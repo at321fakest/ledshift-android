@@ -1177,7 +1177,7 @@ self.TEST_SEEDS = { testring: Object.assign({"v":1,"files":{"lsg31.json":"{\"v\"
 	}
 	/*
 		A wipe or comet by itself: {comet, way, start (0..1; past the end it goes on at the beginning), tail, va: how unevenly
-		it fades, 0..1, seed}, x of the way (0..1) over n LEDs: LED -> [how much of it, its place in the gradient, how much
+		it fades, 0..1, dim: how much of its light a comet loses on the way, seed}, x of the way (0..1) over n LEDs: LED -> [how much of it, its place in the gradient, how much
 		of the color of the head]. The same as mode_lssweep in ledshift.cpp.
 	*/
 	function sweep(q, x, n) {
@@ -1186,7 +1186,7 @@ self.TEST_SEEDS = { testring: Object.assign({"v":1,"files":{"lsg31.json":"{\"v\"
 			const u = (((i + 0.5) / n - (q.start || 0) + (way > 1 ? 0.5 : 0)) % 1 + 1) % 1, mid = Math.abs(2 * u - 1), v = way === 1 ? 1 - u : way === 2 ? mid : way === 3 ? 1 - mid : u;
 			if (!q.comet) return [clip((x * (1 + edge) - v) / edge), v, 0];
 			const d = x * (1 + q.tail) - v, near = 1 - d / (q.tail * (1 - (q.va || 0) * 0.85 * hash(i, q.seed || 0)));
-			return [d < 0 ? Math.max(0, 1 + d / edge) : near > 0 ? near * near : 0, clip(near), clip(2 - 2 * d / head)];
+			return [(d < 0 ? Math.max(0, 1 + d / edge) : near > 0 ? near * near : 0) * (1 - (q.dim || 0) * v), clip(near), clip(2 - 2 * d / head)];
 		};
 	}
 	/*
@@ -1555,7 +1555,7 @@ function start(HOST, KEY, SEED) {
 		}
 		if (name === 'LEDshift Sweep') { // mode_lssweep in ledshift.cpp
 			if (r.t0 == null || r.fx !== g.fx) { r.t0 = now(); r.fx = g.fx; r.seed = Math.floor(Math.random() * 65536); }
-			const at = self.LSSeq.sweep({ comet: !!g.o2, way: g.c3 & 3, start: g.c2 / 255, tail: 0.05 + 0.95 * g.c1 / 255, va: (g.c3 >> 2) / 7, seed: r.seed }, Math.min(1, (now() - r.t0) / Math.max(1, g.sx * 256 + g.ix)), n), lut = g.o1 ? lutOf(g.pal || 0, g.col) : null;
+			const at = self.LSSeq.sweep({ comet: !!g.o2, way: g.c3 & 3, start: g.c2 / 255, tail: 0.05 + 0.95 * g.c1 / 255, va: (g.c3 >> 2) / 7, dim: g.col[2][0] / 255, seed: r.seed }, Math.min(1, (now() - r.t0) / Math.max(1, g.sx * 256 + g.ix)), n), lut = g.o1 ? lutOf(g.pal || 0, g.col) : null;
 			return Array.from({ length: n }, (_, i) => { const [m, p, h] = at(i), tail = lut ? lut[Math.round(p * 255)] : g.col[0], top = g.col[1], c = Math.max(...top) ? tail.map((v, k) => v + (top[k] - v) * h) : tail; return m > 0 ? c.map(v => Math.round(v * m)) : [0, 0, 0]; });
 		}
 		const own = /^LEDshift (Ramp|Noise|Solid)$/.exec(name);

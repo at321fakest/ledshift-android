@@ -15,7 +15,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
 	'use strict';
 	const MAX_ROWS = 24, MAX_BLOCKS = 80, MAX_OFF = 2000, MAX_LEFT = 400, TINY = 1 / 16, FAR = 1e5, EPS = 1e-6;
-	const W_KEYS = ['id', 'label', 'mode', 'action', 'maps', 'part', 'host', 'color', 'in', 'out', 'hz', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'from', 'way', 'head', 'pal', 'value', 'target', 'momentary'];
+	const W_KEYS = ['id', 'label', 'mode', 'action', 'maps', 'part', 'host', 'color', 'in', 'out', 'hz', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'pal', 'value', 'target', 'momentary'];
 	const num = (v, lo, hi, def) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
 	const fine = v => Math.round(v * 768) / 768; // halves and thirds of 1/16 and up are exact
 	function block(e) {

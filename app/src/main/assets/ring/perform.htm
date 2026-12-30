@@ -213,7 +213,7 @@ body.editing #dock { display: flex; }
 #dock .mv > b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fades { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; font-size: 13px; color: var(--mut); }
 .fades.col { grid-template-columns: auto 1fr 1fr; }
-.fades.sweep input[type=color] { grid-row: span 2; height: 100%; min-height: 68px; }
+.fades.sweep input[type=color] { grid-row: span 2; height: 100%; min-height: 68px; } .fades.five input[type=color] { grid-row: span 3; height: 144px; }
 .fades > div { min-width: 0; }
 .fades .cap { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .fades .cap input { width: 58px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--s1); padding: 0 6px; font-size: 16px; color: var(--tx); text-align: right; }
@@ -229,6 +229,7 @@ body.editing #dock { display: flex; }
 .frow { display: grid; grid-template-columns: 92px 1fr; gap: 8px; align-items: center; font-size: 13px; color: var(--mut); }
 .frow input:not([type=checkbox]), .frow select { height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--s1); padding: 0 8px; width: 100%; min-width: 0; }
 .frow2 { display: grid; grid-template-columns: 92px 1fr 1fr; gap: 8px; align-items: center; font-size: 13px; color: var(--mut); }
+#wform > button.on:last-child { position: sticky; bottom: 0; flex-shrink: 0; z-index: 1; box-shadow: 0 0 0 16px var(--bar); }
 .headrow { grid-template-columns: 92px 1fr 64px; } .headrow select { height: 40px; } .headrow input[type=color] { padding: 3px; }
 .frow2 input { height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--s1); padding: 0 8px; width: 100%; min-width: 0; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--s2); border: 1px solid var(--line); padding: 10px 14px; border-radius: 12px; font-size: 13px; display: none; z-index: 20; max-width: 92%; }
@@ -1327,7 +1328,7 @@ function strobeFx(c, w) {
 /*
 	Wipe and Comet run once over the LEDs (LEDshift Sweep effect), in w.run seconds; on the timeline 0 = as long as the block
 	(blockMs). w.way: which way, w.from: where it starts, 0..1 along the layer (without: fromOf), w.pal: name of a gradient instead of the color. Of a
-	comet: w.tail, w.va: how unevenly it fades, w.head: color of its head, without: as the tail. Every hit is a hold
+	comet: w.tail, w.va: how unevenly it fades, w.dim: how much of its light it loses on the way, w.head: color of its head, without: as the tail. Every hit is a hold
 	of its own ("id~number"), so they overlap and each runs to its end: a comet ends by itself, a wipe stays until it is
 	let go or hit again. A controller without the effect lights up as with Solid color.
 */
@@ -1357,7 +1358,7 @@ function sweepDown(w) {
 	const ms = Math.min(65535, Math.round(runMs(w))), comet = w.action === 'comet', v = Object.assign({}, w, { id: w.id + '~' + (++sweepNo), in: 0 });
 	const fx = c => {
 		const id = (c.fxNames || []).indexOf('LEDshift Sweep'), j = w.pal ? palNames.indexOf(w.pal) : -1, pal = j >= 0 ? palOn(c, j) : null;
-		return id < 0 ? {} : { fx: id, sx: ms >> 8, ix: ms & 255, c1: Math.round(clamp(((w.tail || TAIL.def) - TAIL.lo) / (TAIL.hi - TAIL.lo), 0, 1) * 255), c2: Math.round(clamp(fromOf(w), 0, 1) * 255), c3: (w.way || 0) + 4 * (comet ? Math.round(clamp(w.va || 0, 0, 1) * 7) : 0), col: [hexRgb(w.color), comet && w.head ? hexRgb(w.head) : [0, 0, 0], [0, 0, 0]], o1: pal != null, o2: comet, pal: pal == null ? 0 : pal, bm: comet ? 8 : 16 };
+		return id < 0 ? {} : { fx: id, sx: ms >> 8, ix: ms & 255, c1: Math.round(clamp(((w.tail || TAIL.def) - TAIL.lo) / (TAIL.hi - TAIL.lo), 0, 1) * 255), c2: Math.round(clamp(fromOf(w), 0, 1) * 255), c3: (w.way || 0) + 4 * (comet ? Math.round(clamp(w.va || 0, 0, 1) * 7) : 0), col: [hexRgb(w.color), comet && w.head ? hexRgb(w.head) : [0, 0, 0], [comet ? Math.round(clamp(w.dim || 0, 0, 1) * 255) : 0, 0, 0]], o1: pal != null, o2: comet, pal: pal == null ? 0 : pal, bm: comet ? 8 : 16 };
 	};
 	sweepUp(w);
 	const old = sweepsOf(w.id);
@@ -2172,7 +2173,7 @@ function connectW(w, done) {
 const FADE_MAX = 5;
 const hasFades = w => w.type === 'button' && (w.action ? !!(ACTIONS[w.action] || {}).held : (w.maps || []).some(m => !specOf(m).sw));
 function fadeRow(w, edit) {
-	const tint = w.action && ACTIONS[w.action].color, d = mk('div', 'fades' + (tint ? ' col' : '') + (w.action && ACTIONS[w.action].sweep ? ' sweep' : ''));
+	const tint = w.action && ACTIONS[w.action].color, d = mk('div', 'fades' + (tint ? ' col' : '') + (w.action && ACTIONS[w.action].sweep ? ' sweep' + (w.action === 'comet' ? ' five' : '') : ''));
 	if (tint) {
 		const c = mk('input'); c.type = 'color'; c.value = w.color || '#ffffff'; c.setAttribute('aria-label', 'Color');
 		c.onclick = edit;
@@ -2184,7 +2185,7 @@ function fadeRow(w, edit) {
 	const lit = Object.assign({ unit: 100, to: x => DUTY.lo + (DUTY.hi - DUTY.lo) * x, of: v => (v - DUTY.lo) / (DUTY.hi - DUTY.lo) }, DUTY);
 	const strobe = w.action && ACTIONS[w.action].rate, sweep = w.action && ACTIONS[w.action].sweep;
 	const run = { lo: RUN.lo, hi: RUN.hi, def: w.auto ? 0 : RUN.def, unit: 1, to: x => x * x * RUN.hi, of: v => Math.sqrt(v / RUN.hi) }, tail = Object.assign({ unit: 100, to: x => TAIL.lo + (TAIL.hi - TAIL.lo) * x, of: v => (v - TAIL.lo) / (TAIL.hi - TAIL.lo) }, TAIL);
-	(sweep ? [['run', 'Time s', run], ...(w.action === 'comet' ? [['tail', 'Tail %', tail], ['va', 'Var. decay %', { lo: 0, hi: 1, def: 0, unit: 100, to: x => x, of: v => v }]] : [['out', 'Decay s', time]]), ['from', 'Start %', { lo: 0, hi: 1, def: fromOf(w), unit: 100, to: x => x, of: v => v }]] : [['in', 'Attack s', time], ['out', 'Decay s', time]]).concat(strobe ? [['hz', w.bpm ? 'BPM' : 'Speed Hz', rate], ['duty', 'Lit %', lit]] : []).forEach(([k, n, q]) => {
+	(sweep ? [['run', 'Time s', run], ...(w.action === 'comet' ? [['tail', 'Tail %', tail], ['va', 'Var. decay %', { lo: 0, hi: 1, def: 0, unit: 100, to: x => x, of: v => v }], ['dim', 'Head fade %', { lo: 0, hi: 1, def: 0, unit: 100, to: x => x, of: v => v }]] : [['out', 'Decay s', time]]), ['from', 'Start %', { lo: 0, hi: 1, def: fromOf(w), unit: 100, to: x => x, of: v => v }]] : [['in', 'Attack s', time], ['out', 'Decay s', time]]).concat(strobe ? [['hz', w.bpm ? 'BPM' : 'Speed Hz', rate], ['duty', 'Lit %', lit]] : []).forEach(([k, n, q]) => {
 		if (k === 'hz') {
 			const u = d.appendChild(mk('button', 'unit', w.bpm ? 'BPM' : 'Hz'));
 			u.setAttribute('aria-label', 'Speed in Hz or BPM');
@@ -2365,7 +2366,7 @@ function openWidget(w) {
 		if (a.val) row(a.val, inp(w.value, v => w.value = v, 'number'));
 		if (a.color) { // the lights with it, as it is set now
 			const at = f.appendChild(mk('div'));
-			pickView(at, () => { const bpm = (tlOpen && nowSong() && nowSong().bpm) || clock.bpm || 120, l = a.sweep ? runMs(w) * bpm / 60000 : 1; return { rep: Math.max(2, Math.ceil(l + 0.5)), len: l, lines: [{ at: w.part && w.part.n != null ? (w.host || hosts[0]) + '\t' + w.part.n : 'all', act: w.action, color: w.color, way: w.way, tail: w.tail, from: w.from, va: w.va, head: w.head, pal: w.pal }] }; });
+			pickView(at, () => { const bpm = (tlOpen && nowSong() && nowSong().bpm) || clock.bpm || 120, l = a.sweep ? runMs(w) * bpm / 60000 : 1; return { rep: Math.max(2, Math.ceil(l + 0.5)), len: l, lines: [{ at: w.part && w.part.n != null ? (w.host || hosts[0]) + '\t' + w.part.n : 'all', act: w.action, color: w.color, way: w.way, tail: w.tail, from: w.from, va: w.va, dim: w.dim, head: w.head, pal: w.pal }] }; });
 		}
 		if (a.held) f.appendChild(fadeRow(w, () => {}));
 		if (a.sweep) {
@@ -2499,7 +2500,7 @@ function pickTake(w, key, at, x) {
 		return;
 	}
 	const was = w.action ? { n: ACTIONS[w.action].n } : now;
-	if (w.action) { w.mode = (ACTIONS[w.action] || {}).held ? 'key' : 'toggle'; ['action', 'part', 'host', 'color', 'hz', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'from', 'way', 'head', 'pal'].forEach(k => delete w[k]); w.in = w.out = 0; }
+	if (w.action) { w.mode = (ACTIONS[w.action] || {}).held ? 'key' : 'toggle'; ['action', 'part', 'host', 'color', 'hz', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'pal'].forEach(k => delete w[k]); w.in = w.out = 0; }
 	const list = w[key] || (w[key] = []);
 	list[at] = x.m;
 	if (key === 'maps' && at === 0) LSPlay.relabel(w, was);
@@ -2587,7 +2588,7 @@ function pickView(body, get) {
 				if (q.at !== 'all' && q.at !== h + '\t' + LSUI.segName(g)) return;
 				const list = now[h] || (now[h] = []), every = rep || LSSong.BAR, age = mod(beat - (q.o || 0) / ms, every);
 				if (ACTIONS[q.act].sweep) { // those that are still under way, the oldest below
-					for (let k = Math.max(0, Math.ceil((l - age) / every) - 1); k >= 0; k--) list.push({ at: LSSeq.sweep({ comet: q.act === 'comet', way: q.way, start: fromOf(q), tail: q.tail || TAIL.def, va: q.va, seed: Math.floor((beat - (q.o || 0) / ms) / every) - k }, Math.min(1, (age + k * every) / l), g.stop - g.start), head: q.head && hexRgb(q.head), lut: q.pal && palLut(palNames.indexOf(q.pal)), light: q.act === 'comet', from: g.start, to: g.stop, color: hexRgb(q.color || '#ffffff'), level: k ? 1 : upAt(q.o || 0) });
+					for (let k = Math.max(0, Math.ceil((l - age) / every) - 1); k >= 0; k--) list.push({ at: LSSeq.sweep({ comet: q.act === 'comet', way: q.way, start: fromOf(q), tail: q.tail || TAIL.def, va: q.va, dim: q.dim, seed: Math.floor((beat - (q.o || 0) / ms) / every) - k }, Math.min(1, (age + k * every) / l), g.stop - g.start), head: q.head && hexRgb(q.head), lut: q.pal && palLut(palNames.indexOf(q.pal)), light: q.act === 'comet', from: g.start, to: g.stop, color: hexRgb(q.color || '#ffffff'), level: k ? 1 : upAt(q.o || 0) });
 					return;
 				}
 				list.push({ from: g.start, to: g.stop, color: q.act === 'blackout' ? [0, 0, 0] : hexRgb(q.color || '#ffffff'), level: q.act === 'strobe' && t % 125 > 62 ? 0 : upAt(q.o || 0) });
@@ -2617,7 +2618,7 @@ function openPick(w, key, at, done) {
 		row('What', groupSel(items.map(x => [x.g, x.k, x.n]), want, 'What', v => { want = v; }));
 	};
 	draw();
-	pickView(body, () => { const x = items.find(x => x.k === want); return { rep: 2, len: 1, lines: [{ at: pickAt, act: x && x.act, color: w.color, way: w.way, tail: w.tail, from: w.from, va: w.va, head: w.head, pal: w.pal }] }; });
+	pickView(body, () => { const x = items.find(x => x.k === want); return { rep: 2, len: 1, lines: [{ at: pickAt, act: x && x.act, color: w.color, way: w.way, tail: w.tail, from: w.from, va: w.va, dim: w.dim, head: w.head, pal: w.pal }] }; });
 	const ok = mk('button', 'on', 'OK');
 	ok.onclick = () => {
 		const x = items.find(x => x.k === want);

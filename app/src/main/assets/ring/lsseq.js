@@ -346,7 +346,7 @@
 	}
 	/*
 		A wipe or comet by itself: {comet, way, start (0..1; past the end it goes on at the beginning), tail, va: how unevenly
-		it fades, 0..1, seed}, x of the way (0..1) over n LEDs: LED -> [how much of it, its place in the gradient, how much
+		it fades, 0..1, dim: how much of its light a comet loses on the way, seed}, x of the way (0..1) over n LEDs: LED -> [how much of it, its place in the gradient, how much
 		of the color of the head]. The same as mode_lssweep in ledshift.cpp.
 	*/
 	function sweep(q, x, n) {
@@ -355,7 +355,7 @@
 			const u = (((i + 0.5) / n - (q.start || 0) + (way > 1 ? 0.5 : 0)) % 1 + 1) % 1, mid = Math.abs(2 * u - 1), v = way === 1 ? 1 - u : way === 2 ? mid : way === 3 ? 1 - mid : u;
 			if (!q.comet) return [clip((x * (1 + edge) - v) / edge), v, 0];
 			const d = x * (1 + q.tail) - v, near = 1 - d / (q.tail * (1 - (q.va || 0) * 0.85 * hash(i, q.seed || 0)));
-			return [d < 0 ? Math.max(0, 1 + d / edge) : near > 0 ? near * near : 0, clip(near), clip(2 - 2 * d / head)];
+			return [(d < 0 ? Math.max(0, 1 + d / edge) : near > 0 ? near * near : 0) * (1 - (q.dim || 0) * v), clip(near), clip(2 - 2 * d / head)];
 		};
 	}
 	/*
