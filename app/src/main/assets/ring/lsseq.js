@@ -9,6 +9,9 @@
 	  at   attack, seconds                          de   decay, seconds
 	  va   variance of the decay, 0..1: every LED fades at a rate of its own, up to about 4 times faster or
 	       slower, dealt anew for every hit
+	  fg   1: a gradient on a Solid, Strobe or Wipe does not lie along the layer: an LED starts at its beginning and goes through it as it decays,
+	       each at its own rate with va
+	  sc   color a Solid or Strobe starts with, 0xRRGGBB, -1 = none                sf   seconds until that has become its own color
 	  ho   how much of its last beat a block stays lit, 0..1
 	  am   how bright the layers in it are between beats, 0..1; with bl 1 to 3 they are always at full (ambient())
 	  bl   what a block does with what the layer plays (BLENDS): 0 Replace covers it, 1 Over lies on it
@@ -57,7 +60,7 @@
 	const WAYS = ['Forward', 'Backward', 'From middle', 'To middle'];
 	const hasColor = k => k !== OWN && k !== DARK, hasWay = k => k >= WIPE && k <= FIRE;
 	// [lowest, highest, default] of each setting
-	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], am: [0, 1, 1], sr: [1, 8, 4], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1], bl: [0, 4, 0], bs: [0, 1, 0.5], mu: [0, 1, 0] };
+	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], fg: [0, 1, 0], sc: [-1, 0xFFFFFF, -1], sf: [0.02, 3, 0.25], am: [0, 1, 1], sr: [1, 8, 4], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1], bl: [0, 4, 0], bs: [0, 1, 0.5], mu: [0, 1, 0] };
 	const BLEND_START = [0.5, 0.5, 0.4, 0.5, 1]; // the strength each starts with: a full white added to anything is only white
 	const num = (v, [lo, hi, def]) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
 	const clone = b => b.map(q => Object.assign({}, q));
@@ -82,7 +85,7 @@
 	function one(q) {
 		const s = { rows: [], nm: typeof q.nm === 'string' ? q.nm.slice(0, 32) : '' };
 		Object.keys(RANGE).forEach(k => { s[k] = num(q[k], RANGE[k]); });
-		s.n = Math.round(s.n); s.sr = Math.round(s.sr); s.rn = Math.round(s.rn); s.nr = Math.round(s.nr); s.mu = Math.round(s.mu); s.bl = Math.round(s.bl);
+		s.n = Math.round(s.n); s.sr = Math.round(s.sr); s.rn = Math.round(s.rn); s.nr = Math.round(s.nr); s.mu = Math.round(s.mu); s.bl = Math.round(s.bl); s.fg = Math.round(s.fg); s.sc = Math.round(s.sc);
 		(Array.isArray(q.r) ? q.r : []).slice(0, MAX_ROWS).forEach(r => {
 			if (!Array.isArray(r)) return;
 			const b = [];
@@ -129,7 +132,7 @@
 	// SEQ q after message m: settings that m leaves out stay
 	function patched(q, m) {
 		const o = Object.assign({}, q, m);
-		if (isWhole(m)) ['x', 'od', 'ld', 'nm', 'mu'].forEach(k => { if (m[k] === undefined) delete o[k]; });
+		if (isWhole(m)) ['x', 'od', 'ld', 'nm', 'mu', 'fg', 'sc', 'sf'].forEach(k => { if (m[k] === undefined) delete o[k]; });
 		else if (m.x && !Array.isArray(m.x)) {
 			const was = (q && q.x) || {}, put = (e, i) => Object.assign({}, e, m.x[i]);
 			if (Array.isArray(was)) o.x = was.map((e, i) => put(e, i + 1));
@@ -238,7 +241,8 @@
 		if (q.k === STROBE && Math.floor(age * sr * 2) & 1) e = 0;
 		if (e <= 0) return null;
 		const id = q.k === DARK || q.k === OWN ? -1 : gradOf(q.c);
-		return { k: q.k, g: id < 0 ? null : grad ? grad(id) : () => [255, 255, 255], fade: !flies && s.va > 0 && s.de > 0 && t > hold ? (t - hold) / s.de : 0, hit: loop * 256 + q.s, d: q.d || 0, own: q.k === OWN || q.c === LAYER, c: q.k === DARK || q.c === LAYER ? [0, 0, 0] : [q.c >> 16 & 255, q.c >> 8 & 255, q.c & 255], e, x, t, tl: s.tl };
+		const thru = !!s.fg && id >= 0 && q.k <= WIPE;
+		return { k: q.k, thru, start: s.sc >= 0 && q.k <= STROBE && q.c !== LAYER ? [s.sc >> 16 & 255, s.sc >> 8 & 255, s.sc & 255] : null, sf: s.sf, g: id < 0 ? null : grad ? grad(id) : () => [255, 255, 255], fade: !flies && (s.va > 0 || thru) && s.de > 0 && t > hold ? (t - hold) / s.de : 0, hit: loop * 256 + q.s, d: q.d || 0, own: q.k === OWN || q.c === LAYER, c: q.k === DARK || q.c === LAYER ? [0, 0, 0] : [q.c >> 16 & 255, q.c >> 8 & 255, q.c & 255], e, x, t, tl: s.tl };
 	}
 	/*
 		The blocks that do something to a layer at pos (beats since it started), older ones first, so that
@@ -306,15 +310,18 @@
 		}
 		return out;
 	}
+	// how bright an LED is that is so far (0..1) in its decay; one that goes through a gradient stays bright longer, so that its end shows
+	const fadeLight = (gone, thru) => thru ? 1 - gone * gone : 1 - gone;
 	// how bright a layer is where no block is: what lies on top of it (Over, Add, Lighten) never darkens it
 	const onTop = s => s.bl >= 1 && s.bl <= 3, ambient = s => onTop(s) ? 1 : s.am;
 	// what those blocks do to LED i of n: it becomes LED × a + b, b = [r, g, b] in 0..255 times m, how much of it is covered with color (see onto())
 	function led(s, st, i, n) {
-		const rates = st.some(q => q.fade > 0) ? [...Array(RATES).keys()].map(r => rateOf(s, r)) : null;
+		const rates = s.va > 0 && st.some(q => q.fade > 0 || q.start) ? [...Array(RATES).keys()].map(r => rateOf(s, r)) : null;
 		let a = ambient(s), b = [0, 0, 0], all = 0;
 		st.forEach(q => {
 			const u = (i + 0.5) / n;
-			let m = q.fade > 0 ? Math.max(0, 1 - q.fade * rates[Math.floor(hash(i, q.hit) * RATES)]) : q.e, c = q.c, place = u;
+			const rate = rates ? rates[Math.floor(hash(i, q.hit) * RATES)] : 1, gone = Math.min(1, q.fade * rate); // how far its decay is
+			let m = q.fade > 0 ? fadeLight(gone, q.thru) : q.e, c = q.c, place = u;
 			if (q.k >= WIPE) {
 				const v = q.d === 1 ? 1 - u : q.d === 2 ? Math.abs(2 * u - 1) : q.d === 3 ? 1 - Math.abs(2 * u - 1) : u, edge = (q.d > 1 ? 3 : 1.5) / n;
 				if (q.k === WIPE) { m *= Math.max(0, Math.min(1, (q.x * (1 + edge) - v) / edge)); place = v; }
@@ -337,7 +344,9 @@
 				}
 			}
 			if (m <= 0) return;
-			if (q.g) c = q.g(place);
+			if (q.g) c = q.g(q.thru ? gone : place);
+			const lead = q.start ? 1 - q.t * rate / q.sf : 0;
+			if (lead > 0) c = c.map((w, k) => w + (q.start[k] - w) * lead);
 			a = a * (1 - m) + (q.own ? m : 0);
 			all = all * (1 - m) + (q.own ? 0 : m);
 			b = b.map((w, k) => w * (1 - m) + c[k] * m);
@@ -377,23 +386,23 @@
 		{k: contrast, off: offset, val: of Solid, see: 0 = what plays below does not show in the dark parts}. f: {c: color it starts with, at full
 		brightness, t: seconds until that has become the gradient, va: how unevenly both this and the decay go, 0..1}, all of it optional. HIT: the modes with what they start with.
 		hitBytes: the look of hit number count, with a decay of out seconds, as the settings of the LEDshift Hit effect: {sx, ix, c1, c2, c3, b, d}, b and d in colors 2 and 3.
-		With f.va the effect does the decay, else the page does.
+		With f.va, and with c.m "fade" (each LED goes through the gradient as it decays), the effect does the decay, else the page does.
 		hit: these at ms over n LEDs: LED -> [how bright, its place in the gradient, null = the plain color, how much of the color it starts with].
 		age: ms since the hit began, since: ms since it was let go (null: not yet), seed: another one for every hit. The same as mode_lshit in
 		ledshift.cpp. It runs with the clock and not from the start of the hit, so short hits do not all look alike. noise: noise3 of lsgraph.js.
 	*/
 	const HIT = {
-		c: { ramp: { rep: 1, ph: 0, step: 0, spd: 0, mir: 0 }, noise: { sc: 3, spd: 0.3, step: 0.3, det: 0 }, solid: { ph: 0, step: 0.12, spd: 0 }, bright: {} },
+		c: { ramp: { rep: 1, ph: 0, step: 0, spd: 0, mir: 0 }, noise: { sc: 3, spd: 0.3, step: 0.3, det: 0 }, solid: { ph: 0, step: 0.12, spd: 0 }, bright: {}, fade: {} },
 		b: { solid: { val: 1 }, ramp: { rep: 1, ph: 0, step: 0, spd: 0, mir: 0, k: 1, off: 0 }, noise: { sc: 3, spd: 0.3, step: 0.3, det: 0, k: 2, off: 0 } }
 	};
-	const HIT_C = ['', 'ramp', 'noise', 'solid', 'bright'], HIT_B = ['solid', 'ramp', 'noise'], topSpeed = noisy => noisy ? 3 : 2;
+	const HIT_C = ['', 'ramp', 'noise', 'solid', 'bright', '', 'fade'], HIT_B = ['solid', 'ramp', 'noise'], topSpeed = noisy => noisy ? 3 : 2;
 	function hitBytes(look, count, grad, out) {
 		const byte = v => Math.max(0, Math.min(255, Math.round(v) || 0)), c = (look && look.c) || {}, b = (look && look.b) || {}, f = (look && look.f) || {}, secs = v => byte(Math.sqrt(Math.max(0, v || 0) / 5) * 255), va = Math.min(15, byte((f.va || 0) * 15));
 		const cm = grad ? Math.max(1, HIT_C.indexOf(c.m)) : 0, bm = Math.max(0, HIT_B.indexOf(b.m));
 		const amount = (q, noisy) => byte(noisy ? (q.sc == null ? 3 : q.sc) * 12 : (q.rep == null ? 1 : q.rep) * 8), speed = (q, noisy) => byte(128 + 127 * (q.spd || 0) / topSpeed(noisy));
 		const phase = q => { const x = (q.ph || 0) + (q.step || 0) * (count || 0); return Math.round((x - Math.floor(x)) * 256) & 255; }, kind = (q, noisy) => noisy ? Math.max(0, Math.min(3, q.det | 0)) : q.mir ? 1 : 0;
 		return { sx: amount(c, cm === 2), ix: speed(c, cm === 2), c1: phase(c), c2: amount(b, bm === 2), c3: cm + 8 * kind(c, cm === 2),
-			b: [speed(b, bm === 2), phase(b), byte((b.k == null ? 1 : b.k) * 40), f.c ? secs(f.t == null ? 0.25 : f.t) : 0], d: [bm + 4 * kind(b, bm === 2) + 16 * va, byte(128 + 127 * (b.off || 0)), byte((b.val == null ? 1 : b.val) * 255), va ? secs(out) : 0] };
+			b: [speed(b, bm === 2), phase(b), byte((b.k == null ? 1 : b.k) * 40), f.c ? secs(f.t == null ? 0.25 : f.t) : 0], d: [bm + 4 * kind(b, bm === 2) + 16 * va, byte(128 + 127 * (b.off || 0)), byte((b.val == null ? 1 : b.val) * 255), va || cm === 6 ? secs(out) : 0] };
 	}
 	function hit(q, ms, n, noise, age, since, seed) {
 		const fr = v => v - Math.floor(v), clip = v => Math.max(0, Math.min(1, v));
@@ -412,7 +421,8 @@
 		return i => {
 			const own = va ? 1 - va * hash(i, seed || 0) : 1, s = start ? clip(1 - age / (start * own)) : 0;
 			const m = bright ? clip((bright(i) - 0.5) * q.b[2] / 40 + 0.5 + (q.d[1] - 128) / 127) : q.d[2] / 255;
-			return [(m + (1 - m) * s) * (out ? clip(1 - since / (out * own)) : 1), color ? color(i) : cm === 4 ? m : null, s];
+			const gone = out ? clip(since / (out * own)) : 0;
+			return [(m + (1 - m) * s) * fadeLight(gone, cm === 6), color ? color(i) : cm === 4 ? m : cm === 6 ? gone : null, s];
 		};
 	}
 	/*
