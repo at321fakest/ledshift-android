@@ -1770,11 +1770,13 @@ function start(HOST, KEY, SEED) {
 		seqPos += dt * q.bpm / 60; // beats since the start
 	}
 	function beat() { seqTick(); const q = S.ls && S.ls.sq; return q && q.ld === '*' ? { on: q.on, n: q.n, bpm: q.bpm, pos: seqPos, seed: seqSeed } : null; }
-	function render() {
+	// want: parts of the picture that are made by themselves too, as drawParts() in ledshift.cpp; they are in parts then
+	let parts = {};
+	function render(want = '') {
 		const t = now() / 1000, dt = Math.min(1, Math.max(0, t - lastT)), n = ledCount(), snd = bands();
 		lastT = t;
 		leds = Array.from({ length: n }, () => [0, 0, 0]);
-		const pics = [], holds = [], held = g => String(g.n || '').startsWith('ls-hold'), mixIs = (S.ls && S.ls.mix) || { o: 'lpts', off: '' }, plain = mixIs.o === 'lpts' && !mixIs.off && !(mixIs.lay || []).length;
+		const pics = [], holds = [], held = g => String(g.n || '').startsWith('ls-hold'), mixIs = (S.ls && S.ls.mix) || { o: 'lpts', off: '' }, plain = mixIs.o === 'lpts' && !mixIs.off && !(mixIs.lay || []).length && !want.includes('l');
 		S.seg.forEach(g => {
 			const len = Math.min(g.stop, n) - g.start;
 			if (len < 1) return;
@@ -1784,7 +1786,8 @@ function start(HOST, KEY, SEED) {
 			pics.push({ g, pic });
 			if (!g.on) return;
 			const o = g.bri / 255, mix = BLEND[g.bm];
-			if (!plain && held(g)) { holds.push({ g, pic, o, mix }); return; } // drawn below
+			if (held(g) && (!plain || want)) holds.push({ g, pic, o, mix });
+			if (!plain && held(g)) return; // drawn below
 			for (let i = 0; i < len; i++) {
 				let c = pic[i];
 				if (g.mi) c = pic[i < len / 2 ? Math.min(len - 1, i * 2) : Math.max(0, (len - 1 - i) * 2)];
@@ -1794,7 +1797,13 @@ function start(HOST, KEY, SEED) {
 			}
 		});
 		seqTick();
-		const drawSeq = () => { const sq = S.ls && S.ls.sq;
+		const layersOnly = leds.map(c => c.slice());
+		const drawHeld = tl => holds.filter(h => /~$/.test(h.g.n) === tl).forEach(h => h.pic.forEach((c, i) => {
+			const at = h.g.start + i;
+			if (at >= n || (h.g.bm === 16 && !(c[0] || c[1] || c[2]))) return;
+			leds[at] = leds[at].map((v, j) => v + ((h.mix ? h.mix(c[j], v) : c[j]) - v) * h.o);
+		}));
+		const drawSeq = alone => { const sq = S.ls && S.ls.sq;
 		if (sq && sq.on && sq.r) { // as handleOverlayDraw() in ledshift.cpp
 			const q = self.LSSeq.read(sq);
 			const grad = id => { const l = lutOf(id); return t => l[Math.floor(t * 255)]; }, at = self.LSSeq.frame(q, seqPos, seqSeed, grad), done = {};
@@ -1803,7 +1812,7 @@ function start(HOST, KEY, SEED) {
 				if (done[key]) return;
 				done[key] = 1;
 				const lv = self.LSSeq.level(g, S.seg);
-				if (lv > 0) at(l).forEach(([e, st]) => { for (let i = g.start; i < Math.min(g.stop, n); i++) leds[i] = self.LSSeq.onto(e, self.LSSeq.led(e, st, i - g.start, g.stop - g.start), leds[i], lv); });
+				if (lv > 0) at(l).forEach(([e, st]) => { for (let i = g.start; i < Math.min(g.stop, n); i++) leds[i] = self.LSSeq.onto(alone && e.bl === 4 ? Object.assign({}, e, { bl: 0 }) : e, self.LSSeq.led(e, st, i - g.start, g.stop - g.start), leds[i], lv); });
 			});
 		} };
 		if (plain) drawSeq();
@@ -1815,11 +1824,7 @@ function start(HOST, KEY, SEED) {
 			mixIs.o.split('').filter(k => !off.includes(k)).forEach(k => {
 				if (k === 's') drawSeq();
 				else if (k === 'l') { if (copy) copy.forEach((c, i) => { const rest = 1 - Math.max(...c) / 255; leds[i] = c.map((v, j) => Math.min(255, v + leds[i][j] * rest)); }); }
-				else holds.filter(h => /~$/.test(h.g.n) === (k === 't')).forEach(h => h.pic.forEach((c, i) => {
-					const at = h.g.start + i;
-					if (at >= n || (h.g.bm === 16 && !(c[0] || c[1] || c[2]))) return;
-					leds[at] = leds[at].map((v, j) => v + ((h.mix ? h.mix(c[j], v) : c[j]) - v) * h.o);
-				}));
+				else drawHeld(k === 't');
 			});
 		}
 		ptPhase = ptOf().cy > 0 ? (ptPhase + ptOf().cy * dt) % 2 : 0;
@@ -1840,6 +1845,8 @@ function start(HOST, KEY, SEED) {
 					paint[i] = Math.max(0, v * Math.exp(-bend * part) - part * even);
 				});
 			}
+		}
+		const drawPaint = () => { if (paint.some(v => v)) {
 			const lut = ptOf().pa >= 0 && lutOf(ptOf().pa), rest = 1 / (Math.exp(3) - 1);
 			leds.forEach((c, i) => {
 				if (!paint[i]) return;
@@ -1847,8 +1854,18 @@ function start(HOST, KEY, SEED) {
 				const lit = 1 - ptOf().vb * (((paintRate[i] || 0) * 977) % 1); // each LED its own share of the brightness
 				leds[i] = c.map((v, k) => v + (to[k] * lit - v) * a);
 			});
-		}
-		if (!S.on) leds.forEach(c => c.fill(0));
+		} };
+		drawPaint();
+		const whole = leds;
+		parts = {};
+		[...want].forEach(k => {
+			leds = k === 'l' ? layersOnly : Array.from({ length: n }, () => [0, 0, 0]);
+			if (k === 's') drawSeq(true); else if (k !== 'l') drawHeld(k === 't');
+			if (k === 'p') drawPaint();
+			parts[k] = leds;
+		});
+		leds = whole;
+		[leds].concat(Object.values(parts)).forEach(l => { if (!S.on) l.forEach(c => c.fill(0)); });
 		return leds;
 	}
 	const ptOf = () => Object.assign({ fa: 2, sp: 0.3, lp: 1, pa: -1, rv: 0, de: 0.5, va: 0, vb: 0, wh: 0, wf: 0.5, cy: 0.25, rp: 0, rn: 3, rs: 0.8, rr: 1 }, S.pt); // how the paint fades
@@ -1863,9 +1880,11 @@ function start(HOST, KEY, SEED) {
 	}
 	const paintRate = []; // how fast each LED fades, 0 to 1, drawn anew whenever it is painted
 	const paint = []; // how white each LED is painted, 0 to 1
-	function frameBytes() {
-		const px = render(), b = new Uint8Array(2 + px.length * 3), k = S.bri / 255;
-		b[0] = 76; b[1] = 1; // "L", 1: a strip
+	const frameBytes = () => bytesOf(render(), 0);
+	// as sendLiveLedsWs() in ws.cpp; part: 1 to 4 for one of "lpts" by itself
+	function bytesOf(px, part) {
+		const b = new Uint8Array(2 + px.length * 3), k = S.bri / 255;
+		b[0] = 76; b[1] = 1 + 16 * part; // "L", 1: a strip
 		px.forEach((c, i) => { for (let j = 0; j < 3; j++) b[2 + i * 3 + j] = Math.round(c[j] * k); });
 		return b;
 	}
@@ -2053,10 +2072,10 @@ function start(HOST, KEY, SEED) {
 	// ---------- WebSocket ----------
 	const socks = new Set();
 	let timer = 0;
-	const tick = () => { if (document.hidden) return; const on = [...socks].filter(s => s.live); if (!on.length) return; const b = frameBytes(); on.forEach(s => s.emit('message', { data: b.buffer.slice(0) })); };
+	const tick = () => { if (document.hidden) return; const on = [...socks].filter(s => s.live); if (!on.length) return; const want = [...'lpts'].filter(k => on.some(s => s.parts.includes(k))).join(''), b = bytesOf(render(want), 0); on.forEach(s => { s.emit('message', { data: b.buffer.slice(0) }); [...want].forEach(k => { if (s.parts.includes(k)) s.emit('message', { data: bytesOf(parts[k], 'lpts'.indexOf(k) + 1).buffer }); }); }); };
 	class RingSocket {
 		constructor(url) {
-			this.url = url; this.readyState = 0; this.bufferedAmount = 0; this.binaryType = 'blob'; this.live = false; this.on = {};
+			this.url = url; this.readyState = 0; this.bufferedAmount = 0; this.binaryType = 'blob'; this.live = false; this.parts = ''; this.on = {};
 			socks.add(this);
 			setTimeout(() => {
 				if (this.readyState) return;
@@ -2071,7 +2090,7 @@ function start(HOST, KEY, SEED) {
 		removeEventListener(type, f) { this.on[type] = (this.on[type] || []).filter(x => x !== f); }
 		send(text) {
 			let o; try { o = JSON.parse(text); } catch (e) { return; }
-			if (o.lv != null) { socks.forEach(s => { if (s !== this) s.live = false; }); this.live = !!o.lv; delete o.lv; if (!Object.keys(o).length) return; } // one viewer at a time
+			if (o.lv != null) { socks.forEach(s => { if (s !== this) s.live = false; }); this.live = !!o.lv; this.parts = String(o.part || ''); delete o.lv; delete o.part; if (!Object.keys(o).length) return; } // one viewer at a time
 			applyState(o);
 			tellAll();
 		}

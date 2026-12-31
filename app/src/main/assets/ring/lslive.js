@@ -9,6 +9,10 @@
 	of each physical LED. A controller serves one live viewer at a time, so every preview of the
 	same controller on a page shares one connection.
 
+	A preview can show one part of the picture by itself (opts.part: 'l' the layers, 'p' what Play holds and the paint, 't' the Timeline,
+	's' the sequences): the parts that are on the page are asked for with {"lv":true,"part":"ls"} and come as frames of their own, with
+	the number of the part in the upper half of the second byte. Older firmware sends only the whole picture, which is shown then.
+
 	Layout: with a LEDshift map (lsmap.json, see LSMap) the LEDs sit where the map puts them,
 	otherwise they run left to right in wiring order. Dots glow in proportion to their brightness.
 
@@ -52,12 +56,14 @@
 		const ws = new WebSocket('ws://' + (c.host || location.host) + '/ws');
 		ws.binaryType = 'arraybuffer';
 		c.ws = ws;
-		ws.onopen = () => { c.open = true; ws.send('{"lv":true}'); sendPaint(c); };
+		ws.onopen = () => { c.open = true; c.asked = null; askParts(c); sendPaint(c); };
 		ws.onmessage = e => {
 			if (typeof e.data === 'string') { if (e.data.startsWith('{"error":3')) paintAgain(c); return; } // else state updates
 			const b = new Uint8Array(e.data);
 			if (b[0] !== 76) return; // 'L'
-			c.frame = b; c.last = Date.now();
+			const part = b[1] >> 4;
+			if (part) { c.parts = true; c[PARTS[part - 1]] = b; } else c.frame = b;
+			c.last = Date.now();
 			schedule();
 		};
 		ws.onclose = () => {
@@ -65,6 +71,17 @@
 			c.ws = null; c.open = false;
 			if (hostInUse(c.host)) c.retry = setTimeout(() => openWs(c), 2000);
 		};
+	}
+
+	const PARTS = 'lpts';
+	// tells the controller which parts the previews of it show now
+	function askParts(c) {
+		if (!c || !c.open || !c.ws) return;
+		const want = [...PARTS].filter(k => [...subs].some(s => s.host === c.host && s.part === k)).join('');
+		if (want === c.asked) return;
+		[...PARTS].forEach(k => { if (!want.includes(k)) c[k] = null; });
+		c.asked = want;
+		c.ws.send(JSON.stringify(want ? { lv: true, part: want } : { lv: true }));
 	}
 
 	function closeWs(c) {
@@ -77,18 +94,18 @@
 	function hostInUse(host) { for (const s of subs) if (s.host === host) return true; return false; }
 
 	// color of physical LED ph from the latest frame, or null
-	function colorOf(c, ph, len) {
-		const b = c.frame;
+	function colorOf(c, ph, len, part) {
+		const b = part && (c[part] || c.parts) ? c[part] : c.frame;
 		if (!b || ph < 0) return null;
 		const logical = c.inv ? c.inv.get(ph) : ph;
 		if (logical == null) return null;
-		if (c.hot.size) { // painted a moment ago: white at once, before the stream shows it
+		if (c.hot.size && (!part || part === 'p')) { // painted a moment ago: white at once, before the stream shows it
 			const t = c.hot.get(logical);
 			if (t > Date.now()) return [255, 255, 255];
 			if (t) c.hot.delete(logical);
 		}
 		let at;
-		if (b[1] === 2) {
+		if ((b[1] & 15) === 2) {
 			const wn = b[2], hn = b[3], w = c.w || wn, n = Math.max(1, Math.round(w / Math.max(1, wn)));
 			const x = Math.floor((logical % w) / n), y = Math.floor(Math.floor(logical / w) / n);
 			if (x >= wn || y >= hn) return null;
@@ -101,9 +118,9 @@
 	}
 
 	// mean color of a group of LEDs, kept as bright as its brightest LED so a lone lit LED still shows
-	function groupColor(c, phs, len) {
+	function groupColor(c, phs, len, part) {
 		let r = 0, g = 0, b = 0, n = 0, peak = 0;
-		phs.forEach(ph => { const q = colorOf(c, ph, len); if (!q) return; r += q[0]; g += q[1]; b += q[2]; n++; peak = Math.max(peak, q[0], q[1], q[2]); });
+		phs.forEach(ph => { const q = colorOf(c, ph, len, part); if (!q) return; r += q[0]; g += q[1]; b += q[2]; n++; peak = Math.max(peak, q[0], q[1], q[2]); });
 		if (!n) return null;
 		const m = Math.max(r, g, b) / n, k = m > 0 ? peak / m : 0;
 		return [Math.min(255, r / n * k), Math.min(255, g / n * k), Math.min(255, b / n * k)].map(Math.round);
@@ -165,7 +182,7 @@
 		S.subs = list.map(h => {
 			const cv = document.createElement('canvas');
 			box.appendChild(cv);
-			const s = attach(cv, h.host, { len: h.len, maxH: opts.maxH, scene: S });
+			const s = attach(cv, h.host, { len: h.len, maxH: opts.maxH, scene: S, part: opts.part });
 			if (opts.paint) paint(s, Object.assign({ group: () => S.subs }, opts.paint(h.host)));
 			return s;
 		});
@@ -220,7 +237,7 @@
 		sub.at = p => pos(p); // where a dot is on the canvas, for paint()
 		sub.gap = Math.min(...[lay.pts[0], lay.pts[n - 1]].map(pitchPx));
 		lay.pts.forEach(p => {
-			let col = c && (p.phs ? groupColor(c, p.phs, lay.len) : colorOf(c, p.ph, lay.len));
+			let col = c && (p.phs ? groupColor(c, p.phs, lay.len, sub.part) : colorOf(c, p.ph, lay.len, sub.part));
 			if (sub.over) col = sub.over(p.ph, col);
 			p.col = col;
 			if (!col) return;
@@ -278,17 +295,21 @@
 		opts.from and opts.to show only those LEDs of a strip (to not included). It
 		forces 'dot', 'line' or 'square' instead of the map editor's choice.
 	*/
+	// a tick later, so previews that are drawn anew ask once
+	const askSoon = host => setTimeout(() => askParts(conns[host]), 0);
 	function attach(canvas, host, opts = {}) {
-		const sub = { canvas, host, scene: opts.scene || null, mode: opts.mode || 'auto', len: opts.len || 0, maxH: opts.maxH || 140, stripH: opts.stripH || 30, style: opts.style || '', from: opts.from || 0, to: opts.to || 0, rings: opts.rings || null, view: opts.view || '' };
+		const sub = { canvas, host, part: opts.part || '', scene: opts.scene || null, mode: opts.mode || 'auto', len: opts.len || 0, maxH: opts.maxH || 140, stripH: opts.stripH || 30, style: opts.style || '', from: opts.from || 0, to: opts.to || 0, rings: opts.rings || null, view: opts.view || '' };
 		sub.over = null; // (LED, color) -> color: what is shown instead
 		sub.lay = layout(sub);
 		subs.add(sub);
 		openWs(connect(host));
+		askSoon(host);
 		schedule();
 		sub.stop = () => {
 			subs.delete(sub);
 			// close a tick later, so a preview that is redrawn at once keeps the same connection
 			setTimeout(() => { if (!hostInUse(host) && conns[host]) { closeWs(conns[host]); delete conns[host]; } }, 0);
+			askSoon(host);
 		};
 		sub.setLen = len => { if (len && len !== sub.len) { sub.len = len; sub.lay = layout(sub); schedule(); } };
 		// shows the pieces as rings, or no longer (null)

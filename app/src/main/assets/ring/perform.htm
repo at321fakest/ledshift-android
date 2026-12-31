@@ -186,7 +186,7 @@ body.editing #board { touch-action: pan-y; }
 .lv .strips { flex: 1 1 0; min-width: 0; position: relative; max-height: 104px; overflow-y: auto; scrollbar-width: none; } .lv .strips::-webkit-scrollbar { display: none; } .lv .strips > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 6px; align-items: center; height: 20px; } .lv .strips span { font-size: 11px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lv .strips canvas { display: block; width: 100%; height: 14px; }
 .lv .ls-scene { position: relative; height: 104px; } .lv .ls-scene canvas { position: absolute; inset: 0; margin: auto 0; }
 .plist .where { display: grid; grid-template-columns: 52px minmax(0, 1fr); } .plist .where { grid-template-columns: 66px minmax(0, 1fr); } .plist .where input { width: 100%; height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--s1); color: var(--tx); padding: 0 12px; font-size: 16px; } .plist .where input[type=color] { width: 64px; padding: 4px; } .plist .where span { color: var(--mut); } .plist .where select, .addl select { color: var(--tx); }
-#tlView { padding: 0 12px; flex: none; }
+#tlView { padding: 0 12px; flex: none; } #tlMix { margin: 0 12px; } #mix, #tlMix { flex: none; }
 .opts { display: flex; gap: 6px; } .opts > label { flex: 1 1 0; }
 .ctx { position: fixed; z-index: 12; min-width: 210px; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--bar); box-shadow: 0 14px 34px #000c; } .ctx small { display: block; padding: 6px 12px 8px; color: var(--mut); font-size: 12px; } .ctx button { display: block; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: none; text-align: left; font-size: 14px; } .ctx button:active { background: var(--s2); } .ctx button:last-child { color: var(--err); }
 .poss { display: flex; gap: 6px; } .pos { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; } .pos .cap { color: var(--mut); font-size: 12px; } .pos input { flex: 1 1 0; min-width: 0; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: linear-gradient(90deg, var(--s2), var(--s1) 18% 82%, var(--s2)); color: var(--tx); text-align: center; font-size: 15px; font-variant-numeric: tabular-nums; touch-action: none; cursor: ew-resize; } .pos.on input { border-color: var(--acc); } .pos input:not(:read-only) { background: var(--s1); cursor: text; }
@@ -258,6 +258,7 @@ body.editing #dock { display: flex; }
 	<button class="icon" id="btnSet" aria-label="Settings">⋯</button>
 </header>
 <main>
+	<div id="mix" hidden></div>
 	<div id="board"><div id="boardIn"></div></div>
 </main>
 <div id="pages" role="group" aria-label="Pages" hidden></div>
@@ -406,6 +407,7 @@ function connect(host) {
 			takeState(c, d.state);
 			if (!board && host === hosts[0]) loadBoard();
 			if (host === hosts[0]) updBack();
+			mixBar();
 			if (host !== hosts[0] && board && !editing) boardSync();
 		}
 		if (d.state) {
@@ -1696,7 +1698,7 @@ function renderBoard() {
 			const h = w.host || hosts[0], c = conns[h];
 			if (h) {
 				const ih = w.h * g.rh + (w.h - 1) * GAP - 32;
-				const p = LSLive.attach(el.querySelector('canvas'), h, { len: c && c.info && c.info.leds ? c.info.leds.count : 0, stripH: Math.max(20, ih), maxH: Math.max(20, ih) });
+				const p = LSLive.attach(el.querySelector('canvas'), h, { len: c && c.info && c.info.leds ? c.info.leds.count : 0, stripH: Math.max(20, ih), maxH: Math.max(20, ih), part: 'p' });
 				previews.push(p);
 				if (ih >= 110) p.fit = () => p.setRings(ringsOf(conns[h]), LSUI.get().bgView); // a tall one has room for the pieces as rings
 				paintOn(p, el);
@@ -2843,34 +2845,34 @@ function groupSel(opts, val, say, on) {
 }
 /*
 	The lights next to what is being made: the fixtures as rings (or where they were placed) and a strip for every layer.
-	over(host, LED, color) can give LEDs another color; mark(host, layer) the color of a layer that is meant, or ''.
+	part: only that part of the picture (LSLive); over(host, LED, color) can give LEDs another color; mark(host, layer) the color of a layer that is meant, or ''.
 */
 const PIN_KEY = 'ls-pins', pinKey = (h, l) => h + '\t' + l; // layers that are the only ones with a strip on the timeline
 let pins = [];
 try { pins = JSON.parse(localStorage.getItem(PIN_KEY)) || []; } catch (e) {}
 function pin(k) { pins = pins.includes(k) ? pins.filter(x => x !== k) : pins.concat(k); try { localStorage.setItem(PIN_KEY, JSON.stringify(pins)); } catch (e) {} }
 const viewKey = () => pins.join() + LSLive.isPlaced() + hosts.map(h => h + (conns[h] && conns[h].info ? 1 : 0) + layersOf(conns[h]).map(g => [LSUI.segName(g), g.start, g.stop]).join()).join('|');
-function lightView(box, over, mark) {
+function lightView(box, over, mark, part) {
 	const live = [], names = [], on = hosts.map(h => conns[h]).filter(c => c && c.segs && c.info && c.info.leds && layersOf(c).length);
 	const count = c => c.info.leds.count, view = LSUI.get().bgView, tall = 104;
 	box.classList.add('lv'); box.innerHTML = '';
 	const art = mk('div', 'art'), rows = mk('div', 'strips');
 	if (LSLive.isPlaced()) {
 		box.append(art);
-		const sc = LSLive.scene(art, on.map(c => ({ host: c.host, len: count(c), pieces: ringsOf(c) || [[0, count(c), '']] })), { maxH: tall, view });
+		const sc = LSLive.scene(art, on.map(c => ({ host: c.host, len: count(c), pieces: ringsOf(c) || [[0, count(c), '']] })), { maxH: tall, view, part });
 		live.push(sc, ...sc.subs.map(s => Object.assign(s, { over: over && ((i, col) => over(s.host, i, col)) }))); // the scene stops its own; twice does no harm
 	} else on.forEach(c => {
 		const spots = window.LSSpots && LSSpots[c.host], r = spots ? null : ringsOf(c);
 		if (!spots && (!r || (on.length > 1 && r.length < 3))) return; // two pieces next to other fixtures are strips
 		if (!art.isConnected) box.append(art);
 		const cv = art.appendChild(mk('canvas'));
-		live.push(LSLive.attach(cv, c.host, { len: count(c), rings: r, maxH: tall, view }));
+		live.push(LSLive.attach(cv, c.host, { len: count(c), rings: r, maxH: tall, view, part }));
 	});
 	box.append(rows);
 	const all = [].concat(...on.map(c => layersOf(c).map(g => [c, g]))), only = mark ? [] : all.filter(([c, g]) => pins.includes(pinKey(c.host, LSUI.segName(g))));
 	(only.length ? only : all).forEach(([c, g]) => {
 		const d = rows.appendChild(mk('div')), n = d.appendChild(mk('span', '', LSUI.segName(g))), cv = d.appendChild(mk('canvas'));
-		live.push(LSLive.attach(cv, c.host, { mode: 'strip', len: count(c), from: g.start, to: g.stop, stripH: 14 }));
+		live.push(LSLive.attach(cv, c.host, { mode: 'strip', len: count(c), from: g.start, to: g.stop, stripH: 14, part }));
 		names.push([n, c.host, LSUI.segName(g)]);
 	});
 	live.forEach(s => { if (over && s.canvas) s.over = (i, col) => over(s.host, i, col); });
@@ -4059,13 +4061,14 @@ function tlShow(on) {
 	if (songSaveT) songSave();
 	history.replaceState(history.state, '', location.pathname);
 	navSay();
+	mixBar();
 	renderBoard();
 }
 const navSay = () => gId('nav').querySelectorAll('button').forEach(b => { const on = b.dataset.go === (tlOpen ? 'time' : 'play'); b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
 function tlDraw() {
 	const box = gId('tl'), s = nowSong();
 	box.innerHTML = `<div class="line" id="tlHead"><label id="tlSong"><i class="art"></i><span><b></b><small></small></span><select id="tlWho" aria-label="Song"></select></label><button class="round" data-t="play" aria-label="Play"></button><button class="icon" data-t="lay" data-lay aria-label="What is seen on the lights">${EYE}</button><button class="icon" data-t="tune" aria-label="Tempo, grid and sound delay">⋯</button></div>
-		<div id="tlTune"><div id="tlTabs"><button data-tab="beat">Beat</button><button data-tab="song">Song</button><button data-tab="late">Delay</button></div><div data-g="beat"><div class="line"><button id="tlTap"><b></b><span></span></button><button data-t="ear">Listen</button><button data-t="half" aria-label="Half the tempo">½</button><button data-t="twice" aria-label="Twice the tempo">×2</button></div>
+		<div id="tlMix"></div><div id="tlTune"><div id="tlTabs"><button data-tab="beat">Beat</button><button data-tab="song">Song</button><button data-tab="late">Delay</button></div><div data-g="beat"><div class="line"><button id="tlTap"><b></b><span></span></button><button data-t="ear">Listen</button><button data-t="half" aria-label="Half the tempo">½</button><button data-t="twice" aria-label="Twice the tempo">×2</button></div>
 		<div class="line"><button class="icon" data-t="left" aria-label="Move the grid earlier">‹</button><span class="cap">Grid</span><button class="icon" data-t="right" aria-label="Move the grid later">›</button><button data-t="one" style="flex:1 1 0">This is 1</button><button data-t="on">Auto</button></div>
 		<div class="line"><select id="tlSnap" aria-label="Blocks snap to" style="flex:1 1 0">${SNAPS.slice(1).map(([v, n]) => `<option value="${v}">Snap ${n}</option>`).join('')}</select><span class="cap">Zoom</span><button class="icon" data-t="out" aria-label="Show more">−</button><button class="icon" data-t="in" aria-label="Show less">+</button></div>
 		<div class="line" id="tlLoop"><span class="cap">Loop, bars</span><div class="chips"></div></div></div>
@@ -4291,15 +4294,23 @@ const offOf = q => (q.o || 0) * nowSong().bpm / 60000; // the offset of a row in
 const gripX = (v, W, o) => { const e = xOf(LSTime.endOf(v) + o); return e < W + 2 ? Math.min(e + TL_GRIP, W - 15) : e + TL_GRIP; };
 function rbox(x, a, y, w, h, r) { x.beginPath(); if (x.roundRect) x.roundRect(a, y, w, h, Math.min(r, w / 2)); else x.rect(a, y, w, h); }
 let tlLive = null; // the lights at the top: {box, key, stop}
+// everything on the lights, at the top of Play and of the Timeline; what is below shows only what that page makes
+const mixList = () => hosts.map(h => conns[h]).filter(c => c && c.segs && c.info && c.info.leds && c.info.leds.count).map(c => ({ host: c.host, name: c.info.name || c.host, len: c.info.leds.count, pieces: piecesOf(c.segs, c.info.leds.count) }));
+function mixBar() {
+	const box = gId('mix'), was = box.hidden;
+	LSEye.bar(box, tlOpen ? [] : mixList());
+	if (was !== box.hidden && !tlOpen && board && !editing) renderBoard(); // it takes some of the height
+}
 function tlLights() {
 	const box = gId('tlView'), key = viewKey();
+	LSEye.bar(gId('tlMix'), mixList());
 	if (tlLive && tlLive.box === box && tlLive.key === key) return;
 	if (tlLive) tlLive.stop();
-	tlLive = Object.assign(lightView(box), { box, key });
+	tlLive = Object.assign(lightView(box, null, null, 't'), { box, key });
 	box.dataset.lay = ''; box.onclick = layOpen;
 }
 function tlFrame() {
-	if (!tlOpen) { if (tlLive) { tlLive.stop(); tlLive = null; } return; }
+	if (!tlOpen) { if (tlLive) { tlLive.stop(); tlLive = null; } if (gId('tlMix')) LSEye.bar(gId('tlMix'), []); return; }
 	requestAnimationFrame(tlFrame);
 	tlLights();
 	const s = nowSong(), c = gId('tlC');

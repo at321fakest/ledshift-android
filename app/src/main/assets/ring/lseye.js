@@ -6,6 +6,7 @@
 	are left out, lay: names of layers that are left out}}}. Left out is not stopped: a sequence stays on its beat, and it follows the brightness of a layer that is
 	left out. The order is kept in /lsmix.json for the next start. A controller with older firmware sends no mix: there layers and sequences are
 	switched off themselves, and the order stays as it is.
+	LSEye.bar(box, list): the preview at the top of a page, with everything that is on the lights; what is below it shows only what the page itself makes.
 	LSEye.off(k): is part k off, for the page that would play it; kept in this phone, as it is asked for every hit.
 */
 (function (root, factory) {
@@ -46,7 +47,39 @@
 .lseye .no > .r:first-child > *:not(.t):not(.grab), .lseye .r.no > *:not(.t) { opacity: .45; } .lseye .part.drag { position: relative; z-index: 2; box-shadow: 0 6px 20px #000; }
 .lseye .t { position: relative; width: 46px; min-height: 26px; height: 26px; border-radius: 13px; background: var(--s2); border: 1px solid var(--line); } .lseye .t::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--mut); transition: left .15s; } .lseye .t[aria-checked=true] { background: var(--acc); border-color: var(--acc); } .lseye .t[aria-checked=true]::after { left: 23px; background: var(--on-acc); }
 .lseye p { margin: 8px 0 0; font-size: 12px; color: var(--mut); } .lseye h4 { margin: 8px 0 0 32px; font-size: 12px; font-weight: 600; color: var(--mut); }
-.lseye .pin { width: 34px; display: grid; place-items: center; color: var(--mut); } .lseye .pin[aria-pressed=true] { color: var(--acc); } .lseye .pin[aria-pressed=true] svg { fill: currentColor; }`;
+.lseye .pin { width: 34px; display: grid; place-items: center; color: var(--mut); } .lseye .pin[aria-pressed=true] { color: var(--acc); } .lseye .pin[aria-pressed=true] svg { fill: currentColor; }
+.lsall { display: flex; gap: 10px; box-sizing: border-box; height: 58px; padding: 7px 8px; border: 1px solid var(--s2); border-radius: 16px; background: var(--s1); } .lsall[hidden] { display: none; } .lsall > div { flex: 1 1 0; min-width: 84px; } .lsall canvas { display: block; width: 100%; height: 22px; background: none; }
+.lsall .names { position: relative; height: 18px; } .lsall .names span { position: absolute; top: 2px; box-sizing: border-box; padding: 0 3px; border: solid color-mix(in srgb, var(--tx) 45%, transparent); border-width: 2px 1px 0; border-image: linear-gradient(color-mix(in srgb, var(--tx) 45%, transparent) 6px, transparent 6px) 1; color: var(--mut); font-size: 10px; line-height: 15px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }`;
+	const css = () => { if (!document.getElementById('lseyeCss')) { const s = mk('style'); s.id = 'lseyeCss'; s.textContent = CSS; document.head.appendChild(s); } };
+	/*
+		list: [{host, name, len, pieces: [[first LED, end, name], ...]}], a strip for each controller next to each other. Under a single one are the
+		names of its layers, under several those of the controllers. The same list again does nothing; an empty one ends it.
+	*/
+	function bar(box, list) {
+		const key = JSON.stringify(list);
+		if (box._key === key) return;
+		css();
+		bars.add(box);
+		bars.forEach(b => { if (b === box || !b.isConnected) { (b._live || []).forEach(l => l.stop()); b._live = []; if (b !== box) bars.delete(b); } }); // also those of a page that was drawn anew
+		box._key = key; box.innerHTML = '';
+		box.classList.add('lsall');
+		box.hidden = !list.length;
+		list.forEach(h => {
+			const d = box.appendChild(mk('div')), cv = d.appendChild(mk('canvas')), names = d.appendChild(mk('div', 'names')), at = i => `calc(${BAR_PAD}px + (100% - ${2 * BAR_PAD}px) * ${i / h.len})`;
+			d.style.flexGrow = h.len;
+			cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'Everything on ' + h.name);
+			let end = 0;
+			(list.length > 1 || !h.pieces.length ? [[0, h.len, h.name]] : h.pieces).forEach(([a, b, name]) => {
+				if (a < end) return; // lies over the one before
+				end = b;
+				const s = names.appendChild(mk('span', '', name));
+				s.style.left = at(a); s.style.width = `calc((100% - ${2 * BAR_PAD}px) * ${(b - a) / h.len})`;
+			});
+			box._live.push(LSLive.attach(cv, h.host, { mode: 'strip', len: h.len, stripH: 22 }));
+		});
+	}
+	const bars = new Set();
+	const BAR_PAD = 8; // the space of a strip at its sides (lslive.js)
 	const mk = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 	const svg = k => { const i = mk('span'); i.innerHTML = '<svg viewBox="0 0 24 24">' + ICONS[k] + '</svg>'; return i; };
 	function close() { if (!pop) return; clearInterval(pop.t); pop.live.forEach(l => l.stop()); pop.el.remove(); pop = null; }
@@ -60,7 +93,7 @@
 	*/
 	async function toggle(o) {
 		if (pop) { close(); return; }
-		if (!document.getElementById('lseyeCss')) { const s = mk('style'); s.id = 'lseyeCss'; s.textContent = CSS; document.head.appendChild(s); }
+		css();
 		const el = (o.into || document.body).appendChild(mk('div', 'lseye' + (o.into ? ' in' : ''))), me = pop = { el, live: [], t: 0, stays: !!o.into };
 		if (o.into && open1.l == null) open1.l = true;
 		el.setAttribute('role', o.into ? 'group' : 'dialog'); el.setAttribute('aria-label', 'What is seen on the lights');
@@ -120,7 +153,7 @@
 						const l = LSUI.segName(g), on = layIs(h, g), r = box.appendChild(mk('div', 'r' + (on ? '' : ' no'))), cv = mk('canvas'), pin = o.pin && o.pin(h.host, l);
 						r.append(mk('span', '', l), cv, sw(on, l, v => { layTo(h, g, v); if (o.changed) o.changed(); draw(); }));
 						r.appendChild(pin || mk('span'));
-						if (typeof LSLive !== 'undefined') me.live.push(LSLive.attach(cv, h.host, { mode: 'strip', len: h.leds, from: g.start, to: g.stop, stripH: 14 }));
+						if (typeof LSLive !== 'undefined') me.live.push(LSLive.attach(cv, h.host, { mode: 'strip', len: h.leds, from: g.start, to: g.stop, stripH: 14, part: 'l' }));
 					});
 				} else if (seqs(h).length > 1 && (!many || h === list[0] || !h.sq.ld)) {
 					if (many && !h.sq.ld) box.appendChild(mk('h4', '', h.name));
@@ -189,6 +222,6 @@
 		if (pop === me && !list.length) { el.appendChild(mk('p', '', 'No controller answers.')); if (o.drawn) o.drawn(); }
 		me.t = setInterval(look, LOOK_MS);
 	}
-	return { read, flip, only, moved, PLAIN, off, note: m => { if (m) note(read(m).off); }, toggle, close, isOpen: () => !!pop };
+	return { read, flip, only, moved, PLAIN, off, note: m => { if (m) note(read(m).off); }, toggle, close, bar, isOpen: () => !!pop };
 });
 // AI: end

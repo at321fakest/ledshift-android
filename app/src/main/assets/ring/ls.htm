@@ -360,7 +360,8 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 #seqIn .top > div { flex-grow: 1; min-width: 0; }
 #seqIn canvas.live { width: 100%; background: none; }
 /* the preview stays in sight while the settings under it scroll */
-#seqView { position: sticky; top: 0; z-index: 3; margin: 0 -16px; padding: 4px 16px 8px; background: var(--bg); border-bottom: 1px solid var(--cb); }
+#seqMix { position: sticky; top: 0; z-index: 4; flex-shrink: 0; margin: 0 -4px; box-shadow: 0 0 0 4px var(--bg); }
+#seqView { position: sticky; top: 58px; z-index: 3; margin: 0 -16px; padding: 4px 16px 8px; background: var(--bg); border-bottom: 1px solid var(--cb); }
 #seqPats { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 16px; }
 #seqPats button { flex: none; min-height: 40px; border-radius: 20px; padding: 0 14px; font-size: 13px; }
 #seqGrid { display: grid; gap: 6px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
@@ -1193,7 +1194,7 @@ function updRows() {
 		looks(o, h === cur ? curGroup() : '').forEach(g => {
 			const top = LSUI.maskOf(g, o.state.seg) || g, strip = !(g.stopY > 1), mid = strip ? el('canvas') : el('span');
 			line(segName(g), h === cur ? () => { openLayers[cur] = curSeg = g.id; setFull(true); updLayers(); } : e => { setFull(true); openOther(h, g.id, e.currentTarget); }, mid, g.on, on => { g.on = top.on = on; send(h, { seg: LSUI.spread([{ id: g.id, on }], o.state.seg) }); if (h !== cur) o.shown = otherSig(h); });
-			if (strip) rowLive.push(LSLive.attach(mid, h, { mode: 'strip', len: ledCount(o), from: g.start, to: g.stop, stripH: 16 }));
+			if (strip) rowLive.push(LSLive.attach(mid, h, { mode: 'strip', len: ledCount(o), from: g.start, to: g.stop, stripH: 16, part: 'l' }));
 		});
 	});
 	fitStage(); // the lines take room from the lights
@@ -1759,7 +1760,7 @@ function otherHost(box, h) {
 		card.querySelector('.sw input').onchange = e => { const on = e.target.checked, m = LSUI.maskOf(g, c.state.seg); g.on = on; if (m) m.on = on; send(h, { seg: LSUI.spread([{ id: g.id, on }], c.state.seg) }); c.shown = otherSig(h); };
 		card.onclick = e => { if (!e.target.closest('.sw')) openOther(h, g.id, card); };
 		box.appendChild(card);
-		if (!(g.stopY > 1)) layerLive.push(LSLive.attach(card.querySelector('canvas'), h, { mode: 'strip', len: ledCount(c), from: g.start, to: g.stop, stripH: 18 }));
+		if (!(g.stopY > 1)) layerLive.push(LSLive.attach(card.querySelector('canvas'), h, { mode: 'strip', len: ledCount(c), from: g.start, to: g.stop, stripH: 18, part: 'l' }));
 		else card.querySelector('canvas').remove();
 	});
 }
@@ -3229,7 +3230,7 @@ function layerCard(L, open) {
 	if (!(g.stopY > 1)) { // a part of a matrix has no place on a strip
 		const cv = el('canvas', 'live');
 		card.appendChild(cv);
-		layerLive.push(LSLive.attach(cv, cur, { mode: 'strip', len: ledCount(ctl[cur]), from: g.start, to: g.stop, stripH: 18 }));
+		layerLive.push(LSLive.attach(cv, cur, { mode: 'strip', len: ledCount(ctl[cur]), from: g.start, to: g.stop, stripH: 18, part: 'l' }));
 		LSLive.paint(layerLive[layerLive.length - 1], paintOpts({ scroll: true }));
 	}
 	if (!open || L.wait) return card;
@@ -4014,7 +4015,7 @@ function updCue() {
 	gId('fxFav').textContent = fav ? '★' : '☆';
 	gId('fxFav').classList.toggle('on', fav);
 	// the live layer shows the real lights; a cued effect plays its recording
-	if (isLive && !cueLive) cueLive = LSLive.attach(gId('fxCueCv'), cur, { mode: 'strip', len: ledCount(ctl[cur]), stripH: 44 });
+	if (isLive && !cueLive) cueLive = LSLive.attach(gId('fxCueCv'), cur, { mode: 'strip', len: ledCount(ctl[cur]), stripH: 44, part: 'l' });
 	if (!isLive && cueLive) { cueLive.stop(); cueLive = null; }
 	if (!isLive) LSFX.draw(gId('fxCueCv'), recd || null, fxData ? fxData.dots : 32, 0, fxTint(cueFx));
 }
@@ -4316,6 +4317,7 @@ function drawSeq() {
 	if (seqLive) { seqLive.forEach(l => l.stop()); seqLive = null; }
 	box.innerHTML = `<div class="top">
 		<div><input id="seqName" maxlength="32" aria-label="Name of the sequence" value="${esc(seqTitle(seqAll, seqI))}"><div class="mut" id="seqHint"></div></div><button class="icon" data-a="eye" data-lay aria-label="What is seen on the lights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="width:22px;height:22px"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button><button data-a="play"></button></div>
+		<div id="seqMix"></div>
 		<div id="seqSaved"></div>
 		<div id="seqAllBox"></div>
 		${all.length > 1 ? `<div class="modes" id="seqWho"><button data-w="0">${esc(hostName(cur))}</button><button data-w="1">All controllers</button></div>` : ''}
@@ -4337,8 +4339,10 @@ function drawSeq() {
 	gId('seqName').onchange = e => { seq.nm = e.target.value.trim().slice(0, 32); e.target.value = seqTitle(seqAll, seqI); seqSend(['nm']); };
 	gId('seqName').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 	const cvs = box.querySelectorAll('#seqView canvas'), tall = Math.max(120, Math.min(210, innerHeight * 0.24));
-	if (LSLive.isPlaced()) { const v = gId('seqView'); v.innerHTML = '<div></div>'; seqLive = [LSLive.scene(v.firstChild, placeList(shown), { maxH: tall, view: LSUI.get().bgView })]; }
-	else seqLive = shown.map((h, i) => LSLive.attach(cvs[i], h, { len: ledCount(ctl[h]), maxH: shown.length > 1 ? tall * 0.7 : tall, stripH: 34, rings: seqRings(ctl[h]) && seqRings(ctl[h]).length > 2 ? seqRings(ctl[h]) : h === cur ? rings : null, view: LSUI.get().bgView }));
+	if (LSLive.isPlaced()) { const v = gId('seqView'); v.innerHTML = '<div></div>'; seqLive = [LSLive.scene(v.firstChild, placeList(shown), { maxH: tall, view: LSUI.get().bgView, part: 's' })]; }
+	else seqLive = shown.map((h, i) => LSLive.attach(cvs[i], h, { len: ledCount(ctl[h]), maxH: shown.length > 1 ? tall * 0.7 : tall, stripH: 34, rings: seqRings(ctl[h]) && seqRings(ctl[h]).length > 2 ? seqRings(ctl[h]) : h === cur ? rings : null, view: LSUI.get().bgView, part: 's' }));
+	LSEye.bar(gId('seqMix'), shown.map(h => ({ host: h, name: hostName(h), len: ledCount(ctl[h]), pieces: stripPieces(ctl[h]).map(g => [g.start, g.stop, segName(g)]) })));
+	seqLive.push({ stop: ((b) => () => LSEye.bar(b, []))(gId('seqMix')) });
 	if (gId('seqWho')) gId('seqWho').querySelectorAll('button').forEach(b => { b.classList.toggle('on', !!+b.dataset.w === seqWide); b.onclick = () => setSeqWide(!!+b.dataset.w); });
 	const act = (a, fn) => { box.querySelector(`[data-a=${a}]`).onclick = fn; };
 	act('eye', eyeOpen);
