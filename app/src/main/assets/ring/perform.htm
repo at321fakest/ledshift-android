@@ -224,6 +224,7 @@ body.editing #dock { display: flex; }
 .fades { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; font-size: 13px; color: var(--mut); }
 .fades.col { grid-template-columns: auto 1fr 1fr; }
 .fades.sweep .swatch { grid-row: span 2; height: 100%; min-height: 68px; } .fades.five .swatch { grid-row: span 3; height: 144px; }
+.fades.many { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .fades.sweep.many .swatch { grid-row: auto; grid-column: 1 / -1; width: 100%; height: 44px; min-height: 0; margin-bottom: 6px; }
 .fades > div { min-width: 0; }
 .fades .cap { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .fades .cap input { width: 58px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--s1); padding: 0 6px; font-size: 16px; color: var(--tx); text-align: right; }
@@ -2346,7 +2347,7 @@ function tintPick(o, say, before, after, hit) {
 */
 const HIT_MODES = { Color: { k: 'c', m: [['ramp', 'Ramp'], ['noise', 'Noise'], ['solid', 'Solid'], ['bright', 'Level'], ['fade', 'Fade']] }, Brightness: { k: 'b', m: [['solid', 'Solid'], ['ramp', 'Ramp'], ['noise', 'Noise']] }, Fade: { k: 'f', m: [] } };
 // key: name, lowest, highest, bend (more of the slider for low values), as % of
-const HIT_KEYS = { gs: ['Gradient speed', 0.25, 8, 2, 1], val: ['Value %', 0, 1, 1, 100], rep: ['Repeat', 0.25, 16, 2, 1], sc: ['Scale', 0.5, 20, 2, 1], ph: ['Phase', 0, 1, 1, 1], step: ['Phase per hit', 0, 1, 1, 1], spd: ['Speed', -2, 2, 1, 1], k: ['Contrast', 0, 6, 2, 1], off: ['Offset', -1, 1, 1, 1], h: ['Start hold s', 0, 3, 2, 1], t: ['Start fade s', 0.02, 5, 2, 1], out: ['Decay s', 0, FADE_MAX, 2, 1], in: ['Attack s', 0, FADE_MAX, 2, 1], vt: ['Var. attack %', 0, 1, 1, 100], va: ['Var. decay %', 0, 1, 1, 100] };
+const HIT_KEYS = { gs: ['Gradient speed', 0.25, 8, 2, 1], val: ['Value (%)', 0, 1, 1, 100], rep: ['Repeat', 0.25, 16, 2, 1], sc: ['Scale', 0.5, 20, 2, 1], ph: ['Phase', 0, 1, 1, 1], step: ['Phase per hit', 0, 1, 1, 1], spd: ['Speed', -2, 2, 1, 1], k: ['Contrast', 0, 6, 2, 1], off: ['Offset', -1, 1, 1, 1], h: ['Start hold (sec)', 0, 3, 2, 1], t: ['Start fade (sec)', 0.02, 5, 2, 1], out: ['Decay (sec)', 0, FADE_MAX, 2, 1], in: ['Attack (sec)', 0, FADE_MAX, 2, 1], vt: ['Var. attack (%)', 0, 1, 1, 100], va: ['Var. decay (%)', 0, 1, 1, 100] };
 const HIT_SAY = { ramp: 'The gradient lies along the light', noise: 'Soft blobs of the gradient', solid: 'One color for all; each hit moves on by Phase per hit', fade: 'Each LED goes through the gradient as it fades. Speed 4 runs through all the colors in the first quarter of the decay; then Hold keeps the last one, Repeat starts over and Mirror goes back and forth', bright: 'Dark parts take the start of the gradient, bright ones its end' };
 let hitTab = 'Color';
 function hitPick(o, say, before, after) {
@@ -2448,7 +2449,7 @@ function hitPick(o, say, before, after) {
 }
 const hasFades = w => w.type === 'button' && (w.action ? !!(ACTIONS[w.action] || {}).held : (w.maps || []).some(m => !specOf(m).sw));
 function fadeRow(w, edit, tinted) {
-	const tint = w.action && ACTIONS[w.action].color, d = mk('div', 'fades' + (tint ? ' col' : '') + (w.action && (ACTIONS[w.action].sweep || ACTIONS[w.action].pop) ? ' sweep' + (w.action !== 'wipe' ? ' five' : '') : ''));
+	const tint = w.action && ACTIONS[w.action].color, d = mk('div', 'fades' + (tint ? ' col' : '') + (w.action && (ACTIONS[w.action].sweep || ACTIONS[w.action].pop) ? ' sweep' + (ACTIONS[w.action].pop ? ' many' : w.action !== 'wipe' ? ' five' : '') : ''));
 	let shown = d; // the row is drawn anew, as the sheet of the color has the decay too
 	if (tint) d.appendChild(tintBtn(w, 'Color', edit, tinted || (() => { saveBoard(false); drawW(w); if (shown.isConnected) { const n = fadeRow(w, edit, tinted); shown.replaceWith(n); shown = n; } }), w.action === 'flash'));
 	const time = { lo: 0, hi: FADE_MAX, def: 0, unit: 1, to: x => x * x * FADE_MAX, of: v => Math.sqrt(v / FADE_MAX) };
@@ -2458,8 +2459,8 @@ function fadeRow(w, edit, tinted) {
 	const run = { lo: RUN.lo, hi: RUN.hi, def: w.auto ? 0 : RUN.def, unit: 1, to: x => x * x * RUN.hi, of: v => Math.sqrt(v / RUN.hi) }, tail = Object.assign({ unit: 100, to: x => TAIL.lo + (TAIL.hi - TAIL.lo) * x, of: v => (v - TAIL.lo) / (TAIL.hi - TAIL.lo) }, TAIL);
 	const glow = w.action && ACTIONS[w.action].glow && GLOW[w.action], pct = def => ({ lo: 0, hi: 1, def, unit: 100, to: x => x, of: v => v });
 	const sec = (def, hi) => ({ lo: 0, hi, def, unit: 1, to: x => x * x * hi, of: v => Math.sqrt(v / hi) });
-	(w.action === 'burst' ? [['size', 'Size %', { lo: 0.02, hi: 1, def: BURST.size, unit: 100, to: x => 0.02 + 0.98 * x * x, of: v => Math.sqrt((v - 0.02) / 0.98) }], ['num', 'How many', { lo: 1, hi: LSSeq.MAX_BURST, def: BURST.num, unit: 1, to: x => 1 + Math.round(x * (LSSeq.MAX_BURST - 1)), of: v => (v - 1) / (LSSeq.MAX_BURST - 1) }],
-		['run', 'Spread s', sec(BURST.run, 2)], ['out', 'Decay s', sec(BURST.out, FADE_MAX)], ['va', 'Var. decay %', pct(BURST.va)], w.pal ? ['gs', 'Gradient speed', { lo: 0.25, hi: 8, def: BURST.gs, unit: 1, to: x => 0.25 + 7.75 * x * x, of: v => Math.sqrt((v - 0.25) / 7.75) }] : null, w.head === '' ? null : ['sh', 'Start hold s', sec(BURST.sh, 2)], w.head === '' ? null : ['sf', 'Start fade s', sec(BURST.sf, 2)], w.from == null || w.from === '' ? null : ['from', 'Place %', pct(0)]].filter(Boolean) : sweep ? [['run', 'Time s', run], ...(w.action === 'comet' ? [['tail', 'Tail %', tail], ['va', 'Var. decay %', { lo: 0, hi: 1, def: 0, unit: 100, to: x => x, of: v => v }], ['dim', 'Head fade %', { lo: 0, hi: 1, def: 0, unit: 100, to: x => x, of: v => v }]] : [['out', 'Decay s', time]]), ['from', 'Start %', { lo: 0, hi: 1, def: fromOf(w), unit: 100, to: x => x, of: v => v }]] : [['in', 'Attack s', time], ['out', 'Decay s', time]]).concat(glow ? [['hz', w.bpm ? 'BPM' : 'Speed Hz', { lo: 0, hi: glow.hi, def: w.auto && w.action === 'breathe' ? 0 : glow.hz, unit: w.bpm ? 60 : 1, to: x => x * x * glow.hi, of: v => Math.sqrt(v / glow.hi) }], w.action === 'breathe' ? ['dim', 'Depth %', pct(1)] : ['duty', 'Amount %', pct(glow.much)]] : strobe ? [['hz', w.bpm ? 'BPM' : 'Speed Hz', rate], ['duty', 'Lit %', lit]] : []).forEach(([k, n, q]) => {
+	(w.action === 'burst' ? [['size', 'Size (%)', { lo: 0.02, hi: 1, def: BURST.size, unit: 100, to: x => 0.02 + 0.98 * x * x, of: v => Math.sqrt((v - 0.02) / 0.98) }], ['num', 'How many', { lo: 1, hi: LSSeq.MAX_BURST, def: BURST.num, unit: 1, to: x => 1 + Math.round(x * (LSSeq.MAX_BURST - 1)), of: v => (v - 1) / (LSSeq.MAX_BURST - 1) }],
+		['run', 'Spread (sec)', sec(BURST.run, 2)], ['out', 'Decay (sec)', sec(BURST.out, FADE_MAX)], ['va', 'Var. decay (%)', pct(BURST.va)], w.pal ? ['gs', 'Gradient speed', { lo: 0.25, hi: 8, def: BURST.gs, unit: 1, to: x => 0.25 + 7.75 * x * x, of: v => Math.sqrt((v - 0.25) / 7.75) }] : null, w.head === '' ? null : ['sh', 'Start hold (sec)', sec(BURST.sh, 2)], w.head === '' ? null : ['sf', 'Start fade (sec)', sec(BURST.sf, 2)], w.from == null || w.from === '' ? null : ['from', 'Place (%)', pct(0)]].filter(Boolean) : sweep ? [['run', 'Time (sec)', run], ...(w.action === 'comet' ? [['tail', 'Tail (%)', tail], ['va', 'Var. decay (%)', { lo: 0, hi: 1, def: 0, unit: 100, to: x => x, of: v => v }], ['dim', 'Head fade (%)', { lo: 0, hi: 1, def: 0, unit: 100, to: x => x, of: v => v }]] : [['out', 'Decay (sec)', time]]), ['from', 'Start (%)', { lo: 0, hi: 1, def: fromOf(w), unit: 100, to: x => x, of: v => v }]] : [['in', 'Attack (sec)', time], ['out', 'Decay (sec)', time]]).concat(glow ? [['hz', w.bpm ? 'BPM' : 'Speed (Hz)', { lo: 0, hi: glow.hi, def: w.auto && w.action === 'breathe' ? 0 : glow.hz, unit: w.bpm ? 60 : 1, to: x => x * x * glow.hi, of: v => Math.sqrt(v / glow.hi) }], w.action === 'breathe' ? ['dim', 'Depth (%)', pct(1)] : ['duty', 'Amount (%)', pct(glow.much)]] : strobe ? [['hz', w.bpm ? 'BPM' : 'Speed (Hz)', rate], ['duty', 'Lit (%)', lit]] : []).forEach(([k, n, q]) => {
 		if (k === 'hz') {
 			const u = d.appendChild(mk('button', 'unit', w.bpm ? 'BPM' : 'Hz'));
 			u.setAttribute('aria-label', 'Speed in Hz or BPM');
@@ -3644,7 +3645,7 @@ function flowFields(body, v, many, draw) {
 	body.appendChild(bar); palPaint(bar, v.pal);
 	const d = body.appendChild(mk('div', 'fades')), box = d.appendChild(mk('div')), cap = box.appendChild(mk('div', 'cap')), i = mk('input'), r = box.appendChild(mk('input')), say = () => { i.value = Math.round(v.off * 100); };
 	d.style.gridTemplateColumns = '1fr';
-	cap.append(mk('span', '', many ? 'Offset between rows %' : 'Offset %'), i);
+	cap.append(mk('span', '', many ? 'Offset between rows (%)' : 'Offset (%)'), i);
 	i.type = 'number'; i.min = 0; i.max = 100; r.type = 'range'; r.min = 0; r.max = 1; r.step = 0.01; r.value = v.off; [i, r].forEach(x => x.setAttribute('aria-label', 'Offset in the gradient'));
 	r.oninput = () => { v.off = +r.value; say(); }; i.onchange = () => { v.off = clamp((parseFloat(i.value) || 0) / 100, 0, 1); r.value = v.off; say(); };
 	say();

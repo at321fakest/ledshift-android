@@ -927,18 +927,18 @@ function drawPaintVals() {
 	cols.append(gb, flip);
 	if (rip) box.append(valueRow({ label: 'Rings', lo: 1, hi: 8, digits: 0 }, () => pt().rn, v => put('rn', v)),
 		valueRow({ label: 'Speed', lo: 0.1, hi: 3, digits: 2, bend: 2 }, () => pt().rs, v => put('rs', v)),
-		valueRow({ label: 'Reach %', lo: 5, hi: 100, unit: 100, digits: 0 }, () => pt().rr, v => put('rr', v)));
+		valueRow({ label: 'Reach (%)', lo: 5, hi: 100, unit: 100, digits: 0 }, () => pt().rr, v => put('rr', v)));
 	if (id >= 0 || rip) box.append(cols);
-	if (id >= 0) box.append(valueRow({ label: 'Cycle /s', lo: 0, hi: 2, digits: 2, bend: 2 }, () => pt().cy, v => put('cy', v)));
-	if (both || (rip && id >= 0)) box.append(valueRow({ label: 'White %', lo: rip ? 0 : 1, hi: 100, unit: 100, digits: 0 }, () => pt().wh, v => { put('wh', v); if (v > 0) paintWh = pt().wh; }),
-		valueRow({ label: 'Falloff %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().wf, v => put('wf', v)));
+	if (id >= 0) box.append(valueRow({ label: 'Cycles (/sec)', lo: 0, hi: 2, digits: 2, bend: 2 }, () => pt().cy, v => put('cy', v)));
+	if (both || (rip && id >= 0)) box.append(valueRow({ label: 'White (%)', lo: rip ? 0 : 1, hi: 100, unit: 100, digits: 0 }, () => pt().wh, v => { put('wh', v); if (v > 0) paintWh = pt().wh; }),
+		valueRow({ label: 'Falloff (%)', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().wf, v => put('wf', v)));
 	if (!rip) box.append(valueRow({ label: 'Size', lo: LSLive.BRUSH[0], hi: LSLive.BRUSH[1], digits: 0 }, () => LSLive.brush(), v => { LSLive.brush(v); [pinLive].concat(pinMore).forEach(l => { if (l && l.showBrush) l.showBrush(); }); }));
-	box.append(valueRow({ label: 'Blast %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => LSLive.blast(), v => { LSLive.blast(v); note(); }),
-		valueRow({ label: 'Fade s', lo: rip ? 0.1 : 0, hi: 10, digits: 1, bend: 2 }, () => pt().fa, v => put('fa', v)),
-		valueRow({ label: 'Decay %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().de, v => put('de', v)),
-		valueRow({ label: 'Var. decay %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().va, v => put('va', v)),
-		valueRow({ label: 'Spread %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().sp, v => put('sp', v)));
-	if (pt().vb != null) box.append(valueRow({ label: 'Var. bright %', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().vb, v => put('vb', v))); // since firmware build 113
+	box.append(valueRow({ label: 'Blast (%)', lo: 0, hi: 100, unit: 100, digits: 0 }, () => LSLive.blast(), v => { LSLive.blast(v); note(); }),
+		valueRow({ label: 'Fade (sec)', lo: rip ? 0.1 : 0, hi: 10, digits: 1, bend: 2 }, () => pt().fa, v => put('fa', v)),
+		valueRow({ label: 'Decay (%)', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().de, v => put('de', v)),
+		valueRow({ label: 'Var. decay (%)', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().va, v => put('va', v)),
+		valueRow({ label: 'Spread (%)', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().sp, v => put('sp', v)));
+	if (pt().vb != null) box.append(valueRow({ label: 'Var. bright (%)', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().vb, v => put('vb', v))); // since firmware build 113
 	if (seqRings(ctl[cur])) {
 		const lp = el('label', 'line', '<span class="grow">Closed rings<span class="mut" style="display:block">Paint flows on where a ring starts and ends</span></span><span class="sw"><input type="checkbox"><span></span></span>'), sw = lp.querySelector('input');
 		sw.checked = !!pt().lp;
@@ -1082,8 +1082,8 @@ function drawPlace() {
 	const at = () => LSPlace.box(placeSel()), go = (dx, dy, turn, times) => LSPlace.change(placeSel(), at(), dx, dy, turn, times);
 	row({ label: 'X', lo: -400, hi: 400, unit: 100, digits: 0 }, () => at().x, v => go(v - at().x, 0, 0, 1));
 	row({ label: 'Y', lo: -400, hi: 400, unit: 100, digits: 0 }, () => at().y, v => go(0, v - at().y, 0, 1));
-	row({ label: 'Scale %', lo: 5, hi: 400, unit: 100, digits: 0, bend: 2 }, () => it.s, v => go(0, 0, 0, v / it.s));
-	row({ label: 'Rotation °', lo: -180, hi: 180, digits: 0 }, () => it.r, v => go(0, 0, v - it.r, 1));
+	row({ label: 'Scale (%)', lo: 5, hi: 400, unit: 100, digits: 0, bend: 2 }, () => it.s, v => go(0, 0, 0, v / it.s));
+	row({ label: 'Rotation (°)', lo: -180, hi: 180, digits: 0 }, () => it.r, v => go(0, 0, v - it.r, 1));
 	const same = items.every(i => i.f === it.f) ? it.f : '', sh = el('div', 'pick', `<span>Shape</span><select><option value="">As it was</option><option value="ring">Ring</option><option value="line">Line</option></select>`), sel = sh.querySelector('select');
 	sel.value = same;
 	sel.onchange = () => { placeNote(); placeSel().forEach(i => LSPlace.shape(i, sel.value)); stageScene.redo(); drawGizmo(); };
@@ -3249,7 +3249,7 @@ function layerCard(L, open) {
 		}
 		card.appendChild(acts);
 	}
-	const foot = el('div', 'sbody lfoot', `<div class="slider"><span>Opacity %</span><input type="range" min="1" max="255"></div>
+	const foot = el('div', 'sbody lfoot', `<div class="slider"><span>Opacity (%)</span><input type="range" min="1" max="255"></div>
 		<div class="pairbtns"><button data-a="fxs">Layer looks</button></div><div class="pairbtns"><button data-a="ren">Rename</button><button data-a="copy">Copy to…</button><button data-a="split">Split…</button></div>`);
 	let usesPal = L.steps.some(x => x.t === 'effect') || !L.steps.some(LSStack.coloured); // is anything drawn with the layer's gradient
 	eachColour(L.steps, x => { if (x.pal < 0) usesPal = true; });
@@ -4404,7 +4404,7 @@ function drawSeqTop() {
 	gId('seqBlNote').textContent = ['A beat covers what the layer plays.', 'The beat lies over the layer. Black is see-through.', 'The beat adds its light to the layer.', 'The brighter of the two shows.', 'The layer in the color of the beat. Dark parts stay dark.'][seq.bl];
 	const bs = gId('seqBs');
 	bs.innerHTML = '';
-	if (seq.bl) bs.appendChild(valueRow({ label: 'Opacity %', lo: 0, hi: 100, unit: 100, digits: 0, bend: 1 }, () => seq.bs, v => { seq.bs = v; seqSend(['bs']); }));
+	if (seq.bl) bs.appendChild(valueRow({ label: 'Opacity (%)', lo: 0, hi: 100, unit: 100, digits: 0, bend: 1 }, () => seq.bs, v => { seq.bs = v; seqSend(['bs']); }));
 	gId('seqUnits').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.u === 'merge' ? seqMerge : +x.dataset.u === seqUnit));
 	gId('seqRn').checked = !!seq.rn; gId('seqNr').checked = !!seq.nr; gId('seqNrRow').hidden = !seq.rn; gId('seqNrRow').style.display = seq.rn ? '' : 'none';
 	gId('seqHint').textContent = seqPick ? 'Tap or drag over squares to pick them.' : seqMerge ? 'Tap a square to merge the steps in it.' : 'Tap a square, drag along a row to hold. Long press to pick several.';
@@ -4693,9 +4693,9 @@ function drawSeqVals() {
 	box.innerHTML = '';
 	let hz = null;
 	const perSec = () => `Strobe: ${+Math.min(15, Math.round(seq.sr) * seq.bpm / 60).toFixed(1)} flashes a second at this tempo. It stops with its square.`;
-	const own = [[[LSSeq.STROBE], [['sr', 'Flashes a beat', 1, 0, 1]]], [[LSSeq.COMET, LSSeq.FIRE], [['tl', 'Tail %', 100, 0, 1]]], [[LSSeq.SPARKLE], [['ks', 'Sparkle speed', 1, 1, 2], ['ka', 'Sparkle amount %', 100, 0, 2]]], [[LSSeq.BURST], [['bz', 'Explosion size %', 100, 0, 2], ['bc', 'Explosions', 1, 0, 1]]]];
+	const own = [[[LSSeq.STROBE], [['sr', 'Flashes a beat', 1, 0, 1]]], [[LSSeq.COMET, LSSeq.FIRE], [['tl', 'Tail (%)', 100, 0, 1]]], [[LSSeq.SPARKLE], [['ks', 'Sparkle speed', 1, 1, 2], ['ka', 'Sparkle amount (%)', 100, 0, 2]]], [[LSSeq.BURST], [['bz', 'Explosion size (%)', 100, 0, 2], ['bc', 'Explosions', 1, 0, 1]]]];
 	const mine = own.filter(([ks]) => ks.includes(seqBrush.k)), rest = own.filter(([ks]) => !ks.includes(seqBrush.k) && used(...ks)), flat = l => [].concat(...l.map(x => x[1])); // those of the kind that is chosen come first
-	const list = flat(mine).concat([['bpm', 'BPM', 1, 0, 1], ['at', 'Attack s', 1, 2, 2], ['vt', 'Var. attack %', 100, 0, 1], ['ho', 'Hold %', 100, 0, 1], ['de', 'Decay s', 1, 2, 2], ['va', 'Var. decay %', 100, 0, 1]], LSSeq.onTop(seq) ? [] : [['am', 'Layers %', 100, 0, 1]], flat(rest)), rowOf = key => {
+	const list = flat(mine).concat([['bpm', 'BPM', 1, 0, 1], ['at', 'Attack (sec)', 1, 2, 2], ['vt', 'Var. attack (%)', 100, 0, 1], ['ho', 'Hold (%)', 100, 0, 1], ['de', 'Decay (sec)', 1, 2, 2], ['va', 'Var. decay (%)', 100, 0, 1]], LSSeq.onTop(seq) ? [] : [['am', 'Layers (%)', 100, 0, 1]], flat(rest)), rowOf = key => {
 		const [k, label, unit, digits, bend] = list.find(x => x[0] === key), [lo, hi] = LSSeq.RANGE[k], r = valueRow({ label, lo: lo * unit, hi: hi * unit, unit, digits, bend }, () => seq[k], v => { seq[k] = k === 'bc' || k === 'sr' ? Math.round(v) : v;
 			if (k === 'vt' && v > 0 && seq.at < 0.1) { seq.at = 0.3; seqSend(['at', 'vt']); const a = [...box.children].find(x => x.dataset.k === 'at'); if (a) a.replaceWith(rowOf('at')); return; } // without an attack there is nothing to vary
 			seqSend([k]); if (k === 'bpm') drawSeqBpm(); if (hz && (k === 'sr' || k === 'bpm')) hz.textContent = perSec(); });
@@ -4727,7 +4727,7 @@ function drawSeqFade(box) {
 	const boom = seqBrush.k === LSSeq.BURST || seq.rows.some(r => r.b.some(q => q.k === LSSeq.BURST));
 	if (boom && !as) box.appendChild(el('div', 'mut', 'An Explosion starts white, or as the color picked here.'));
 	if (as || boom) {
-		[['sh', 'Start hold s'], ['sf', 'Start fade s']].forEach(([k, label]) => { const [lo, hi] = LSSeq.RANGE[k]; box.appendChild(valueRow({ label, lo, hi, unit: 1, digits: 2, bend: 2 }, () => seq[k], v => { seq[k] = v; seqSend([k]); })); });
+		[['sh', 'Start hold (sec)'], ['sf', 'Start fade (sec)']].forEach(([k, label]) => { const [lo, hi] = LSSeq.RANGE[k]; box.appendChild(valueRow({ label, lo, hi, unit: 1, digits: 2, bend: 2 }, () => seq[k], v => { seq[k] = v; seqSend([k]); })); });
 		box.appendChild(el('div', 'mut', 'Start hold: how long it stays the start color, which makes the whole block last that much longer (a Strobe still ends with its square). Start fade: how long it then takes to change into its own color.'));
 	}
 	row('Gradients', [[0, 'Along the light'], [1, 'Through the fade']], seq.fg, v => { seq.fg = v; seqSend(['fg'].concat(v ? longer() : [])); drawSeqVals(); });
@@ -5264,7 +5264,7 @@ function updSettings() {
 	pc.appendChild(bg);
 	if (ui.bg > 0) {
 		// while the slider moves only this page changes; it is kept when it is let go
-		const row = el('div', 'slider', '<span>Strength %</span><input type="range" min="5" max="100">'), inp = row.querySelector('input');
+		const row = el('div', 'slider', '<span>Strength (%)</span><input type="range" min="5" max="100">'), inp = row.querySelector('input');
 		inp.value = Math.round(ui.bg * 100);
 		inp.oninput = () => { const q = document.querySelector('.ls-back'); if (q) q.style.opacity = LSLive.backLevel(inp.value / 100); };
 		inp.onchange = () => keep({ bg: inp.value / 100 });

@@ -52,7 +52,7 @@
 			c: [['scale', 'Scale', 0.5, 20, 3], ['speed', 'Speed', 0, 3, 0.3]], sel: { rough: ['Detail', ['Smooth', 'Soft', 'Rough', 'Gritty']] } },
 		solid: { kind: 'src', label: 'Solid', help: 'One brightness everywhere', c: [['value', 'Value', 0, 1, 1]], sel: {} },
 		strobe: { kind: 'src', label: 'Strobe', help: 'The whole layer flashes, flickers or wanders in brightness',
-			c: [['freq', 'Freq Hz', 0.1, 15, 6, 2.5], ['attack', 'Attack', 0, 1, 0], ['hold', 'Hold', 0, 1, 0.2], ['decay', 'Decay', 0, 1, 0], ['random', 'Random', 0, 1, 0], ['noise', 'Noise', 0, 1, 0], ['low', 'Lowest', 0, 1, 0]], sel: {} },
+			c: [['freq', 'Freq (Hz)', 0.1, 15, 6, 2.5], ['attack', 'Attack', 0, 1, 0], ['hold', 'Hold', 0, 1, 0.2], ['decay', 'Decay', 0, 1, 0], ['random', 'Random', 0, 1, 0], ['noise', 'Noise', 0, 1, 0], ['low', 'Lowest', 0, 1, 0]], sel: {} },
 		sound: { kind: 'src', label: 'Sound', help: 'Follows the mic',
 			c: [['gain', 'Gain', 0.1, 8, 1.5], ['decay', 'Fall', 0, 0.99, 0.85]], sel: { band: ['Band', BANDS] } },
 		group: { kind: 'grp', label: 'Group', help: 'Steps combined into one', c: [], sel: {} },
@@ -72,7 +72,7 @@
 	*/
 	const WAVES = ['Sine', 'Triangle', 'Saw up', 'Saw down', 'Square', 'Bell', 'Random'];
 	const FIRES = ['Beat', 'Sound', 'Button'], ON_BEAT = 0, ON_SOUND = 1, ON_BUTTON = 2;
-	const RATE = dflt => ['rate', 'Rate Hz', 0.01, 10, dflt, 3];
+	const RATE = dflt => ['rate', 'Rate (Hz)', 0.01, 10, dflt, 3];
 	const DRIVERS = {
 		continuous: { label: 'Continuous', help: 'Moves steadily from one end to the other', c: [RATE(0.1)], sel: { loop: ['At the end', ['Start over', 'Go back']] } },
 		lfo: { label: 'LFO', help: 'A wave that repeats', c: [RATE(0.25), ['phase', 'Phase', 0, 1, 0]], sel: { wave: ['Wave', WAVES] } },
@@ -80,7 +80,7 @@
 		audio: { label: 'Audio', help: 'Follows the mic', c: [['gain', 'Gain', 0.1, 8, 1.5, 2], ['fall', 'Fall', 0, 0.99, 0.85]], sel: { band: ['Band', BANDS] } },
 		trigger: { label: 'Trigger', help: 'Jumps to To and falls back each time it fires',
 			c: [RATE(1).concat(s => s.on === ON_BEAT), ['threshold', 'Threshold', 0, 1, 0.5, 1, s => s.on === ON_SOUND], ['gain', 'Gain', 0.1, 8, 1.5, 2, s => s.on === ON_SOUND],
-				['attack', 'Attack s', 0, 5, 0.05, 3], ['hold', 'Hold s', 0, 5, 0, 3], ['decay', 'Decay s', 0, 5, 0.4, 3]],
+				['attack', 'Attack (sec)', 0, 5, 0.05, 3], ['hold', 'Hold (sec)', 0, 5, 0, 3], ['decay', 'Decay (sec)', 0, 5, 0.4, 3]],
 			sel: { on: ['Fires on', FIRES], band: ['Band', BANDS, s => s.on === ON_SOUND] } }
 	};
 	const FIRE_GAP = 0.05;         // seconds a Beat trigger lets go at the start of each beat, so that it fires again
