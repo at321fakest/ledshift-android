@@ -241,7 +241,7 @@ body.editing #dock { display: flex; }
 .frow2 { display: grid; grid-template-columns: 92px 1fr 1fr; gap: 8px; align-items: center; font-size: 13px; color: var(--mut); }
 #wform > button.on:last-child, #wform > .foot { position: sticky; bottom: 0; flex-shrink: 0; z-index: 1; box-shadow: 0 0 0 16px var(--bar); }
 #wform > .foot { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; background: var(--bar); } .foot button { justify-content: center; text-align: center; } .foot .on:disabled { opacity: .4; }
-.whats { display: grid; gap: 10px; } .whats .fold { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 4px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; font-size: 14px; } .whats .fold small { color: var(--mut); } .whats .fold i { margin-left: auto; font-style: normal; color: var(--mut); } .whats .cap { font-size: 12px; color: var(--mut); margin-bottom: -4px; } .whats .chips button { min-height: 40px; border-radius: 20px; padding: 0 14px; font-size: 14px; }
+.opts.ord { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .opts.ord label:only-child { grid-column: 1 / -1; } .kinds select { flex: 1; }
 .linerow { display: flex; gap: 6px; align-items: center; } .linerow > button:first-child { flex: 1; min-width: 0; justify-content: flex-start; gap: 8px; } .linerow > button > span { flex: none; white-space: nowrap; } .linerow small { color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .linerow > .on small { color: inherit; } .linerow .swatch { flex: none; width: 44px; padding: 5px; } .linerow > button:last-child:not(:first-child) { flex: none; width: 40px; justify-content: center; padding: 0; }
 .headrow { grid-template-columns: 92px 1fr 64px; } .headrow select { height: 40px; } .headrow input[type=color] { padding: 3px; }
 .frow2 input { height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--s1); padding: 0 8px; width: 100%; min-width: 0; }
@@ -1316,6 +1316,7 @@ function letGo(now) {
 	(board ? board.widgets : []).forEach(w => { const el = wEl(w); if (wGrab[w.id] && el && el.onpointerup) el.onpointerup(); });
 	snapStop();
 	if (now) {
+		Object.keys(runs).forEach(ordStop);
 		Object.keys(holds).forEach(id => holdEnd(holds[id], { id }));
 		hosts.forEach(h => { const c = conns[h]; if (c && (c.park || []).length) { unpark(c); clearTimeout(c.timer); c.timer = 0; c.last = 0; flush(c); } });
 	}
@@ -1890,14 +1891,14 @@ function drawW(w) {
 	const all = mapsOf(w), m = (w.maps || [])[0];
 	el.classList.toggle('off', all.length > 0 && !all.some(x => targets(x).length)); // what it moves is not playing now
 	if (w.type === 'button') {
-		const on = w.action ? (w.action === 'power' ? ui.on : w.action === 'preset' ? lastState && lastState.ps === +w.value : false) : w.mode !== 'key' && lit[w.id];
+		const on = w.action ? (w.action === 'power' ? ui.on : w.action === 'preset' ? lastState && lastState.ps === +w.value : !!runs[w.id]) : w.mode !== 'key' && lit[w.id];
 		el.classList.toggle('on', !!on);
 		const act = ACTIONS[w.action], tint = act && act.color ? w.color || '#ffffff' : '';
 		el.style.setProperty('--l', !w.action || act && act.held ? level[w.id] || 0 : 0);
 		el.classList.toggle('tint', !!tint);
 		el.querySelector('.bline i').style.background = tint;
 		const say = el.querySelector('.wm');
-		say.textContent = w.action === 'seqtap' ? tapLine(w) : act && w.part && aimName(w) !== w.label ? aimName(w) : !m ? '' : w.maps.length > 1 ? (w.maps.length < 4 && w.maps.every(x => x.n === m.n && x.l !== '*') ? w.maps.map(x => x.l).join(', ') : w.maps.length + ' parameters') : m.a === 'look' ? 'Look' : m.a === 'seq' ? 'Sequence' : mapLabel(m) === w.label ? '' : w.label === m.n || w.label === m.l ? (w.label === m.n ? m.l : m.n) : mapLabel(m);
+		say.textContent = w.action === 'seqtap' ? tapLine(w) : act && w.ord ? ORDERS.find(x => x[0] === w.ord.o)[1] : act && w.part && aimName(w) !== w.label ? aimName(w) : !m ? '' : w.maps.length > 1 ? (w.maps.length < 4 && w.maps.every(x => x.n === m.n && x.l !== '*') ? w.maps.map(x => x.l).join(', ') : w.maps.length + ' parameters') : m.a === 'look' ? 'Look' : m.a === 'seq' ? 'Sequence' : mapLabel(m) === w.label ? '' : w.label === m.n || w.label === m.l ? (w.label === m.n ? m.l : m.n) : mapLabel(m);
 		if (say.textContent === 'On' && w.mode !== 'key' && !on) say.textContent = 'Off'; // what it is, not only what it switches
 		return;
 	}
@@ -1944,6 +1945,7 @@ function drawW(w) {
 // what letting go of a button does, or null
 function upOf(w) {
 	const a = w.action && ACTIONS[w.action];
+	if (a && w.ord) return null; // a tap starts and ends it
 	return a ? a.up && (w.action !== 'set' || w.momentary) ? () => a.up(w) : null : !w.action && w.mode === 'key' ? () => fadeTo(w, 0) : null;
 }
 /*
@@ -1960,7 +1962,8 @@ function buttonDown(w, el, e) {
 		if (el._played) return;
 		el._played = true;
 		press(w, () => {
-			if (w.action) (ACTIONS[w.action] || ACTIONS.power).down(w, e);
+			if (w.ord && w.action) ordToggle(w);
+			else if (w.action) (ACTIONS[w.action] || ACTIONS.power).down(w, e);
 			else if (w.mode === 'key') fadeTo(w, 1);
 			else { lit[w.id] = !lit[w.id] || w.maps.every(m => m.a === 'look'); fadeTo(w, lit[w.id] ? 1 : 0); }
 		}, up, Math.max(t, performance.now() - 1.5 * SWIPE_WAIT));
@@ -2072,6 +2075,7 @@ const snap = () => JSON.stringify({ file, page });
 function mark() { undo.push(snap()); if (undo.length > MAX_UNDO) undo.shift(); }
 function setEditing(on) {
 	editing = on; selId = null; undo = [];
+	Object.keys(runs).forEach(ordStop);
 	document.body.classList.toggle('editing', on);
 	gId('btnEdit').textContent = on ? 'Done' : 'Edit';
 	if (on) { const w = board.widgets[0]; if (w) LSPlay.move(board, w, {}); } // parts controls that lie over each other
@@ -2567,7 +2571,7 @@ function drawDock() {
 		b.append(mk('span', '', name), mk('b', '', text || 'Choose…'), mk('span', '', '›'));
 	};
 	if (w.type === 'pad') { moves('↔', 'mx', mapsLabel(w.mx)); moves('↕', 'my', mapsLabel(w.my)); }
-	else if (w.action) moves('Does', 'maps', (w.part ? aimName(w) + ' › ' : '') + (act || ACTIONS.power).n);
+	else if (w.action) moves('Does', 'maps', (w.part ? aimName(w) + ' › ' : '') + (act || ACTIONS.power).n + (w.ord ? ' · ' + ORDERS.find(x => x[0] === w.ord.o)[1] : ''));
 	else if (w.type !== 'preview') moves('Moves', 'maps', mapsLabel(w.maps));
 	if (hasFades(w)) d.appendChild(fadeRow(w, () => { mark(); gId('btnUndo').disabled = false; }));
 	const last = line('line'), pick = (name, s) => { const l = mk('label', 'step pk'); l.append(mk('span', '', name), s); last.appendChild(l); };
@@ -2853,33 +2857,94 @@ function wherePick(get, set) {
 		set(now.length === all().length ? 'all' : now);
 	} };
 }
-// what it does, as a button for each: its kinds, then those of the kind that is chosen, k; on(key)
-const whatOpen = new Map(); // groups that were folded or unfolded by hand
+// what it does: its kinds, then those of the kind that is chosen, k; on(key)
 function whatPick(to, items, k, on) {
-	const x = items.find(i => i.k === k), kind = x && kindOfItem(x), kinds = CATS.filter(c => items.some(i => kindOfItem(i) === c)), of = items.filter(i => kindOfItem(i) === kind), box = mk('div', 'whats');
-	if (kinds.length > 1) box.appendChild(kindBar(kinds, kind, c => on(items.find(i => kindOfItem(i) === c).k)));
-	const groups = [...new Set(of.map(i => i.g))];
-	groups.forEach(g => {
-		const here = of.filter(i => i.g === g), fold = groups.length > 2, open = !fold || (whatOpen.has(kind + g) ? whatOpen.get(kind + g) : here.some(i => i.k === k));
-		if (fold) {
-			const h = box.appendChild(mk('button', 'fold', g));
-			h.append(mk('small', '', here.length), mk('i', '', open ? '▴' : '▾')); h.setAttribute('aria-expanded', open);
-			h.onclick = () => { whatOpen.set(kind + g, !open); on(k); };
-		} else if (groups.length > 1) box.appendChild(mk('span', 'cap', g));
-		if (!open) return;
-		const row = box.appendChild(mk('div', 'chips'));
-		here.forEach(i => { const b = row.appendChild(mk('button', i.k === k ? 'on' : '', i.n)); b.setAttribute('aria-pressed', i.k === k); b.onclick = () => on(i.k); });
-	});
-	to.appendChild(box);
+	const x = items.find(i => i.k === k), kind = x && kindOfItem(x), kinds = CATS.filter(c => items.some(i => kindOfItem(i) === c)), d = mk('label', 'where');
+	if (kinds.length > 1) to.appendChild(kindBar(kinds, kind, c => on(items.find(i => kindOfItem(i) === c).k)));
+	d.append(mk('span', '', 'What'), groupSel(items.filter(i => kindOfItem(i) === kind).map(i => [i.g === kind ? '' : i.g, i.k, i.n]), k, 'What', on));
+	to.appendChild(d);
+}
+/*
+	The quick sequencer: a hit that goes through its lights one after another. w.ord: {o: the order (ORDERS), b: beats from one light to the next, l: beats
+	each stays, r: 1 it goes on until the button is tapped again}. ordList: the lights of one round, as numbers.
+*/
+const ORDERS = [['all', 'All at once'], ['in', 'In order'], ['rev', 'Reverse'], ['bf', 'Back and forth'], ['rnd', 'Random']], ORD_BEATS = [0.125, 0.25, 0.5, 1, 2, 4, 8], ORD_NEW = { o: 'all', b: 0.5, l: 0.5, r: 1 }, RND_ROUNDS = 4;
+const rndOf = new Map(); // number of lights -> the rounds that the sheets show and the timeline gets
+function ordList(o, n) {
+	const up = Array.from({ length: n }, (_, i) => i);
+	if (o === 'rev') return up.reverse();
+	if (o === 'bf') return up.concat(up.slice(1, -1).reverse());
+	if (o !== 'rnd') return up;
+	if (!rndOf.has(n)) {
+		const l = [];
+		for (let k = 0; k < RND_ROUNDS; k++) { const r = up.map(i => [Math.random(), i]).sort((a, b) => a[0] - b[0]).map(x => x[1]); if (r[0] === l[l.length - 1]) r.push(r.shift()); l.push(...r); }
+		if (n > 2 && l[0] === l[l.length - 1]) [l[0], l[1]] = [l[1], l[0]];
+		rndOf.set(n, l);
+	}
+	return rndOf.get(n);
+}
+const ordered = (x, at, ord) => !!x && HITS.includes(x.act) && !x.mo && ord.o !== 'all' && spotsOf(at).length > 1;
+const spotsOf = at => at === 'all' ? pickPlaces().slice(1).map(p => p[1]) : at;
+// its dropdowns; only for several lights
+function ordPick(to, x, at, ord, on, loop) {
+	if (!x || !HITS.includes(x.act) || x.mo || spotsOf(at).length < 2) return;
+	const d = to.appendChild(mk('div', 'opts ord')), sel = (name, k, list) => { const l = d.appendChild(mk('label')); l.append(mk('span', 'cap', name), groupSel(list.map(([v, n]) => ['', v, n]), ord[k], name, v => { ord[k] = k === 'o' ? v : +v; on(); })); };
+	const beats = ORD_BEATS.map(v => [v, v < 1 ? '1/' + 1 / v : String(v)]);
+	sel('Order', 'o', ORDERS);
+	if (ord.o === 'all') return;
+	sel('Beats per light', 'b', beats); sel('Length (beats)', 'l', beats);
+	sel('Repeat', 'r', [[1, loop], [0, 'Once']]);
+}
+// q as lines for pickView, one for each step of a round; rep: beats of a round
+function ordLines(x, at, q, ord) {
+	const spots = spotsOf(at), list = ordList(ord.o, spots.length);
+	return { rep: Math.max(list.length * ord.b, ord.l), len: ord.l, lines: list.map((i, k) => Object.assign({}, q, { at: [spots[i]], act: x.act, beat: k * ord.b })) };
+}
+// ---------- the quick sequencer, played by a button ----------
+const runs = {}; // control id -> {t: timer, at: ms of the next step, k: its number, was: the light before, parts: light -> {v: a control of its own, up: timer, on}}
+function ordStop(id) {
+	const r = runs[id];
+	if (!r) return;
+	delete runs[id];
+	clearTimeout(r.t); clearTimeout(r.end);
+	Object.values(r.parts).forEach(p => { clearTimeout(p.up); if (p.on) p.off(); });
+	const w = board && board.widgets.find(x => x.id === id);
+	level[id] = 0;
+	if (w) drawW(w);
+}
+function ordToggle(w) {
+	if (runs[w.id]) { ordStop(w.id); return; }
+	const lights = w.part ? aimsOf(w) : pickPlaces().slice(1).map(p => p[1].split('\t')).map(([h, n]) => ({ h, part: { n } })), list = ordList(w.ord.o, lights.length), r = runs[w.id] = { at: performance.now(), k: 0, was: -1, parts: {} };
+	if (!lights.length) { delete runs[w.id]; return; }
+	level[w.id] = 1;
+	const step = () => {
+		const beat = beatAt(performance.now()), ms = 60000 / ((beat && beat.bpm) || 120), long = w.ord.l * ms, act = ACTIONS[w.action];
+		let i = list[r.k % list.length];
+		if (w.ord.o === 'rnd' && lights.length > 1) do i = Math.floor(Math.random() * lights.length); while (i === r.was); // a new one every time
+		const p = r.parts[i] || (r.parts[i] = { v: Object.assign({}, w, { id: w.id + '#' + i, host: lights[i].h, part: lights[i].part, also: undefined, ord: undefined }) });
+		clearTimeout(p.up);
+		blockMs.set(p.v, long);
+		p.off = () => { p.on = false; if (act.up) act.up(p.v); };
+		p.on = true; r.was = i;
+		act.down(p.v);
+		p.up = setTimeout(p.off, long);
+		r.k++; r.at += w.ord.b * ms;
+		if (r.at < performance.now() - 500) r.at = performance.now(); // the page slept
+		if (w.ord.r || r.k < list.length) r.t = setTimeout(step, Math.max(0, r.at - performance.now()));
+		else r.end = setTimeout(() => ordStop(w.id), Math.max(long, 1) + 20);
+		drawW(w);
+	};
+	step();
 }
 // Cancel and ok next to each other at the end of a sheet (sheetForm)
 function sheetFoot(ok) { const f = gId('wform'), d = mk('div', 'foot'); d.append(f.lastChild, ok); f.appendChild(d); }
 /*
-	What an action is for, in four kinds; kindBar: a button for each. Moments are only on the timeline: actions that find
+	What an action is for, in four kinds; kindBar: a button for each, more than three are a dropdown. Moments are only on the timeline: actions that find
 	their places in the song by its parts. at(s): their blocks; w: settings of the action.
 */
 const CATS = ['Hits', 'Moments', 'Looks', 'Adjust'], kindOfItem = x => x.mo ? 'Moments' : x.g === 'Hit' ? 'Hits' : /^(Looks|Layer looks|Sequences)$/.test(x.g) ? 'Looks' : 'Adjust';
 function kindBar(kinds, now, on) {
+	if (kinds.length > 3) { const l = mk('div', 'kinds'); l.appendChild(groupSel(kinds.map(k => ['', k, k]), now, 'Which', on)); return l; }
 	const d = mk('div', 'kinds');
 	kinds.forEach(k => { const b = mk('button', k === now ? 'on' : '', k); b.setAttribute('aria-pressed', k === now); b.onclick = () => on(k); d.appendChild(b); });
 	return d;
@@ -2911,11 +2976,12 @@ function pickTake(w, key, at, x) { // x.each: the same for each of several light
 		if (ACTIONS[x.act].held && !(ACTIONS[w.action] || {}).held) { w.in = 0; w.out = x.act === 'burst' ? BURST.out : FLASH_OUT; }
 		if (x.part) { w.host = x.h; w.part = x.part; } else { delete w.host; delete w.part; }
 		if (x.part && many) w.also = many.slice(1).map(e => ({ h: e.h, part: e.part })); else delete w.also;
+		delete w.ord; // the sheet sets it
 		w.mode = 'action'; w.action = x.act; delete w.maps;
 		return;
 	}
 	const was = w.action ? { n: ACTIONS[w.action].n } : now;
-	if (w.action) { w.mode = (ACTIONS[w.action] || {}).held ? 'key' : 'toggle'; ['action', 'part', 'host', 'also', 'color', 'hz', 'rise', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'ns', 'nc', 'dim', 'from', 'way', 'head', 'pal', 'look', 'size', 'num', 'sf', 'sh', 'gs', 'go', 'ge'].forEach(k => delete w[k]); w.in = w.out = 0; }
+	if (w.action) { w.mode = (ACTIONS[w.action] || {}).held ? 'key' : 'toggle'; ['action', 'part', 'host', 'also', 'ord', 'color', 'hz', 'rise', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'ns', 'nc', 'dim', 'from', 'way', 'head', 'pal', 'look', 'size', 'num', 'sf', 'sh', 'gs', 'go', 'ge'].forEach(k => delete w[k]); w.in = w.out = 0; }
 	const list = w[key] || (w[key] = []);
 	list.splice(at, 1, ...(many ? many.map(e => e.m) : [x.m]));
 	if (key === 'maps' && at === 0) LSPlay.relabel(w, was);
@@ -3035,6 +3101,7 @@ function pickView(body, get, pick) { // pick: its strips have check boxes (where
 		requestAnimationFrame(frame);
 		const t = performance.now(), { rep, len, lines } = get(), s = tlOpen && nowSong(), bpm = s && s.bpm || clock.bpm || 120, on = s && s.bpm ? songBeat(t) : null;
 		const beat = on != null && (isFree() ? free.on : songSt.on) ? on : t / 60000 * bpm, ms = 60000 / bpm, l = len || 1;
+		lines.forEach(q => { if (q.beat != null) q.o = q.beat * ms; }); // of the quick sequencer
 		const upAt = (o, l1 = l) => { const at = mod(beat - o / ms, rep || LSSong.BAR); return at < l1 ? 1 : clamp(1 - (at - l1) * ms / 200, 0, 1); };
 		now = {}; base = [];
 		const what = JSON.stringify(lines.map(q => [q.at, q.act, q.m && mapKey(q.m)]));
@@ -3080,7 +3147,7 @@ function openPick(w, key, at, done) {
 	else if (now) { pickAt = now.l === '*' ? 'all' : group.map(m => (m.h || hosts[0]) + '\t' + m.l); want = mapKey(now); }
 	if (pickAt !== 'all') { pickAt = [].concat(pickAt).filter(p => places.includes(p)); if (!pickAt.length) pickAt = places.length > 2 ? [places[1]] : 'all'; if (pickAt.length === places.length - 1) pickAt = 'all'; }
 	const f = gId('wform'), body = sheetForm(key === 'mx' ? 'What should ↔ sideways move?' : key === 'my' ? 'What should ↕ up and down move?' : btn ? 'What should it do?' : 'What should it move?', () => done(), 'Cancel');
-	const ok = mk('button', 'on', 'OK');
+	const ok = mk('button', 'on', 'OK'), ord = Object.assign({}, ORD_NEW, w.ord);
 	let items = [];
 	const draw = () => {
 		const top = f.scrollTop;
@@ -3089,10 +3156,14 @@ function openPick(w, key, at, done) {
 		if (!items.some(x => x.k === want)) want = items.length ? items[0].k : '';
 		body.innerHTML = '';
 		whatPick(body, items, want, k => { want = k; draw(); });
+		if (pickAt.length) ordPick(body, items.find(x => x.k === want), pickAt, ord, draw, 'Until tapped again');
 		f.scrollTop = top;
 	};
 	draw();
-	pickView(body, () => { const x = items.find(x => x.k === want); return { rep: 2, len: 1, lines: pickAt.length ? linesOf(x, pickAt, { color: w.color || '#ffffff', way: w.way, tail: w.tail, from: w.from, va: w.va, dim: w.dim, head: w.head, pal: w.pal, look: w.look, out: w.out, w }) : [] }; }, wherePick(() => pickAt, v => { pickAt = v; draw(); }));
+	pickView(body, () => {
+		const x = items.find(x => x.k === want), q = { color: w.color || '#ffffff', way: w.way, tail: w.tail, from: w.from, va: w.va, dim: w.dim, head: w.head, pal: w.pal, look: w.look, out: w.out, w };
+		return !pickAt.length ? { rep: 2, len: 1, lines: [] } : ordered(x, pickAt, ord) ? ordLines(x, pickAt, q, ord) : { rep: 2, len: 1, lines: linesOf(x, pickAt, q) };
+	}, wherePick(() => pickAt, v => { pickAt = v; draw(); }));
 	ok.onclick = () => {
 		const x = items.find(x => x.k === want);
 		if (!x) return;
@@ -3100,6 +3171,7 @@ function openPick(w, key, at, done) {
 		let i = at;
 		if (group.length > 1) { i = w[key].indexOf(group[0]); w[key] = w[key].filter(m => m === group[0] || !group.includes(m)); }
 		pickTake(w, key, i, x);
+		if (ordered(x, pickAt, ord)) w.ord = Object.assign({}, ord);
 		saveBoard(false); updGroups(); renderBoard(); done(true);
 		if (x.act && ACTIONS[x.act].val) openWidget(w); // needs a number
 	};
@@ -4756,6 +4828,7 @@ function tlAdd() {
 	const draw = () => {
 		const f = gId('wform'), top = f.scrollTop, mos = new Map(), kindOf = q => kindOfItem(q.items.find(x => x.k === q.k));
 		lines.forEach(q => {
+			if (!q.ord) q.ord = Object.assign({}, ORD_NEW);
 			if (q.at.length) q.items = items(q); // with none ticked it shows what there was
 			if (!q.items.some(x => x.k === q.k)) q.k = q.items[0].k;
 		});
@@ -4784,6 +4857,8 @@ function tlAdd() {
 			mos.set(ws[i], ev);
 			if (q === line) body.appendChild(mk('p', '', !s.parts.length ? 'Learn the song first: then its build-ups and drops are known' : n ? `${n} ${it.mo.of}${n > 1 ? 's' : ''}, at bar ${bars}` : `No ${it.mo.of} was found in this song. Tap the name of a part over the grid to rename it`));
 		});
+		const inOrd = q => ordered(q.items.find(x => x.k === q.k), q.at, q.ord);
+		if (line.at.length) ordPick(body, line.items.find(x => x.k === line.k), line.at, line.ord, draw, 'To the end of the part');
 		if (lines.length === 1 && ws[0].color) { const d = body.appendChild(mk('label', 'where')); d.append(mk('span', '', 'Color'), tintOf(0)); }
 		if (s.tl.length + lines.length < LSTime.MAX_ROWS) {
 			const more = body.appendChild(mk('button', 'more', '+ Add another'));
@@ -4794,21 +4869,37 @@ function tlAdd() {
 				lines.push(line); draw();
 			};
 		}
-		const own1 = ws.filter(w => !mos.has(w)), two = mk('div', 'opts'), held = own1.find(lasts);
+		const own1 = ws.filter((w, i) => !mos.has(w) && !inOrd(lines[i])), two = mk('div', 'opts'), held = own1.find(lasts);
 		if (own1.length) body.appendChild(two); // moments know when
-		optSel(two, 'Repeat', TL_REPS, rep == null ? (own1.length && repOf(own1[0].action)) : rep, everyName, v => { rep = v; draw(); });
+		if (own1.length) optSel(two, 'Repeat', TL_REPS, rep == null ? (own1.length && repOf(own1[0].action)) : rep, everyName, v => { rep = v; draw(); });
 		if (held) optSel(two, 'Length', TL_LENS.map(([l]) => [l, lenName(l)]), len == null ? newLen(held) : len, lenName, v => { len = v; draw(); });
 		if (lines.length > 1) offBox(body, 'Each later', off, 0, () => {}, v => { off = v; shown.lines.forEach(q => { q.o = q.i * off; }); }, () => {});
 		shown = { rep: !own1.length ? 4 : rep == null ? (repOf(own1[0].action)) : rep, len: !own1.length ? 2 : len == null ? held && newLen(held) : len, lines: [].concat(...lines.map((q, i) => !q.at.length ? [] : linesOf(q.items.find(x => x.k === q.k), q.at, { i, o: i * off, color: q.color, pal: ws[i].pal, look: ws[i].look, out: ws[i].out, w: ws[i] }))) };
+		if (lines.length === 1 && inOrd(line)) shown = ordLines(line.items.find(x => x.k === line.k), line.at, shown.lines[0], line.ord);
 		f.scrollTop = top;
 		ok.textContent = lines.length > 1 ? 'Add ' + lines.length + ' actions' : 'Add';
 		ok.disabled = lines.some(q => !q.at.length) || ws.some(w => mos.has(w) && !mos.get(w).length);
 		ok.onclick = () => {
 			const bar = LSSong.BAR, n = loopLen(), all = songBeat(performance.now()), now = n ? mod(all, n) : all, seen = now >= tl.x && now < tl.x + tlVis();
 			const b = clamp((seen ? Math.floor(now / bar) : Math.ceil(tl.x / bar)) * bar, 0, songEnd() - LSTime.TINY), every = rep == null ? (own1.length && repOf(own1[0].action)) : rep;
+			const more = lines.reduce((n, q) => n + (inOrd(q) ? spotsOf(q.at).length : 1), 0);
+			if (s.tl.length + more > LSTime.MAX_ROWS) { toast('No more than ' + LSTime.MAX_ROWS + ' rows', true); return; }
 			tlMark();
 			let first = null;
 			ws.forEach((w, i) => {
+				if (inOrd(lines[i])) { // a row for each light, with a block for each time it comes in a round
+					const { ord, at } = lines[i], spots = spotsOf(at), list = ordList(ord.o, spots.length), round = list.length * ord.b;
+					spots.forEach((p, n) => {
+						const [h, l] = p.split('\t'), v = Object.assign(JSON.parse(JSON.stringify(w)), { id: LSTime.newId(s.tl), host: h, part: { n: l } });
+						delete v.also;
+						const ev = list.map((x, k) => x === n ? LSTime.block({ b: b + k * ord.b, l: Math.min(ord.l, round) }) : null).filter(Boolean), q = { w: v, ev }, o = Math.round(clamp(i * off, -LSTime.MAX_OFF, LSTime.MAX_OFF));
+						if (o) q.o = o;
+						if (ord.r) ev.forEach(e => LSTime.repeat(e, round, partEnd(b)));
+						s.tl.push(q);
+						first = first || { q, v: ev[0], k: 0 };
+					});
+					return;
+				}
 				w.id = LSTime.newId(s.tl);
 				const mo = mos.get(w), ev = mo ? mo.slice(0, LSTime.MAX_BLOCKS).map(LSTime.block) : [LSTime.block({ b, l: len == null ? newLen(w) : len })], v = ev[0], q = { w, ev }, o = Math.round(clamp(i * off, -LSTime.MAX_OFF, LSTime.MAX_OFF));
 				if (o) q.o = o;

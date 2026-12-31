@@ -664,6 +664,43 @@ ${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; p
 		return box;
 	}
 	const NAV_NODES = '<rect x="3" y="4" width="7" height="6" rx="2"/><rect x="14" y="14" width="7" height="6" rx="2"/><path d="M10 7h3a3 3 0 0 1 3 3v4"/>', NAV_SCHED = '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>';
-	root.LSUI = { VIZ, viz, fadePic, FADE_LEDS, navMore, NAV_NODES, NAV_SCHED, samePal, isHost, loadHosts, saveHosts, STEPS, isSteps, stepsOf, spread, tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, LOGO_MOVES, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, pickedGroups, selectMsg, groupButton };
+	/*
+		Every dropdown of the pages opens as a menu in their own look, next to the dropdown, and not as that of the browser. The <select> stays what it
+		is: a choice sets it and it fires "change".
+	*/
+	function dropMenu(s) {
+		const back = document.createElement('div'), m = back.appendChild(document.createElement('div')), r = s.getBoundingClientRect(), list = [...s.options].filter(o => !o.hidden), gone = () => { back.remove(); removeEventListener('resize', gone); };
+		back.className = 'lsdrop'; m.setAttribute('role', 'listbox'); m.setAttribute('aria-label', s.getAttribute('aria-label') || '');
+		let group = null;
+		list.forEach(o => {
+			const g = o.parentNode.tagName === 'OPTGROUP' ? o.parentNode : null, b = document.createElement('button');
+			if (g !== group) { group = g; if (g && g.label) { const h = m.appendChild(document.createElement('span')); h.textContent = g.label; } }
+			b.type = 'button'; b.textContent = o.textContent || ' '; b.disabled = o.disabled;
+			b.setAttribute('role', 'option'); b.setAttribute('aria-selected', o.selected);
+			b.onclick = e => { e.stopPropagation(); gone(); if (o.selected) return; o.selected = true; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); };
+			m.appendChild(b);
+		});
+		back.onclick = e => { e.stopPropagation(); gone(); };
+		['pointerdown', 'mousedown', 'touchstart'].forEach(k => back.addEventListener(k, e => e.stopPropagation())); // the sheet below stays open
+		back.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); gone(); s.focus(); } };
+		addEventListener('resize', gone);
+		document.body.appendChild(back);
+		const W = innerWidth, H = innerHeight, w = Math.min(W - 24, Math.max(r.width, 210, m.offsetWidth)), below = H - r.bottom - 12, above = r.top - 12, up = below < Math.min(m.scrollHeight, 300) && above > below, h = Math.min(m.scrollHeight + 2, up ? above : below, H * 0.65);
+		m.style.cssText = `width:${w}px;height:${h}px;left:${Math.max(12, Math.min(W - 12 - w, r.left))}px;top:${up ? r.top - 4 - h : r.bottom + 4}px`;
+		const now = m.querySelector('[aria-selected=true]');
+		if (now) { m.scrollTop = now.offsetTop - h / 2 + 22; now.focus({ preventScroll: true }); }
+	}
+	if (root.document) {
+		const mine = e => { const s = e.target && e.target.closest && e.target.closest('select'); return s && !s.multiple && !(s.size > 1) && !s.disabled ? s : null; };
+		document.addEventListener('mousedown', e => { const s = mine(e); if (s && !e.button) { e.preventDefault(); s.focus({ preventScroll: true }); } }, true); // this is what opens that of the browser
+		document.addEventListener('click', e => { const s = mine(e); if (s && !document.querySelector('.lsdrop')) dropMenu(s); }, true);
+		document.addEventListener('keydown', e => { const s = mine(e); if (s && (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowDown')) { e.preventDefault(); dropMenu(s); } }, true);
+		const st = document.createElement('style');
+		st.textContent = `.lsdrop { position: fixed; inset: 0; z-index: 90; background: #0006; } .lsdrop > div { position: fixed; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; padding: 0; border: 1px solid var(--mut); border-radius: 14px; background: var(--bar, #101216); box-shadow: 0 14px 34px #000c; } .lsdrop span { display: block; padding: 12px 16px 4px; font-size: 12px; color: var(--mut); }
+.lsdrop button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; margin: 0; padding: 4px 16px; border: 0; border-radius: 0; background: none; color: var(--tx); font-size: 15px; font-weight: 400; text-align: left; } .lsdrop button:focus { outline: none; } .lsdrop button:focus-visible { background: var(--s2); } .lsdrop button:active { background: var(--s2); } .lsdrop button:disabled { opacity: .4; } .lsdrop button[aria-selected=true] { font-weight: 600; } .lsdrop button[aria-selected=true]::after { content: "✓"; color: var(--acc); }`;
+		document.head.appendChild(st);
+	}
+
+	root.LSUI = { dropMenu, VIZ, viz, fadePic, FADE_LEDS, navMore, NAV_NODES, NAV_SCHED, samePal, isHost, loadHosts, saveHosts, STEPS, isSteps, stepsOf, spread, tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, LOGO_MOVES, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, pickedGroups, selectMsg, groupButton };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end
