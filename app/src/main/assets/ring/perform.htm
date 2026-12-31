@@ -239,7 +239,10 @@ body.editing #dock { display: flex; }
 .frow { display: grid; grid-template-columns: 92px 1fr; gap: 8px; align-items: center; font-size: 13px; color: var(--mut); }
 .frow input:not([type=checkbox]), .frow select { height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--s1); padding: 0 8px; width: 100%; min-width: 0; }
 .frow2 { display: grid; grid-template-columns: 92px 1fr 1fr; gap: 8px; align-items: center; font-size: 13px; color: var(--mut); }
-#wform > button.on:last-child { position: sticky; bottom: 0; flex-shrink: 0; z-index: 1; box-shadow: 0 0 0 16px var(--bar); }
+#wform > button.on:last-child, #wform > .foot { position: sticky; bottom: 0; flex-shrink: 0; z-index: 1; box-shadow: 0 0 0 16px var(--bar); }
+#wform > .foot { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; background: var(--bar); } .foot button { justify-content: center; text-align: center; } .foot .on:disabled { opacity: .4; }
+.whats { display: grid; gap: 10px; } .whats .fold { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 4px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; font-size: 14px; } .whats .fold small { color: var(--mut); } .whats .fold i { margin-left: auto; font-style: normal; color: var(--mut); } .whats .cap { font-size: 12px; color: var(--mut); margin-bottom: -4px; } .whats .chips button { min-height: 40px; border-radius: 20px; padding: 0 14px; font-size: 14px; }
+.linerow { display: flex; gap: 6px; align-items: center; } .linerow > button:first-child { flex: 1; min-width: 0; justify-content: flex-start; gap: 8px; } .linerow > button > span { flex: none; white-space: nowrap; } .linerow small { color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .linerow > .on small { color: inherit; } .linerow .swatch { flex: none; width: 44px; padding: 5px; } .linerow > button:last-child:not(:first-child) { flex: none; width: 40px; justify-content: center; padding: 0; }
 .headrow { grid-template-columns: 92px 1fr 64px; } .headrow select { height: 40px; } .headrow input[type=color] { padding: 3px; }
 .frow2 input { height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--s1); padding: 0 8px; width: 100%; min-width: 0; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--s2); border: 1px solid var(--line); padding: 10px 14px; border-radius: 12px; font-size: 13px; display: none; z-index: 20; max-width: 92%; }
@@ -1220,7 +1223,16 @@ function mergeMsg(c, a, b) {
 	a.seg = out;
 	return a;
 }
-function sendW(w, obj) { send(obj, w.host, w.part); }
+function sendW(w, obj) { aimsOf(w).forEach(t => send(obj, t.h, t.part)); }
+/*
+	Where action w acts: [{h: controller, none: all of them; part: of it, none: all of it}, ...]. The first is w.host and w.part; w.also has the
+	others when several lights were picked. aimKeys: the same as 'all' or a list of "host<tab>layer", as the sheets have it (isAt).
+*/
+const aimsOf = w => [{ h: w.host, part: w.part }].concat((w.part && w.also) || []);
+const aimHosts = w => { const l = aimsOf(w); return l.some(t => !t.h) ? hosts : [...new Set(l.map(t => t.h))]; };
+const aimKeys = w => w.part && aimsOf(w).every(t => t.part.n != null) ? aimsOf(w).map(t => (t.h || hosts[0]) + '\t' + t.part.n) : 'all';
+const isAt = (at, k) => at === 'all' || (Array.isArray(at) ? at.includes(k) : at === k);
+const aimName = w => { const l = aimsOf(w).map(t => partName(t.part)); return l.length > 3 ? l.length + ' lights' : l.join(', '); };
 // effects the next / previous / random buttons step through: not hidden in Settings, not reserved
 function fxIds(c) {
 	const names = (c && c.fxNames) || [], hid = new Set(LSUI.get().hideFx || []);
@@ -1312,7 +1324,7 @@ let eyeSaid = -1e9;
 const HOLD_MIN = 120; // ms a hold stays at least, so a quick tap still shows
 const holds = {};
 function holdRects(c, w) {
-	let r = w.part ? partSegs(c, w.part) : grp ? (c.segs || []).filter(g => g.sel && partOk(c, g)) : [];
+	let r = w.part ? [].concat(...aimsOf(w).filter(t => !t.h || t.h === c.host).map(t => partSegs(c, t.part))) : grp ? (c.segs || []).filter(g => g.sel && partOk(c, g)) : [];
 	if (!r.length && !w.part) {
 		const L = c.info && c.info.leds, m = L && L.matrix;
 		if (L && L.count) r = [m ? { start: 0, stop: m.w, startY: 0, stopY: m.h } : { start: 0, stop: L.count }];
@@ -1348,7 +1360,7 @@ const hitCount = {}, seeBelow = (l, pal) => !!l && ((!!l.b && !!l.b.m && l.b.m !
 // LEDs that fade each in its own way: at their own speed, or through the gradient pal
 function fadesOwn(l, pal) { return !!l && ((!!l.f && l.f.va > 0) || (!!pal && !!l.c && l.c.m === 'fade')); }
 // does the controller bring up the LEDs, each at its own speed? Else the page brings up the segment
-const risesItself = w => w.action === 'flash' && !!w.look && !!w.look.f && w.look.f.vt > 0 && +w.in > 0 && (w.host ? [w.host] : hosts).every(h => !conns[h] || (conns[h].fxNames || []).includes('LEDshift Hit'));
+const risesItself = w => w.action === 'flash' && !!w.look && !!w.look.f && w.look.f.vt > 0 && +w.in > 0 && aimHosts(w).every(h => !conns[h] || (conns[h].fxNames || []).includes('LEDshift Hit'));
 // does the controller let the LEDs of hold h fade, each at its own speed (LEDshift Hit)? Else the page fades the segment
 const fadesItself = (h, w) => w.action === 'flash' && fadesOwn(w.look, w.pal) && +w.out > 0 && h.list.length > 0 && h.list.every(x => (conns[x.host].fxNames || []).includes('LEDshift Hit'));
 // ms a hit stays the color it starts with; its decay begins that much later
@@ -1452,7 +1464,7 @@ function holdDown(w, rgb, fxOf, least) {
 		return;
 	}
 	const soft = +w.in > 0 && !risesItself(w), h = { at: Date.now(), list: [], v: soft ? 0 : 1, up: false, least: Math.max(least || 0, risesItself(w) ? w.in * 1000 : 0), auto: !!w.auto };
-	(w.host ? [w.host] : hosts).forEach(host => {
+	aimHosts(w).forEach(host => {
 		const c = conns[host];
 		if (!c || !c.info) return;
 		const max = (c.info.leds && c.info.leds.maxseg) || 32, parts = [];
@@ -1885,7 +1897,7 @@ function drawW(w) {
 		el.classList.toggle('tint', !!tint);
 		el.querySelector('.bline i').style.background = tint;
 		const say = el.querySelector('.wm');
-		say.textContent = w.action === 'seqtap' ? tapLine(w) : act && w.part && partName(w.part) !== w.label ? partName(w.part) : !m ? '' : w.maps.length > 1 ? w.maps.length + ' parameters' : m.a === 'look' ? 'Look' : m.a === 'seq' ? 'Sequence' : mapLabel(m) === w.label ? '' : w.label === m.n || w.label === m.l ? (w.label === m.n ? m.l : m.n) : mapLabel(m);
+		say.textContent = w.action === 'seqtap' ? tapLine(w) : act && w.part && aimName(w) !== w.label ? aimName(w) : !m ? '' : w.maps.length > 1 ? (w.maps.length < 4 && w.maps.every(x => x.n === m.n && x.l !== '*') ? w.maps.map(x => x.l).join(', ') : w.maps.length + ' parameters') : m.a === 'look' ? 'Look' : m.a === 'seq' ? 'Sequence' : mapLabel(m) === w.label ? '' : w.label === m.n || w.label === m.l ? (w.label === m.n ? m.l : m.n) : mapLabel(m);
 		if (say.textContent === 'On' && w.mode !== 'key' && !on) say.textContent = 'Off'; // what it is, not only what it switches
 		return;
 	}
@@ -2241,7 +2253,7 @@ function openBank(k, back) {
 		closeForm();
 	};
 	say();
-	gId('wform').insertBefore(ok, gId('wform').lastChild);
+	sheetFoot(ok);
 }
 function removeW(w) { change(() => { board.widgets = board.widgets.filter(x => x !== w); LSPlay.tidy(board); selId = null; }); }
 // moves w to page i (-1: a new one) and goes there with it
@@ -2555,7 +2567,7 @@ function drawDock() {
 		b.append(mk('span', '', name), mk('b', '', text || 'Choose…'), mk('span', '', '›'));
 	};
 	if (w.type === 'pad') { moves('↔', 'mx', mapsLabel(w.mx)); moves('↕', 'my', mapsLabel(w.my)); }
-	else if (w.action) moves('Does', 'maps', (w.part ? partName(w.part) + ' › ' : '') + (act || ACTIONS.power).n);
+	else if (w.action) moves('Does', 'maps', (w.part ? aimName(w) + ' › ' : '') + (act || ACTIONS.power).n);
 	else if (w.type !== 'preview') moves('Moves', 'maps', mapsLabel(w.maps));
 	if (hasFades(w)) d.appendChild(fadeRow(w, () => { mark(); gId('btnUndo').disabled = false; }));
 	const last = line('line'), pick = (name, s) => { const l = mk('label', 'step pk'); l.append(mk('span', '', name), s); last.appendChild(l); };
@@ -2597,10 +2609,12 @@ function actsOn(w, row, changed) {
 		if (c && c.info && c.info.leds && !c.info.leds.matrix) opt(og, 'new\t' + h, 'New section…');
 		s.appendChild(og);
 	});
-	if (![...s.options].some(o => o.value === key)) opt(s, key, (w.part ? partName(w.part) : w.host) + ' (not found now)');
-	s.value = key;
+	if (w.part && w.also) { opt(s, 'also', aimName(w)); s.value = 'also'; } else if (![...s.options].some(o => o.value === key)) opt(s, key, (w.part ? partName(w.part) : w.host) + ' (not found now)');
+	if (s.value !== 'also') s.value = key;
 	s.onchange = () => {
 		const [k, a, b] = s.value.split('\t');
+		if (k === 'also') return;
+		delete w.also;
 		if (k === 'new') { newSection(w, a, row, changed); return; }
 		if (k === 'f') { const x = fixes[+a], p = makeSection(x.host, x.name, x.start, x.stop); if (p) { w.host = x.host; w.part = p; } }
 		else if (k === 'n') { w.host = undefined; w.part = { n: a }; }
@@ -2681,7 +2695,7 @@ function openWidget(w) {
 		if (a.val) row(a.val, inp(w.value, v => w.value = v, 'number'));
 		if (a.color) { // the lights with it, as it is set now
 			const at = f.appendChild(mk('div'));
-			pickView(at, () => { const bpm = (tlOpen && nowSong() && nowSong().bpm) || clock.bpm || 120, l = a.sweep ? runMs(w) * bpm / 60000 : a.glow ? w.auto && !(w.hz > 0) && blockMs.get(w) ? blockMs.get(w) * bpm / 60000 : 8 : 1; return { rep: Math.max(2, Math.ceil(l + 0.5)), len: l, lines: [{ at: w.part && w.part.n != null ? (w.host || hosts[0]) + '\t' + w.part.n : 'all', act: w.action, color: w.color, way: w.way, tail: w.tail, from: w.from, va: w.va, dim: w.dim, head: w.head, pal: w.pal, look: w.look, out: w.out, w, hz: w.hz, duty: w.duty, through: w.through }] }; });
+			pickView(at, () => { const bpm = (tlOpen && nowSong() && nowSong().bpm) || clock.bpm || 120, l = a.sweep ? runMs(w) * bpm / 60000 : a.glow ? w.auto && !(w.hz > 0) && blockMs.get(w) ? blockMs.get(w) * bpm / 60000 : 8 : 1; return { rep: Math.max(2, Math.ceil(l + 0.5)), len: l, lines: [{ at: aimKeys(w), act: w.action, color: w.color, way: w.way, tail: w.tail, from: w.from, va: w.va, dim: w.dim, head: w.head, pal: w.pal, look: w.look, out: w.out, w, hz: w.hz, duty: w.duty, through: w.through }] }; });
 		}
 		const was = w.color + '|' + (w.pal || '');
 		if (a.pop) f.appendChild(LSUI.fadePic(() => burstPic(w)));
@@ -2769,7 +2783,7 @@ function mapCard(w, list, m, changed, swap) {
 	Everything a control can do, as two dropdowns: where (everything, or a layer of a controller), then what. It takes place
 	`at` in w[key] (instead of what was there); a button can also get one of ACTIONS.
 */
-let pickAt = '';
+let pickAt = ''; // 'all' or a list of places
 const FLASH_OUT = 0.5; // seconds a new Flash or Blackout takes to fall
 const partOf = g => g.n ? { n: g.n } : { start: g.start, stop: g.stop, startY: g.startY || 0, stopY: g.stopY || 1 };
 // [[group, value, name], ...]: value is 'all' or host, tab, layer
@@ -2819,6 +2833,47 @@ function pickItems(w, place, at) {
 	(rec ? rec.list : []).filter(p => btn || !p.sw).forEach(p => { g = p.g; line(LSPlay.mapStep(h, l, p, btn)); });
 	return out;
 }
+// what w can do at all of the places at ('all' or a list): x.each: it at each of them. For all, what they have as one comes first
+function itemsAt(w, at, i) {
+	const lists = (at === 'all' ? pickPlaces().slice(1).map(p => p[1]) : at).map(p => pickItems(w, p, i)), like = (a, b) => a.k === b.k && (!a.m || a.m.a !== 'lfx' || a.n === b.n);
+	const same = (lists[0] || []).map(x => Object.assign({}, x, { each: lists.map(l => l.find(y => like(x, y))) })).filter(x => x.each.every(Boolean));
+	if (at !== 'all') return same;
+	const base = pickItems(w, 'all', i);
+	return base.concat(same.filter(x => !base.some(b => b.k === x.k)).map(x => Object.assign(x, x.g === 'Layer' ? { g: 'Each light' } : null)));
+}
+// q as lines for pickView: what moves values has one for each light
+const linesOf = (x, at, q) => x && x.each && !x.act ? x.each.map((e, i) => Object.assign({}, q, { at: at === 'all' ? pickPlaces()[i + 1][1] : at[i], m: e.m })) : [Object.assign({}, q, { at, act: x && x.act, m: x && x.m })];
+/*
+	The check boxes on the strips of the preview (LSEye.view): get(): the places that are ticked, set(at): others are. All of them is 'all'; none is [].
+*/
+function wherePick(get, set) {
+	const all = () => pickPlaces().slice(1).map(p => p[1]);
+	return { is: (h, l) => isAt(get(), h + '\t' + l), set: (ls, on) => {
+		const keys = ls.map(([h, l]) => h + '\t' + l), was = get(), now = all().filter(k => keys.includes(k) ? on : isAt(was, k));
+		set(now.length === all().length ? 'all' : now);
+	} };
+}
+// what it does, as a button for each: its kinds, then those of the kind that is chosen, k; on(key)
+const whatOpen = new Map(); // groups that were folded or unfolded by hand
+function whatPick(to, items, k, on) {
+	const x = items.find(i => i.k === k), kind = x && kindOfItem(x), kinds = CATS.filter(c => items.some(i => kindOfItem(i) === c)), of = items.filter(i => kindOfItem(i) === kind), box = mk('div', 'whats');
+	if (kinds.length > 1) box.appendChild(kindBar(kinds, kind, c => on(items.find(i => kindOfItem(i) === c).k)));
+	const groups = [...new Set(of.map(i => i.g))];
+	groups.forEach(g => {
+		const here = of.filter(i => i.g === g), fold = groups.length > 2, open = !fold || (whatOpen.has(kind + g) ? whatOpen.get(kind + g) : here.some(i => i.k === k));
+		if (fold) {
+			const h = box.appendChild(mk('button', 'fold', g));
+			h.append(mk('small', '', here.length), mk('i', '', open ? '▴' : '▾')); h.setAttribute('aria-expanded', open);
+			h.onclick = () => { whatOpen.set(kind + g, !open); on(k); };
+		} else if (groups.length > 1) box.appendChild(mk('span', 'cap', g));
+		if (!open) return;
+		const row = box.appendChild(mk('div', 'chips'));
+		here.forEach(i => { const b = row.appendChild(mk('button', i.k === k ? 'on' : '', i.n)); b.setAttribute('aria-pressed', i.k === k); b.onclick = () => on(i.k); });
+	});
+	to.appendChild(box);
+}
+// Cancel and ok next to each other at the end of a sheet (sheetForm)
+function sheetFoot(ok) { const f = gId('wform'), d = mk('div', 'foot'); d.append(f.lastChild, ok); f.appendChild(d); }
 /*
 	What an action is for, in four kinds; kindBar: a button for each. Moments are only on the timeline: actions that find
 	their places in the song by its parts. at(s): their blocks; w: settings of the action.
@@ -2847,21 +2902,24 @@ const MOMENTS = {
 };
 const momentItems = place => { const [h, l] = place.split('\t'); return Object.keys(MOMENTS).map(k => Object.assign({ g: 'Moments', k: 'mo:' + k, n: MOMENTS[k].n, act: MOMENTS[k].act, mo: MOMENTS[k] }, l == null ? {} : { h, part: { n: l } })); };
 // gives w what was picked
-function pickTake(w, key, at, x) {
+function pickTake(w, key, at, x) { // x.each: the same for each of several lights (itemsAt)
+	const many = x.each && x.each.length > 1 ? x.each : null;
 	const now = (w[key] || [])[at];
 	if (x.act) {
 		const was = w.action ? ACTIONS[w.action].n : now && [now.n, now.l].includes(w.label) ? w.label : '';
 		if (!w.label || w.label === was) w.label = ACTIONS[x.act].n;
 		if (ACTIONS[x.act].held && !(ACTIONS[w.action] || {}).held) { w.in = 0; w.out = x.act === 'burst' ? BURST.out : FLASH_OUT; }
 		if (x.part) { w.host = x.h; w.part = x.part; } else { delete w.host; delete w.part; }
+		if (x.part && many) w.also = many.slice(1).map(e => ({ h: e.h, part: e.part })); else delete w.also;
 		w.mode = 'action'; w.action = x.act; delete w.maps;
 		return;
 	}
 	const was = w.action ? { n: ACTIONS[w.action].n } : now;
-	if (w.action) { w.mode = (ACTIONS[w.action] || {}).held ? 'key' : 'toggle'; ['action', 'part', 'host', 'color', 'hz', 'rise', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'ns', 'nc', 'dim', 'from', 'way', 'head', 'pal', 'look', 'size', 'num', 'sf', 'sh', 'gs', 'go', 'ge'].forEach(k => delete w[k]); w.in = w.out = 0; }
+	if (w.action) { w.mode = (ACTIONS[w.action] || {}).held ? 'key' : 'toggle'; ['action', 'part', 'host', 'also', 'color', 'hz', 'rise', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'ns', 'nc', 'dim', 'from', 'way', 'head', 'pal', 'look', 'size', 'num', 'sf', 'sh', 'gs', 'go', 'ge'].forEach(k => delete w[k]); w.in = w.out = 0; }
 	const list = w[key] || (w[key] = []);
-	list[at] = x.m;
+	list.splice(at, 1, ...(many ? many.map(e => e.m) : [x.m]));
 	if (key === 'maps' && at === 0) LSPlay.relabel(w, was);
+	if (many && many.some(e => e.m.l === w.label)) w.label = many.length < 4 ? many.map(e => e.m.l).join(', ') : x.n; // not the name of one of them
 	if (w.type === 'button' && w.mode === 'key' && !w.out && !specOf(x.m).sw) w.out = KEY_OUT;
 }
 // a dropdown of [[group, value, name], ...]
@@ -2885,10 +2943,10 @@ const PIN_KEY = 'ls-pins', pinKey = (h, l) => h + '\t' + l; // layers that are t
 let pins = [];
 try { pins = JSON.parse(localStorage.getItem(PIN_KEY)) || []; } catch (e) {}
 function pin(k) { pins = pins.includes(k) ? pins.filter(x => x !== k) : pins.concat(k); try { localStorage.setItem(PIN_KEY, JSON.stringify(pins)); } catch (e) {} }
-function lightView(box, over, mark, part) { return LSEye.view(box, viewList(), { over, mark, part, only: mark ? null : pins }); }
+function lightView(box, over, mark, part, pick) { return LSEye.view(box, viewList(), { over, mark, part, pick, only: mark ? null : pins }); }
 const viewList = () => hosts.map(h => conns[h]).filter(c => c && c.segs && c.info && c.info.leds && layersOf(c).length).map(c => {
 	const len = c.info.leds.count, spots = !!(window.LSSpots && LSSpots[c.host]);
-	return { host: c.host, len, spots, rings: spots ? null : ringsOf(c), pieces: ringsOf(c) || [[0, len, '']], layers: layersOf(c).map(g => [g.start, g.stop, LSUI.segName(g)]) };
+	return { host: c.host, name: c.info.name || c.host, len, spots, rings: spots ? null : ringsOf(c), pieces: ringsOf(c) || [[0, len, '']], layers: layersOf(c).map(g => [g.start, g.stop, LSUI.segName(g)]) };
 });
 /*
 	The same in a sheet, for what is picked there and nothing else: hits as they will play, on the beat, saved sequences and looks from their start.
@@ -2948,10 +3006,10 @@ function savedPic(m, t, mem, live) {
 	});
 	return out;
 }
-function pickView(body, get) {
+function pickView(body, get, pick) { // pick: its strips have check boxes (wherePick)
 	const box = mk('div'), lights = {};
 	body.parentNode.insertBefore(box, body);
-	const hit = (h, l) => get().lines.filter(q => q.at === 'all' || q.at === h + '\t' + l);
+	const hit = (h, l) => get().lines.filter(q => isAt(q.at, h + '\t' + l));
 	let now = null, base = null; // host -> [{from, to, act, color, level}]; [{host, from, to: these LEDs as they are now}, {pic: host -> LEDs}]
 	let mem = {}, was = '', t0 = 0;
 	const v = lightView(box, (h, i, col) => {
@@ -2971,7 +3029,7 @@ function pickView(body, get) {
 			col = (q.light ? cover(lit.map(x => x * m), was) : lit.map((x, k) => was[k] + (x - was[k]) * m)).map(Math.round);
 		});
 		return col;
-	}, (h, l) => { const q = hit(h, l).pop(); return q ? (q.act && ACTIONS[q.act].color && q.color || 'var(--tx)') : ''; });
+	}, (h, l) => { const q = hit(h, l).pop(); return q ? (q.act && ACTIONS[q.act].color && q.color || 'var(--tx)') : ''; }, '', pick);
 	(function frame() {
 		if (!box.isConnected || !gId('wsheet').classList.contains('open')) { v.stop(); return; }
 		requestAnimationFrame(frame);
@@ -2985,10 +3043,10 @@ function pickView(body, get) {
 			if (!q.act && !q.m) return;
 			const pic = q.act ? null : savedPic(q.m, (t - t0) / 1000, mem[j] || (mem[j] = {}), (h, i) => (lights[h] || [])[i]);
 			if (pic) { base.push({ pic }); return; }
-			if (!HITS.includes(q.act) || q.act === 'blackout') hosts.forEach(h => layersOf(conns[h]).forEach(g => { if (q.at === 'all' || q.at === h + '\t' + LSUI.segName(g)) base.push({ host: h, from: g.start, to: g.stop }); }));
+			if (!HITS.includes(q.act) || q.act === 'blackout') hosts.forEach(h => layersOf(conns[h]).forEach(g => { if (isAt(q.at, h + '\t' + LSUI.segName(g))) base.push({ host: h, from: g.start, to: g.stop }); }));
 			if (!HITS.includes(q.act)) return;
 			hosts.forEach(h => layersOf(conns[h]).forEach(g => {
-				if (q.at !== 'all' && q.at !== h + '\t' + LSUI.segName(g)) return;
+				if (!isAt(q.at, h + '\t' + LSUI.segName(g))) return;
 				const list = now[h] || (now[h] = []), every = rep || LSSong.BAR, age = mod(beat - (q.o || 0) / ms, every);
 				if (ACTIONS[q.act].sweep) { // those that are still under way, the oldest below
 					for (let k = Math.max(0, Math.ceil((l - age) / every) - 1); k >= 0; k--) list.push({ at: LSSeq.sweep({ comet: q.act === 'comet', way: q.way, start: fromOf(q), tail: q.tail || TAIL.def, va: q.va, ns: q.w && q.w.ns, nc: q.w && q.w.nc, dim: q.dim, seed: Math.floor((beat - (q.o || 0) / ms) / every) - k }, Math.min(1, (age + k * every) / l), g.stop - g.start), head: q.head && hexRgb(q.head), lut: q.pal && palLut(palNames.indexOf(q.pal)), light: q.act === 'comet', from: g.start, to: g.stop, color: hexRgb(q.color || '#ffffff'), level: k ? 1 : upAt(q.o || 0) });
@@ -3015,36 +3073,37 @@ function pickView(body, get) {
 }
 // done(true) when something was chosen, done() on Cancel
 function openPick(w, key, at, done) {
-	const places = pickPlaces(), btn = w.type === 'button', now = (w[key] || [])[at];
+	const places = pickPlaces().map(p => p[1]), btn = w.type === 'button', now = (w[key] || [])[at];
+	const group = now && now.l !== '*' ? w[key].filter(m => m.l !== '*' && mapKey(m) === mapKey(now)) : now ? [now] : []; // the same of several lights is changed as one
 	let want = '';
-	if (w.action) {
-		const c = w.part && conns[w.host || hosts[0]], g = c && partSegs(c, w.part)[0];
-		pickAt = g && ACTIONS[w.action].held ? c.host + '\t' + LSUI.segName(g) : 'all';
-		want = 'act:' + w.action;
-	} else if (now) { pickAt = now.l === '*' ? 'all' : (now.h || hosts[0]) + '\t' + now.l; want = mapKey(now); }
-	if (!places.some(p => p[1] === pickAt)) pickAt = (places[1] || places[0])[1];
-	const body = sheetForm(key === 'mx' ? 'What should ↔ sideways move?' : key === 'my' ? 'What should ↕ up and down move?' : btn ? 'What should it do?' : 'What should it move?', () => done(), 'Cancel');
-	const row = (n, s) => { const d = mk('label', 'where'); d.append(mk('span', '', n), s); body.appendChild(d); };
+	if (w.action) { pickAt = aimKeys(w); want = 'act:' + w.action; }
+	else if (now) { pickAt = now.l === '*' ? 'all' : group.map(m => (m.h || hosts[0]) + '\t' + m.l); want = mapKey(now); }
+	if (pickAt !== 'all') { pickAt = [].concat(pickAt).filter(p => places.includes(p)); if (!pickAt.length) pickAt = places.length > 2 ? [places[1]] : 'all'; if (pickAt.length === places.length - 1) pickAt = 'all'; }
+	const f = gId('wform'), body = sheetForm(key === 'mx' ? 'What should ↔ sideways move?' : key === 'my' ? 'What should ↕ up and down move?' : btn ? 'What should it do?' : 'What should it move?', () => done(), 'Cancel');
+	const ok = mk('button', 'on', 'OK');
 	let items = [];
 	const draw = () => {
-		items = pickItems(w, pickAt, at);
+		const top = f.scrollTop;
+		ok.disabled = !pickAt.length;
+		if (pickAt.length) items = itemsAt(w, pickAt, at);
 		if (!items.some(x => x.k === want)) want = items.length ? items[0].k : '';
 		body.innerHTML = '';
-		row('Where', groupSel(places, pickAt, 'Where', v => { pickAt = v; draw(); }));
-		row('What', groupSel(items.map(x => [x.g, x.k, x.n]), want, 'What', v => { want = v; }));
+		whatPick(body, items, want, k => { want = k; draw(); });
+		f.scrollTop = top;
 	};
 	draw();
-	pickView(body, () => { const x = items.find(x => x.k === want); return { rep: 2, len: 1, lines: [{ at: pickAt, act: x && x.act, m: x && x.m, color: w.color || '#ffffff', way: w.way, tail: w.tail, from: w.from, va: w.va, dim: w.dim, head: w.head, pal: w.pal, look: w.look, out: w.out, w }] }; });
-	const ok = mk('button', 'on', 'OK');
+	pickView(body, () => { const x = items.find(x => x.k === want); return { rep: 2, len: 1, lines: pickAt.length ? linesOf(x, pickAt, { color: w.color || '#ffffff', way: w.way, tail: w.tail, from: w.from, va: w.va, dim: w.dim, head: w.head, pal: w.pal, look: w.look, out: w.out, w }) : [] }; }, wherePick(() => pickAt, v => { pickAt = v; draw(); }));
 	ok.onclick = () => {
 		const x = items.find(x => x.k === want);
 		if (!x) return;
 		if (editing) mark();
-		pickTake(w, key, at, x);
+		let i = at;
+		if (group.length > 1) { i = w[key].indexOf(group[0]); w[key] = w[key].filter(m => m === group[0] || !group.includes(m)); }
+		pickTake(w, key, i, x);
 		saveBoard(false); updGroups(); renderBoard(); done(true);
 		if (x.act && ACTIONS[x.act].val) openWidget(w); // needs a number
 	};
-	gId('wform').insertBefore(ok, gId('wform').lastChild);
+	sheetFoot(ok);
 }
 
 // built-in palettes come from /json/palettes; custom ones (IDs 200, 199, ...) are counted in
@@ -3300,7 +3359,7 @@ function turned(q, n) {
 	if (v.do.includes('light')) {
 		const here = w.part && w.part.n != null ? (w.host || hosts[0]) + '\t' + w.part.n : 'all', l = (w.by ? showLights() : pickPlaces().filter(p => p[1] !== 'all')).map(p => p[1]), at = l.indexOf(here);
 		const to = at < 0 ? next([here].concat(l), n) : next(l, at + n);
-		if (to !== here) { const [h, g] = to.split('\t'); x.host = h; x.part = { n: g }; }
+		if (to !== here) { const [h, g] = to.split('\t'); delete x.also; x.host = h; x.part = { n: g }; }
 	}
 	return m.v[n] = x;
 }
@@ -3486,7 +3545,7 @@ async function songMap(sure) {
 		const body = sheetForm('Map this song again?', closeForm, 'Cancel'), ok = mk('button', 'on', 'Make a new map');
 		body.appendChild(mk('p', '', `The ${song.parts.length} parts it has now are replaced. Parts that start at the same place keep what they play. Actions stay.`));
 		ok.onclick = () => { closeForm(); songMap(true); };
-		gId('wform').insertBefore(ok, gId('wform').lastChild);
+		sheetFoot(ok);
 		return;
 	}
 	if (canRead()) { if (!song.bpm) await fileGrid(); mapDone(); return; }
@@ -3678,7 +3737,7 @@ async function songDrums() {
 		toast(cut ? 'Made, but not all of it fits: do some parts by themselves' : 'The drums are on the timeline. Change them like any other block');
 	};
 	draw();
-	gId('wform').insertBefore(ok, gId('wform').lastChild);
+	sheetFoot(ok);
 }
 // ---------- rows that change as the song goes on ----------
 const VARY_AT = [[0, 'Never'], ['new', 'When something new comes in'], [8, 'Every 8 beats'], [16, 'Every 16 beats'], [32, 'Every 32 beats'], [64, 'Every 64 beats']];
@@ -3714,7 +3773,7 @@ function varyForm(q) {
 		closeForm(); songSoon(); tlDock(); tlPlay(); tl.dirty = true;
 		toast(!v.at ? 'It stays the same' : all ? rows().length + ' rows change as the song goes on' : 'It changes as the song goes on');
 	};
-	gId('wform').insertBefore(ok, gId('wform').lastChild);
+	sheetFoot(ok);
 }
 /*
 	Colors that drift through a gradient. flowFields: what to choose for it, v: {pal, per: 0 = off, off: how far rows are apart}; draw() draws the form anew.
@@ -3753,7 +3812,7 @@ function flowForm(q) {
 		closeForm(); songSoon(); tlDock(); tlPlay(); tl.dirty = true;
 		toast(v.per ? 'The colors drift through ' + v.pal : 'Every row has its own color again');
 	};
-	gId('wform').insertBefore(ok, gId('wform').lastChild);
+	sheetFoot(ok);
 }
 function varySet(q, v) { const x = LSTime.varied(v); own(q); if (x) q.vary = x; else delete q.vary; }
 // ---------- a light show for a song ----------
@@ -3821,7 +3880,7 @@ function songShow() {
 		if (!LSSong.prefs().on) tlKey('on');
 		toast('The show is ready: play the song');
 	};
-	gId('wform').insertBefore(ok, gId('wform').lastChild);
+	sheetFoot(ok);
 }
 /*
 	Learning by itself: a song of a music app that is not known yet is listened to while it plays, inside the phone only
@@ -4005,7 +4064,7 @@ function soundForm() {
 	body.appendChild(mk('p', '', 'Android asks whether LEDshift may record or cast your screen. That is how it hands an app the sound. LEDshift only takes the sound, never a picture, and keeps no recording.'));
 	body.appendChild(mk('p', '', 'If it lets you choose, take the entire screen, not one app. It asks again when the app was closed.'));
 	ok.onclick = () => { closeForm(); LSBeat.askSound(true); soundWait(); };
-	gId('wform').insertBefore(ok, gId('wform').lastChild);
+	sheetFoot(ok);
 }
 // waits for the answer; what the mic heard of the song so far is dropped, then it starts over
 function soundWait() {
@@ -4116,7 +4175,7 @@ function blockFill(x, w, col, px, wide) {
 }
 const rowColor = (q, i) => q.w.action === 'blackout' ? '#6b7280' : (ACTIONS[q.w.action] || {}).color ? q.w.color || '#ffffff' : TL_COLS[i % TL_COLS.length];
 const rowName = w => w.label || (w.action ? (ACTIONS[w.action] || ACTIONS.power).n : mapsLabel(w.maps)) || 'Action';
-const rowWhere = w => w.action ? (w.part ? partName(w.part) : w.host && hosts.length > 1 ? hostLabel(w.host) : 'Everything') : (w.maps || []).length && w.maps[0].l !== '*' ? w.maps[0].l : '';
+const rowWhere = w => w.action ? (w.part ? aimName(w) : w.host && hosts.length > 1 ? hostLabel(w.host) : 'Everything') : (w.maps || []).length && w.maps[0].l !== '*' ? w.maps[0].l : '';
 const songEnd = () => { const s = nowSong(); return loopLen() || Math.max(64, s.d ? Math.floor(LSSong.beatAt(s, s.d)) : 0, ...s.tl.map(q => Math.max(0, ...q.ev.map(LSTime.endOf)))); };
 // where the part that beat b is in ends
 const partEnd = b => { const s = nowSong(), p = s.parts.find(x => x.b > b); return p ? p.b : songEnd(); };
@@ -4677,13 +4736,15 @@ function tlAdd() {
 	if (!s.bpm) { toast('First a beat grid: ' + (canRead() ? 'tap Read, or ' : LSBeat.ears() ? 'tap Listen, or ' : '') + 'tap the tempo'); return; }
 	if (s.tl.length >= LSTime.MAX_ROWS) { toast('No more than ' + LSTime.MAX_ROWS + ' rows', true); return; }
 	const places = pickPlaces(), lines = [], blank = () => ({ id: '', type: 'button', auto: 1, label: '', mode: 'key', maps: [] });
-	const colorAt = i => TL_COLS[(s.tl.length + i) % TL_COLS.length], items = q => pickItems(blank(), q.at, 0).concat(isFree() ? [] : momentItems(q.at));
+	const colorAt = i => TL_COLS[(s.tl.length + i) % TL_COLS.length], moments = at => isFree() ? [] : at === 'all' ? momentItems('all') : momentItems(at[0]).map((x, i) => Object.assign(x, { each: at.map(k => momentItems(k)[i]) })), items = q => itemsAt(blank(), q.at, 0).concat(moments(q.at));
 	if (!isFree()) newsFrom(wave, s, songSt.d);
 	let rep = null, len = null, off = 0; // null: what suits the first line; off: ms each line comes after the one before
-	if (!places.some(p => p[1] === pickAt)) pickAt = (places[1] || places[0])[1];
-	lines.push({ at: pickAt, k: 'act:flash', kind: 'Hits', color: colorAt(0) });
+	const spots = places.slice(1).map(p => p[1]);
+	if (pickAt !== 'all') { pickAt = [].concat(pickAt).filter(p => spots.includes(p)); if (!pickAt.length) pickAt = spots.length > 1 ? [spots[0]] : 'all'; }
+	lines.push({ at: pickAt, k: 'act:flash', color: colorAt(0) });
+	let line = lines[0]; // the one that the check boxes and the choices are for
 	const make = q => {
-		const w = blank(), it = items(q).find(x => x.k === q.k);
+		const w = blank(), it = q.items.find(x => x.k === q.k);
 		pickTake(w, 'maps', 0, it);
 		if (it.mo) { if (ACTIONS[w.action].color) tintTo(w, q); w.in = 0; w.label = it.n; return Object.assign(w, it.mo.w); }
 		if (!w.action) w.mode = 'key';
@@ -4693,46 +4754,55 @@ function tlAdd() {
 	const body = sheetForm('Add actions', closeForm, 'Cancel'), ok = mk('button', 'on');
 	let shown = null;
 	const draw = () => {
-		body.innerHTML = '';
-		const end = lines[lines.length - 1], has = CATS.filter(k => items(end).some(x => kindOfItem(x) === k)), mos = new Map();
-		if (has.length > 1) body.appendChild(kindBar(has, end.kind, k => { // of the last line
-			end.kind = k;
-			if (k === 'Moments') { end.at = 'all'; end.color = '#ffffff'; delete end.pal; } else if (end.color === '#ffffff') end.color = colorAt(lines.length - 1);
-			draw();
-		}));
-		const ws = lines.map(q => {
-			let list = items(q).filter(x => kindOfItem(x) === q.kind);
-			if (!list.length) { q.kind = 'Hits'; list = items(q).filter(x => kindOfItem(x) === 'Hits'); }
-			const d = body.appendChild(mk('div', 'addl'));
-			if (!list.some(x => x.k === q.k)) q.k = list[0].k;
-			d.appendChild(groupSel(places, q.at, 'Where', v => { q.at = v; if (q === lines[0]) pickAt = v; draw(); }));
-			d.appendChild(groupSel(list.map(x => [x.g, x.k, x.n]), q.k, 'What', v => { q.k = v; draw(); }));
-			const w = make(q);
-			if (w.color) d.appendChild(tintBtn(q, 'Color', null, draw, w.action === 'flash'));
-			const it = list.find(x => x.k === q.k);
-			if (it.mo) {
-				const ev = it.mo.at(s), n = ev.length, bars = ev.slice(0, 5).map(v => Math.floor(v.b / LSSong.BAR) + 1).join(', ') + (n > 5 ? ' …' : '');
-				mos.set(w, ev);
-				d.appendChild(mk('small', 'where-at', !s.parts.length ? 'Learn the song first: then its build-ups and drops are known' : n ? `${n} ${it.mo.of}${n > 1 ? 's' : ''}, at bar ${bars}` : `No ${it.mo.of} was found in this song. Tap the name of a part over the grid to rename it`));
-			}
-			if (lines.length > 1) { const x = mk('button', '', '✕'); x.setAttribute('aria-label', 'Leave this one out'); x.onclick = () => { lines.splice(lines.indexOf(q), 1); draw(); }; d.appendChild(x); }
-			return w;
+		const f = gId('wform'), top = f.scrollTop, mos = new Map(), kindOf = q => kindOfItem(q.items.find(x => x.k === q.k));
+		lines.forEach(q => {
+			if (q.at.length) q.items = items(q); // with none ticked it shows what there was
+			if (!q.items.some(x => x.k === q.k)) q.k = q.items[0].k;
 		});
+		body.innerHTML = '';
+		const ws = lines.map(make), tintOf = i => tintBtn(lines[i], 'Color', null, draw, ws[i].action === 'flash');
+		if (lines.length > 1) lines.forEach((q, i) => {
+			const d = body.appendChild(mk('div', 'linerow')), b = d.appendChild(mk('button', q === line ? 'on' : '')), x = mk('button', '', '✕');
+			b.append(mk('span', '', q.items.find(y => y.k === q.k).n), mk('small', '', !q.at.length ? 'nowhere' : q.at === 'all' ? 'Everything' : q.at.length > 3 ? q.at.length + ' lights' : q.at.map(k => k.split('\t')[1]).join(', ')));
+			b.setAttribute('aria-pressed', q === line);
+			b.onclick = () => { line = q; draw(); };
+			if (ws[i].color) d.appendChild(tintOf(i));
+			x.setAttribute('aria-label', 'Leave this one out');
+			x.onclick = () => { lines.splice(i, 1); if (q === line) line = lines[lines.length - 1]; draw(); };
+			d.appendChild(x);
+		});
+		whatPick(body, line.items, line.k, k => {
+			const was = kindOf(line);
+			line.k = k;
+			if (kindOf(line) === 'Moments' && was !== 'Moments') { line.at = 'all'; line.color = '#ffffff'; delete line.pal; } else if (was === 'Moments' && kindOf(line) !== 'Moments' && line.color === '#ffffff') line.color = colorAt(lines.indexOf(line));
+			draw();
+		});
+		lines.forEach((q, i) => {
+			const it = q.items.find(x => x.k === q.k);
+			if (!it.mo) return;
+			const ev = it.mo.at(s), n = ev.length, bars = ev.slice(0, 5).map(v => Math.floor(v.b / LSSong.BAR) + 1).join(', ') + (n > 5 ? ' …' : '');
+			mos.set(ws[i], ev);
+			if (q === line) body.appendChild(mk('p', '', !s.parts.length ? 'Learn the song first: then its build-ups and drops are known' : n ? `${n} ${it.mo.of}${n > 1 ? 's' : ''}, at bar ${bars}` : `No ${it.mo.of} was found in this song. Tap the name of a part over the grid to rename it`));
+		});
+		if (lines.length === 1 && ws[0].color) { const d = body.appendChild(mk('label', 'where')); d.append(mk('span', '', 'Color'), tintOf(0)); }
 		if (s.tl.length + lines.length < LSTime.MAX_ROWS) {
 			const more = body.appendChild(mk('button', 'more', '+ Add another'));
 			more.onclick = () => {
-				const q = lines[lines.length - 1], i = places.findIndex(p => p[1] === q.at), next = i > 0 && places[i + 1] ? places[i + 1][1] : q.at;
-				lines.push(q.kind === 'Moments' ? { at: q.at, k: (list => list[(list.findIndex(x => x.k === q.k) + 1) % list.length].k)(momentItems(q.at)), kind: q.kind, color: '#ffffff' } : { at: next, k: q.k, kind: q.kind, color: colorAt(lines.length) }); draw();
+				const q = lines[lines.length - 1], i = q.at.length === 1 ? spots.indexOf(q.at[0]) : -1, mo = kindOf(q) === 'Moments', list = q.items.filter(x => kindOfItem(x) === 'Moments');
+				line = mo ? { at: q.at, k: list[(list.findIndex(x => x.k === q.k) + 1) % list.length].k, color: '#ffffff' } : { at: i >= 0 && spots[i + 1] ? [spots[i + 1]] : q.at, k: q.k, color: colorAt(lines.length) };
+				if (!line.at.length) line.at = 'all';
+				lines.push(line); draw();
 			};
 		}
 		const own1 = ws.filter(w => !mos.has(w)), two = mk('div', 'opts'), held = own1.find(lasts);
 		if (own1.length) body.appendChild(two); // moments know when
 		optSel(two, 'Repeat', TL_REPS, rep == null ? (own1.length && repOf(own1[0].action)) : rep, everyName, v => { rep = v; draw(); });
 		if (held) optSel(two, 'Length', TL_LENS.map(([l]) => [l, lenName(l)]), len == null ? newLen(held) : len, lenName, v => { len = v; draw(); });
-		if (lines.length > 1) offBox(body, 'Each later', off, 0, () => {}, v => { off = v; shown.lines.forEach((q, i) => { q.o = i * off; }); }, () => {});
-		shown = { rep: !own1.length ? 4 : rep == null ? (repOf(own1[0].action)) : rep, len: !own1.length ? 2 : len == null ? held && newLen(held) : len, lines: lines.map((q, i) => ({ o: i * off, at: q.at, act: ws[i].action, m: (ws[i].maps || [])[0], color: q.color, pal: ws[i].pal, look: ws[i].look, out: ws[i].out, w: ws[i] })) };
+		if (lines.length > 1) offBox(body, 'Each later', off, 0, () => {}, v => { off = v; shown.lines.forEach(q => { q.o = q.i * off; }); }, () => {});
+		shown = { rep: !own1.length ? 4 : rep == null ? (repOf(own1[0].action)) : rep, len: !own1.length ? 2 : len == null ? held && newLen(held) : len, lines: [].concat(...lines.map((q, i) => !q.at.length ? [] : linesOf(q.items.find(x => x.k === q.k), q.at, { i, o: i * off, color: q.color, pal: ws[i].pal, look: ws[i].look, out: ws[i].out, w: ws[i] }))) };
+		f.scrollTop = top;
 		ok.textContent = lines.length > 1 ? 'Add ' + lines.length + ' actions' : 'Add';
-		ok.disabled = ws.some(w => mos.has(w) && !mos.get(w).length);
+		ok.disabled = lines.some(q => !q.at.length) || ws.some(w => mos.has(w) && !mos.get(w).length);
 		ok.onclick = () => {
 			const bar = LSSong.BAR, n = loopLen(), all = songBeat(performance.now()), now = n ? mod(all, n) : all, seen = now >= tl.x && now < tl.x + tlVis();
 			const b = clamp((seen ? Math.floor(now / bar) : Math.ceil(tl.x / bar)) * bar, 0, songEnd() - LSTime.TINY), every = rep == null ? (own1.length && repOf(own1[0].action)) : rep;
@@ -4756,8 +4826,8 @@ function tlAdd() {
 		};
 	};
 	draw();
-	pickView(body, () => shown);
-	gId('wform').insertBefore(ok, gId('wform').lastChild);
+	pickView(body, () => shown, wherePick(() => line.at, v => { line.at = v; if (line === lines[0]) pickAt = v; draw(); }));
+	sheetFoot(ok);
 }
 const everyName = r => r ? cap1(LSTime.every(r)) : 'Once';
 // a dropdown with its name over it: [[value, name], ...], another value by its name (say); with fn(number) also Other…, typed. ask: what is typed when it is not the value
@@ -4901,9 +4971,9 @@ function ctxOpen(x, y, title, items) {
 	a new one below.
 */
 function replaceForm(q, v, k, vs) {
-	const s = nowSong(), places = pickPlaces(), blank = () => ({ id: '', type: 'button', auto: 1, label: '', mode: 'key', maps: [] }), was = q.w, n = q.ev.reduce((x, e) => x + LSTime.copies(e).length, 0);
-	let at = was.part && was.part.n != null ? (was.host || hosts[0]) + '\t' + was.part.n : (was.maps || []).length && was.maps[0].l !== '*' ? (was.maps[0].h || hosts[0]) + '\t' + was.maps[0].l : 'all';
-	if (!places.some(p => p[1] === at)) at = 'all';
+	const s = nowSong(), places = pickPlaces().map(p => p[1]), blank = () => ({ id: '', type: 'button', auto: 1, label: '', mode: 'key', maps: [] }), was = q.w, n = q.ev.reduce((x, e) => x + LSTime.copies(e).length, 0);
+	let at = was.action ? aimKeys(was) : (was.maps || []).length && was.maps.every(m => m.l !== '*') ? was.maps.map(m => (m.h || hosts[0]) + '\t' + m.l) : 'all';
+	if (at !== 'all') { at = at.filter(p => places.includes(p)); if (!at.length || at.length === places.length - 1) at = 'all'; }
 	let what = was.action ? 'act:' + was.action : (was.maps || []).length ? mapKey(was.maps[0]) : '', all = !vs && n === 1, items = [];
 	const tint = { color: was.color || TL_COLS[s.tl.indexOf(q) % TL_COLS.length] };
 	if (was.pal) tint.pal = was.pal;
@@ -4913,19 +4983,19 @@ function replaceForm(q, v, k, vs) {
 	const body = sheetForm('Replace the action', closeForm, 'Cancel'), ok = mk('button', 'on', 'Replace');
 	const row = (t, i) => { const d = mk('label', 'where'); d.append(mk('span', '', t), i); body.appendChild(d); };
 	const draw = () => {
-		items = pickItems(blank(), at, 0);
+		const f = gId('wform'), top = f.scrollTop;
+		ok.disabled = !at.length;
+		if (at.length) items = itemsAt(blank(), at, 0);
 		if (!items.some(x => x.k === what)) what = items[0].k;
 		body.innerHTML = '';
-		const kind = kindOfItem(items.find(x => x.k === what));
-		body.appendChild(kindBar(CATS.filter(k => items.some(x => kindOfItem(x) === k)), kind, k => { what = items.find(x => kindOfItem(x) === k).k; draw(); }));
-		row('With', groupSel(items.filter(x => kindOfItem(x) === kind).map(x => [x.g, x.k, x.n]), what, 'With which action', x => { what = x; draw(); }));
-		row('Where', groupSel(places, at, 'Where', x => { at = x; draw(); }));
+		whatPick(body, items, what, k => { what = k; draw(); });
 		const act = items.find(x => x.k === what).act;
 		if (act && ACTIONS[act].color) row('Color', tintBtn(tint, 'Color', null, null, act === 'flash'));
 		if (!vs && n > 1) row('For', groupSel([['', 0, 'Only this block'], ['', 1, `All ${n} in this row`]], +all, 'For which blocks', x => { all = x === '1'; }));
+		f.scrollTop = top;
 	};
 	draw();
-	pickView(body, () => { const x = items.find(i => i.k === what); return { rep: 2, len: 1, lines: [{ at, act: x && x.act, m: x && x.m, color: tint.color, pal: tint.pal, look: tint.look, out: tint.out, w: x && x.act === was.action ? was : {} }] }; });
+	pickView(body, () => { const x = items.find(i => i.k === what); return { rep: 2, len: 1, lines: at.length ? linesOf(x, at, { color: tint.color, pal: tint.pal, look: tint.look, out: tint.out, w: x && x.act === was.action ? was : {} }) : [] }; }, wherePick(() => at, v => { at = v; draw(); }));
 	ok.onclick = () => {
 		const x = items.find(i => i.k === what), w = blank();
 		pickTake(w, 'maps', 0, x);
@@ -4933,7 +5003,7 @@ function replaceForm(q, v, k, vs) {
 		if (w.action === was.action) ['run', 'tail', 'va', 'ns', 'nc', 'dim', 'from', 'way', 'head', 'size', 'num', 'sf', 'sh', 'gs', 'go', 'ge', 'hz', 'rise', 'duty', 'bpm', 'through', 'in', 'out', 'value', 'target'].forEach(i => { if (was[i] !== undefined && !(w.action === 'flash' && (i === 'in' || i === 'out'))) w[i] = was[i]; });
 		tlRelease();
 		const into = blocks => {
-			const same = y => !y.w.by && y.w.action === w.action && (y.w.host || '') === (w.host || '') && JSON.stringify([y.w.part, y.w.color, y.w.pal || '', y.w.look || 0, (y.w.maps || []).map(mapKey)]) === JSON.stringify([w.part, w.color, w.pal || '', w.look || 0, (w.maps || []).map(mapKey)]);
+			const same = y => !y.w.by && y.w.action === w.action && (y.w.host || '') === (w.host || '') && JSON.stringify([y.w.part, y.w.also || 0, y.w.color, y.w.pal || '', y.w.look || 0, (y.w.maps || []).map(mapKey)]) === JSON.stringify([w.part, w.also || 0, w.color, w.pal || '', w.look || 0, (w.maps || []).map(mapKey)]);
 			const from = blocks.map(rowOf), i = Math.max(...from.map(y => s.tl.indexOf(y)));
 			let to = s.tl.find(y => same(y) && !from.includes(y) && y.ev.length + blocks.length <= LSTime.MAX_BLOCKS);
 			if (!to) { if (s.tl.length >= LSTime.MAX_ROWS && from.some(y => y.ev.some(e => !blocks.includes(e)))) { toast('No more than ' + LSTime.MAX_ROWS + ' rows', true); return false; } w.id = LSTime.newId(s.tl); to = { w, ev: [] }; if (from[0].o) to.o = from[0].o; if (from[0].vary) to.vary = JSON.parse(JSON.stringify(from[0].vary)); if (from[0].flow) to.flow = Object.assign({}, from[0].flow); s.tl.splice(i + 1, 0, to); }
@@ -4957,7 +5027,7 @@ function replaceForm(q, v, k, vs) {
 		}
 		if (x.act && ACTIONS[x.act].val) openWidget(w); // needs a number
 	};
-	gId('wform').insertBefore(ok, gId('wform').lastChild);
+	sheetFoot(ok);
 }
 // what can be done with copy k of block v in row q
 function blockItems(q, v, k) {
@@ -4978,7 +5048,7 @@ function sure(title, say, name, fn, back) {
 	const body = sheetForm(title, back || closeForm, 'Cancel'), ok = mk('button', 'on', name);
 	body.appendChild(mk('p', '', say));
 	ok.onclick = fn;
-	gId('wform').insertBefore(ok, gId('wform').lastChild);
+	sheetFoot(ok);
 }
 const blocksOf = tl => { const n = tl.reduce((x, q) => x + q.ev.length, 0); return n + (n === 1 ? ' block' : ' blocks') + ' in ' + tl.length + (tl.length === 1 ? ' row' : ' rows'); };
 // other rows for this song; one step of undo

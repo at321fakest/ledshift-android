@@ -56,6 +56,8 @@
 .lv { display: flex; gap: 10px; align-items: center; } .lv .art { flex: 0 0 auto; width: 34%; display: flex; gap: 6px; } .lv .art canvas { flex: 1 1 0; min-width: 0; width: 100%; display: block; } .lv .art:not(.ls-scene) canvas { height: var(--h); }
 .lv .strips { flex: 1 1 0; min-width: 0; position: relative; max-height: var(--h); overflow-y: auto; scrollbar-width: none; } .lv .strips::-webkit-scrollbar { display: none; } .lv .strips > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 6px; align-items: center; height: 20px; } .lv .strips span { font-size: 11px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lv .strips canvas { display: block; width: 100%; height: 14px; }
 .lsfold, .lvback { flex: 0 0 auto; width: 34px; min-height: 40px; padding: 0; border: 0; background: none; color: var(--mut); display: grid; place-items: center; } .lsfold svg, .lvback svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; } .lsall .lsfold { margin: 0 -6px 0 -8px; } .lsfold[aria-expanded=true] svg { transform: rotate(180deg); }
+.lv.pick .strips { max-height: 42vh; } .lv.pick .strips > div { height: 38px; grid-template-columns: 24px 82px minmax(0, 1fr); gap: 10px; padding-left: 14px; cursor: pointer; } .lv.pick .strips > .ctl { grid-template-columns: 24px minmax(0, 1fr); padding-left: 0; } .lv.pick .strips span { font-size: 14px; } .lv.pick .ctl b { font-size: 14px; font-weight: 600; } .lv.pick .art:not(.ls-scene) { flex-direction: column; }
+.ck { width: 24px; height: 24px; box-sizing: border-box; border: 2px solid var(--mut); border-radius: 7px; display: grid; place-items: center; } .ck svg { width: 18px; height: 18px; fill: none; stroke: var(--on-acc); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; } .ck path { display: none; } [aria-checked=true] > .ck, [aria-checked=mixed] > .ck { background: var(--acc); border-color: var(--acc); } [aria-checked=true] > .ck .y, [aria-checked=mixed] > .ck .m { display: block; }
 .lv .ls-scene { position: relative; height: var(--h); } .lv .ls-scene canvas { position: absolute; inset: 0; margin: auto 0; }
 .lseye .viz { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); } .lseye .viz > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; } .lseye .viz button { text-align: center; font-size: 13px; color: var(--mut); } .lseye .viz button.on { background: var(--s2); color: var(--tx); font-weight: 600; }`;
 	const css = () => { if (!document.getElementById('lseyeCss')) { const s = mk('style'); s.id = 'lseyeCss'; s.textContent = CSS; document.head.appendChild(s); } };
@@ -90,8 +92,9 @@
 		The lights as rings (or where they were placed) and a strip for every layer. list: [{host, len, pieces, rings: pieces that are drawn as rings or
 		null, spots: its LEDs have places of their own, layers: [[first LED, end, name], ...]}, ...]. part: only that part of the picture (LSLive); over(host, LED,
 		color) can give LEDs another color; mark(host, layer): the color of a layer that is meant, or ''; only: keys (host, tab, layer) of the only layers with a strip.
+		pick: {is(host, layer), set([[host, layer], ...], on)}: the strips are a list with check boxes, under one for each controller (its name in list).
 	*/
-	function view(box, list, { over, mark, part, only, tall = 104 } = {}) {
+	function view(box, list, { over, mark, part, only, pick, tall = 104 } = {}) {
 		const live = [], names = [], bg = LSUI.get().bgView;
 		css();
 		box.classList.add('lv'); box.innerHTML = ''; box.style.setProperty('--h', tall + 'px');
@@ -107,15 +110,28 @@
 		});
 		box.append(rows);
 		const all = [].concat(...list.map(c => c.layers.map(g => [c, g]))), some = all.filter(([c, g]) => (only || []).includes(c.host + '\t' + g[2]));
-		(some.length ? some : all).forEach(([c, [from, to, name]]) => {
+		const boxes = [], tick = () => boxes.forEach(([b, ls]) => { const n = ls.filter(l => pick.is(...l)).length; b.setAttribute('aria-checked', !n ? 'false' : n < ls.length ? 'mixed' : 'true'); });
+		const check = (d, ls, name) => { // the whole row is the box
+			const b = mk('i', 'ck');
+			b.innerHTML = '<svg viewBox="0 0 24 24"><path class="y" d="M5 12.500l4.500 4.500L19 7.500"/><path class="m" d="M6 12h12"/></svg>';
+			d.prepend(b); boxes.push([d, ls]);
+			d.setAttribute('role', 'checkbox'); d.setAttribute('aria-label', name); d.tabIndex = 0;
+			d.onclick = () => { pick.set(ls, d.getAttribute('aria-checked') !== 'true'); tick(); };
+			d.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); d.onclick(); } };
+		};
+		box.classList.toggle('pick', !!pick);
+		(some.length && !pick ? some : all).forEach(([c, [from, to, name]], i, l) => {
+			if (pick && (!i || l[i - 1][0] !== c)) { const h = rows.appendChild(mk('div', 'ctl')); h.appendChild(mk('b', '', c.name || c.host)); check(h, c.layers.map(g => [c.host, g[2]]), c.name || c.host); }
 			const d = rows.appendChild(mk('div')), n = d.appendChild(mk('span', '', name)), cv = d.appendChild(mk('canvas'));
 			live.push(LSLive.attach(cv, c.host, { mode: 'strip', len: c.len, from, to, stripH: 14, part }));
 			names.push([n, c.host, name]);
+			if (pick) check(d, [[c.host, name]], name);
 		});
+		if (pick) tick();
 		live.forEach(s => { if (over && s.canvas) s.over = (i, col) => over(s.host, i, col); });
 		return { say: () => {
 			const lit = names.filter(([n, h, l]) => (n.style.color = mark ? mark(h, l) : '')), k = lit.map(x => x[2]).join(), last = lit[lit.length - 1];
-			if (k !== rows.k) { rows.k = k; if (last) rows.scrollTop = last[0].parentNode.offsetTop - 42; } // what was picked is in sight
+			if (k !== rows.k && !pick) { rows.k = k; if (last) rows.scrollTop = last[0].parentNode.offsetTop - 42; } // what was picked is in sight
 		}, stop: () => { live.forEach(s => s.stop()); live.length = 0; } };
 	}
 	const smalls = new Set(), SMALL = 76; // px high
