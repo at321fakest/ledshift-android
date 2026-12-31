@@ -79,7 +79,8 @@ body.editing #board { overflow-y: auto; }
 .w.vert .knb { width: 22px; height: var(--kn); left: -10px; top: auto; bottom: calc(var(--n) * (100% - var(--kn))); }
 .w.vert .wv { left: 0; right: 0; text-align: center; }
 .w.prev canvas.live { position: absolute; inset: auto 8px 8px; top: 24px; width: calc(100% - 16px); }
-.w.btn.low { padding: 2px 6px 12px; } .w.btn.low .wm { display: none; } .w.btn.low .wl { white-space: nowrap; flex: none; } .w.btn.low .bline { bottom: 7px; }
+.w.btn.low { padding: 2px 6px 12px; } .w.btn.low .wm { display: none; } .w.btn.low .wl { flex: none; line-height: 1.15; max-height: 2.3em; } .w.btn.low .bline { bottom: 7px; }
+.w.btn.long .wm { display: none; }
 .w .rz { display: none; position: absolute; right: 0; bottom: 0; width: 44px; height: 44px; pointer-events: none; }
 .w .rz::after { content: ""; position: absolute; right: 7px; bottom: 7px; width: 18px; height: 18px; border-right: 4px solid var(--acc); border-bottom: 4px solid var(--acc); border-radius: 0 0 8px 0; filter: drop-shadow(0 0 2px #000); }
 .ptbar { position: absolute; right: 2px; top: 0; z-index: 1; display: flex; }
@@ -547,7 +548,7 @@ async function loadSaved(h) {
 		const ps = await fetchJson(h, '/presets.json', { cache: 'no-store' });
 		Object.keys(ps).forEach(k => {
 			const p = ps[k], kind = LSPlay.savedKind(p);
-			if (+k > 0 && p && Object.keys(p).length) s.all[k] = { n: p.n || '', lsa: p.lsa || 0, sq: !!(p.ls && p.ls.sq) };
+			if (+k > 0 && p && Object.keys(p).length) s.all[k] = { n: p.n || '', lsa: p.lsa || 0, sq: !!(p.ls && p.ls.sq), p };
 			if (kind === 'seq' && p.ls && p.ls.sq) s.seqs.push([+k, p.n || 'Sequence ' + k, p.ls.sq, p.lsa || 0]);
 			if (kind === 'lfx' && Array.isArray(p.seg)) s.fx.push([+k, p.n || 'Effect ' + k, p.seg]);
 		});
@@ -972,12 +973,15 @@ function snapPick(w, before) {
 	has another number. every: also one that others have under the same name (Next preset, Play preset).
 */
 function playPreset(c, id, every) {
-	const p = (saved[c.host] && saved[c.host].all[id]) || {};
-	hosts.forEach(h => {
-		const all = h === c.host || !saved[h] ? {} : saved[h].all;
-		const k = h === c.host ? id : +Object.keys(all).find(x => p.lsa ? all[x].lsa === p.lsa : every && p.n && all[x].n === p.n);
-		if (k && conns[h]) playLook(conns[h], k, h === c.host ? p.sq || lookSeq[id] : all[k].sq);
-	});
+	partsOfPreset(c.host, id, every).forEach(([h, k]) => { if (conns[h]) playLook(conns[h], k, (saved[h] && saved[h].all[k] || {}).sq || (h === c.host && lookSeq[id])); });
+}
+// preset id of host h0 and what belongs to it on the others: [[host, id], ...]
+function partsOfPreset(h0, id, every) {
+	const p = (saved[h0] && saved[h0].all[id]) || {};
+	return hosts.map(h => {
+		const all = h === h0 || !saved[h] ? {} : saved[h].all;
+		return [h, h === h0 ? id : +Object.keys(all).find(x => p.lsa ? all[x].lsa === p.lsa : every && p.n && all[x].n === p.n)];
+	}).filter(x => x[1]);
 }
 function playLook(c, id, hasSeq) {
 	Object.keys(recs).forEach(k => { if (k.startsWith(c.host + ':')) { dirty.delete(k); delete recs[k]; } });
@@ -1083,7 +1087,7 @@ function playFx(m, on) {
 // A grid of controls (lsplay.js). Map (top right) lets each be moved, resized and connected; the
 // layout is kept on the first linked controller (/lsboard.json) so every phone sees the same one, with
 // localStorage as the fallback.
-const COLS = LSPlay.COLS, GAP = 8, MAX_ROW_H = 104, LOW_H = 64; // a lower button has its name alone
+const COLS = LSPlay.COLS, GAP = 8, MAX_ROW_H = 104, LOW_H = 64, TWO_H = 84; // a lower button has its name alone; below TWO_H also one with a name of two lines
 const lit = {}; // button id -> is it on (Toggle)
 const level = {}, anim = {}; // button id -> how far it is up, 0..1, and its running fade
 // file: the whole board (lsplay.js); board: the page of it that shows, page: its number
@@ -1714,6 +1718,8 @@ function renderBoard() {
 		box.style.height = '240px';
 	}
 	boardSync();
+	const tall = [...box.querySelectorAll('.w.btn')].map(b => [b, b.clientHeight < TWO_H && b.querySelector('.wl').offsetHeight > 22]);
+	tall.forEach(([b, on]) => b.classList.toggle('long', on));
 	drawDock();
 }
 function drawPages() {
@@ -2874,15 +2880,78 @@ const viewList = () => hosts.map(h => conns[h]).filter(c => c && c.segs && c.inf
 	return { host: c.host, len, spots, rings: spots ? null : ringsOf(c), pieces: ringsOf(c) || [[0, len, '']], layers: layersOf(c).map(g => [g.start, g.stop, LSUI.segName(g)]) };
 });
 /*
-	The same in a sheet, for what is picked there: Solid color, Strobe color and Blackout are shown as they will play, on
-	the beat, over what the lights do now. get(): {rep, len: in beats, 0: held; lines: [{at, act, color}]}.
+	The same in a sheet, for what is picked there and nothing else: hits as they will play, on the beat, saved sequences and looks from their start.
+	What only changes the lights (a fader, Next effect, Blackout) shows the lights it is for. get(): {rep, len: in beats, 0: held; lines:
+	[{at, act, color, m: what a control moves instead}]}.
 */
+const progs = {}; // "host/slot" -> the program of a graph, null: none (yet)
+function progOf(c, slot) {
+	const k = c.host + '/' + slot;
+	if (!(k in progs)) { progs[k] = null; fetchJson(c.host, '/lsg' + slot + '.json', { cache: 'no-store' }).then(p => { if (p && Array.isArray(p.code) && !LSGraph.verify(p.code)) progs[k] = p; }).catch(() => {}); }
+	return progs[k];
+}
+/*
+	The picture of what map m names (a saved sequence, look or layer look) t seconds after its start: host -> its LEDs; null for others.
+	mem: an object that stays with it; live(host, LED): its color now, for blocks that show the layer.
+*/
+function savedPic(m, t, mem, live) {
+	if (!['seq', 'look', 'lfx'].includes(m.a)) return null;
+	const out = {}, dt = clamp(t - (mem.t || 0), 0, 0.2), luts = c => id => palLut(palFrom(c, id));
+	mem.t = t;
+	const black = c => Array.from({ length: c.info.leds.count }, () => [0, 0, 0]), ready = h => conns[h] && conns[h].segs && conns[h].info && conns[h].info.leds;
+	const segs = (c, list, leds) => {
+		const pics = [], names = c.fxNames || [];
+		list.forEach((g, i) => {
+			const n = Math.min(g.stop, leds.length) - g.start, key = c.host + '/' + i;
+			if (!(n > 0)) return;
+			const under = pics.filter(([u]) => u.start === g.start && u.stop === g.stop).pop(), fx = names[g.fx];
+			pics.push([g, LSPlay.picture(g, n, mem[key] || (mem[key] = {}), { fx, prog: fx === 'LEDshift Graph' ? progOf(c, slotOf(c, g)) : null, G: LSGraph, t, dt, below: under && under[1], lut: luts(c) })]);
+		});
+		return LSPlay.pictures(leds, pics);
+	};
+	const seq = (c, sq, leds, layers) => {
+		const q = LSSeq.read(sq), lut = luts(c), at = LSSeq.frame(q, t * q.bpm / 60, 1, id => lut(id) || (() => [160, 160, 160]));
+		layersOf(c).forEach(g => at(LSUI.segName(g)).forEach(([e, st]) => {
+			const own = !layers && !e.bl && e.rows.some(r => r.b.some(b => b.k === LSSeq.OWN)), alone = !layers && e.bl === 4 ? Object.assign({}, e, { bl: 0 }) : e;
+			for (let i = g.start; i < Math.min(g.stop, leds.length); i++) leds[i] = LSSeq.onto(alone, LSSeq.led(e, st, i - g.start, g.stop - g.start), own ? live(c.host, i) || leds[i] : leds[i]);
+		}));
+		return leds;
+	};
+	const h0 = m.h || hosts[0];
+	if (m.a === 'lfx') {
+		const c = conns[h0], g = ready(h0) && layersOf(c).find(x => LSUI.segName(x) === m.l), parts = savedOf(m);
+		if (g && parts) out[h0] = segs(c, parts.map(p => Object.assign({ bri: 255 }, p, { start: g.start, stop: g.stop, on: true })), black(c));
+		return out;
+	}
+	if (m.a === 'seq') {
+		const me = saved[h0] && saved[h0].seqs.find(x => x[0] === m.v);
+		hosts.filter(ready).forEach(h => { const x = h === h0 ? me : me && me[3] && saved[h] && saved[h].seqs.find(y => y[3] === me[3]); if (x) out[h] = seq(conns[h], x[2], black(conns[h])); });
+		return out;
+	}
+	partsOfPreset(h0, m.v).forEach(([h, k]) => {
+		const p = saved[h] && saved[h].all[k] && saved[h].all[k].p;
+		if (!p || !ready(h)) return;
+		const c = conns[h];
+		out[h] = segs(c, (Array.isArray(p.seg) ? p.seg : []).filter(g => g.stop > g.start && !LSUI.isTemp(g)), black(c));
+		if (p.ls && p.ls.sq && p.ls.sq.on) seq(c, p.ls.sq, out[h], true);
+	});
+	return out;
+}
 function pickView(body, get) {
-	const box = mk('div');
+	const box = mk('div'), lights = {};
 	body.parentNode.insertBefore(box, body);
 	const hit = (h, l) => get().lines.filter(q => q.at === 'all' || q.at === h + '\t' + l);
-	let now = null; // host -> [{from, to, act, color, level}]
+	let now = null, base = null; // host -> [{from, to, act, color, level}]; [{host, from, to: these LEDs as they are now}, {pic: host -> LEDs}]
+	let mem = {}, was = '', t0 = 0;
 	const v = lightView(box, (h, i, col) => {
+		if (col) (lights[h] || (lights[h] = []))[i] = col;
+		const now0 = col;
+		col = [0, 0, 0];
+		(base || []).forEach(b => {
+			if (!b.pic) { if (b.host === h && i >= b.from && i < b.to && now0) col = now0; return; }
+			const c = b.pic[h] && b.pic[h][i];
+			if (c && (c[0] || c[1] || c[2])) col = c.map(Math.round);
+		});
 		(now && now[h] || []).forEach(q => {
 			if (i < q.from || i >= q.to || !q.level) return;
 			const was = col || [0, 0, 0], [a, p, lead] = q.at ? q.at(i - q.from) : [1, 0, 0], m = q.level * a, c = q.lut ? q.lut(p) : q.color;
@@ -2897,9 +2966,15 @@ function pickView(body, get) {
 		const t = performance.now(), { rep, len, lines } = get(), s = tlOpen && nowSong(), bpm = s && s.bpm || clock.bpm || 120, on = s && s.bpm ? songBeat(t) : null;
 		const beat = on != null && (isFree() ? free.on : songSt.on) ? on : t / 60000 * bpm, ms = 60000 / bpm, l = len || 1;
 		const upAt = (o, l1 = l) => { const at = mod(beat - o / ms, rep || LSSong.BAR); return at < l1 ? 1 : clamp(1 - (at - l1) * ms / 200, 0, 1); };
-		now = {};
-		lines.forEach(q => {
-			if (!q.act || !!HITS.includes(q.act)) return;
+		now = {}; base = [];
+		const what = JSON.stringify(lines.map(q => [q.at, q.act, q.m && mapKey(q.m)]));
+		if (what !== was) { was = what; mem = {}; t0 = t; } // another one: from its start
+		lines.forEach((q, j) => {
+			if (!q.act && !q.m) return;
+			const pic = q.act ? null : savedPic(q.m, (t - t0) / 1000, mem[j] || (mem[j] = {}), (h, i) => (lights[h] || [])[i]);
+			if (pic) { base.push({ pic }); return; }
+			if (!HITS.includes(q.act) || q.act === 'blackout') hosts.forEach(h => layersOf(conns[h]).forEach(g => { if (q.at === 'all' || q.at === h + '\t' + LSUI.segName(g)) base.push({ host: h, from: g.start, to: g.stop }); }));
+			if (!HITS.includes(q.act)) return;
 			hosts.forEach(h => layersOf(conns[h]).forEach(g => {
 				if (q.at !== 'all' && q.at !== h + '\t' + LSUI.segName(g)) return;
 				const list = now[h] || (now[h] = []), every = rep || LSSong.BAR, age = mod(beat - (q.o || 0) / ms, every);
@@ -2947,7 +3022,7 @@ function openPick(w, key, at, done) {
 		row('What', groupSel(items.map(x => [x.g, x.k, x.n]), want, 'What', v => { want = v; }));
 	};
 	draw();
-	pickView(body, () => { const x = items.find(x => x.k === want); return { rep: 2, len: 1, lines: [{ at: pickAt, act: x && x.act, color: w.color, way: w.way, tail: w.tail, from: w.from, va: w.va, dim: w.dim, head: w.head, pal: w.pal, look: w.look, out: w.out, w }] }; });
+	pickView(body, () => { const x = items.find(x => x.k === want); return { rep: 2, len: 1, lines: [{ at: pickAt, act: x && x.act, m: x && x.m, color: w.color || '#ffffff', way: w.way, tail: w.tail, from: w.from, va: w.va, dim: w.dim, head: w.head, pal: w.pal, look: w.look, out: w.out, w }] }; });
 	const ok = mk('button', 'on', 'OK');
 	ok.onclick = () => {
 		const x = items.find(x => x.k === want);
@@ -4287,6 +4362,20 @@ const gripX = (v, W, o) => { const e = xOf(LSTime.endOf(v) + o); return e < W + 
 function rbox(x, a, y, w, h, r) { x.beginPath(); if (x.roundRect) x.roundRect(a, y, w, h, Math.min(r, w / 2)); else x.rect(a, y, w, h); }
 // everything on the lights, at the top of Play and of the Timeline; what is below shows only what that page makes
 const mixList = () => hosts.map(h => conns[h]).filter(c => c && c.segs && c.info && c.info.leds && c.info.leds.count).map(c => ({ host: c.host, name: c.info.name || c.host, len: c.info.leds.count, pieces: piecesOf(c.segs, c.info.leds.count) }));
+// what the buttons of Play have chosen is shown with it: a look, a sequence, the look of a layer
+function playShows() {
+	if (!board || tlOpen || document.hidden) return;
+	const m = {}, on = h => m[h] || (m[h] = {});
+	[].concat(...pagesAll().map(p => p.widgets)).filter(w => w.type === 'button' && w.maps).forEach(w => w.maps.forEach(x => {
+		if (!['look', 'seq', 'lfx'].includes(x.a) || !(readMap(x) > 0.5)) return;
+		const h = x.h || hosts[0], c = conns[h];
+		if (x.a === 'look') partsOfPreset(h, x.v).forEach(([k]) => { on(k).all = 1; });
+		else if (x.a === 'seq') { const me = saved[h].seqs.find(s => s[0] === x.v); on(h).seq = 1; if (me && me[3]) hosts.forEach(k => { if (saved[k] && saved[k].seqs.some(s => s[3] === me[3])) on(k).seq = 1; }); }
+		else { const l = on(h); l.on = (l.on || []).concat((c.segs || []).filter(g => LSUI.segName(g) === x.l && g.stop > g.start).map(g => [g.start, g.stop])); }
+	}));
+	LSLive.also(m);
+}
+setInterval(playShows, 300);
 function mixBar() {
 	const box = gId('mix'), own = gId('viz'), was = box.hidden + '|' + own.hidden;
 	LSEye.bar(box, tlOpen ? [] : mixList());
@@ -4629,7 +4718,7 @@ function tlAdd() {
 		optSel(two, 'Repeat', TL_REPS, rep == null ? (own1.length && repOf(own1[0].action)) : rep, everyName, v => { rep = v; draw(); });
 		if (held) optSel(two, 'Length', TL_LENS.map(([l]) => [l, lenName(l)]), len == null ? newLen(held) : len, lenName, v => { len = v; draw(); });
 		if (lines.length > 1) offBox(body, 'Each later', off, 0, () => {}, v => { off = v; shown.lines.forEach((q, i) => { q.o = i * off; }); }, () => {});
-		shown = { rep: !own1.length ? 4 : rep == null ? (repOf(own1[0].action)) : rep, len: !own1.length ? 2 : len == null ? held && newLen(held) : len, lines: lines.map((q, i) => ({ o: i * off, at: q.at, act: ws[i].action, color: q.color, pal: ws[i].pal, look: ws[i].look, out: ws[i].out, w: ws[i] })) };
+		shown = { rep: !own1.length ? 4 : rep == null ? (repOf(own1[0].action)) : rep, len: !own1.length ? 2 : len == null ? held && newLen(held) : len, lines: lines.map((q, i) => ({ o: i * off, at: q.at, act: ws[i].action, m: (ws[i].maps || [])[0], color: q.color, pal: ws[i].pal, look: ws[i].look, out: ws[i].out, w: ws[i] })) };
 		ok.textContent = lines.length > 1 ? 'Add ' + lines.length + ' actions' : 'Add';
 		ok.disabled = ws.some(w => mos.has(w) && !mos.get(w).length);
 		ok.onclick = () => {
@@ -4824,7 +4913,7 @@ function replaceForm(q, v, k, vs) {
 		if (!vs && n > 1) row('For', groupSel([['', 0, 'Only this block'], ['', 1, `All ${n} in this row`]], +all, 'For which blocks', x => { all = x === '1'; }));
 	};
 	draw();
-	pickView(body, () => { const x = items.find(i => i.k === what); return { rep: 2, len: 1, lines: [{ at, act: x && x.act, color: tint.color, pal: tint.pal, look: tint.look, out: tint.out, w: x && x.act === was.action ? was : {} }] }; });
+	pickView(body, () => { const x = items.find(i => i.k === what); return { rep: 2, len: 1, lines: [{ at, act: x && x.act, m: x && x.m, color: tint.color, pal: tint.pal, look: tint.look, out: tint.out, w: x && x.act === was.action ? was : {} }] }; });
 	ok.onclick = () => {
 		const x = items.find(i => i.k === what), w = blank();
 		pickTake(w, 'maps', 0, x);

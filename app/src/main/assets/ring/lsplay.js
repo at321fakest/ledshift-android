@@ -296,6 +296,64 @@
 		return b;
 	}
 
-	return { AIMS, COLS, params, find, get, set, mapStep, mapAim, isEmpty, isSwitch, fxOf, putFx, fxSig, savedKind, add, put, spots, move, tidy, room, gaps, bank, relabel, kindOf, retype, send, first, upgrade, bottom, newId };
+	/*
+		The picture of segment g, n LEDs long, with nothing of the lights themselves: for looks that do not play yet. As in ledshift.cpp.
+		o: {fx: name of its effect, prog: what is in the slot of a graph (/lsg<slot>.json) or null, G: LSGraph, t: s, dt: s since the last one,
+		below: the picture under it, lut(id): place -> color, or null}; r: an object that stays with it. Gives a color for every LED;
+		effects that only the controller has are their gradient.
+	*/
+	function picture(g, n, r, o) {
+		const { G, t, dt } = o, own = o.lut(g.pal || 0), col = (g.col || []).map(c => c.slice(0, 3)), plain = col[0] || [255, 255, 255], seq = f => Array.from({ length: n }, (_, i) => f(i));
+		if (o.fx === 'LEDshift Graph') {
+			const p = o.prog;
+			if (!p) return seq(() => [0, 0, 0]);
+			if (!r.fs) r.fs = G.newFrameState();
+			const env = { t: t % 3600, padX: (g.c1 || 0) / 255, padY: (g.c2 || 0) / 255, speed: (g.sx || 0) / 255, intensity: (g.ix || 0) / 255, band: [0, 0, 0, 0, 0, 0], bass: 0, mid: 0, high: 0, vol: 0, par: p.params || [], u: 0, v: 0, i: 0 };
+			if (p.frame && p.frame.length) G.runFrame(p.frame, env, r.fs, dt * (g.tm ? Math.pow(g.tm / 128, 2) : 1));
+			const pal = (x, v, id) => {
+				const k = id != null && id >= 0 ? id : id == null && p.pal >= 0 ? p.pal : g.pal || 0, l = k ? o.lut(k) : null, c = l ? l((Math.floor(x * 255) & 255) / 255) : plain;
+				return [c[0] * v, c[1] * v, c[2] * v];
+			};
+			const res = p.rx && p.ry ? { x: p.rx, y: p.ry } : null, prev = r.last && r.last.length === n * 3 ? r.last : null, pic = new Uint8ClampedArray(n * 3);
+			const out = seq(i => {
+				env.u = env.i = n > 1 ? i / (n - 1) : 0; env.v = 0;
+				if (res) [env.u, env.v] = G.stripUV(res, i);
+				env.srcColor = o.below ? o.below[i] : [0, 0, 0]; env.src = Math.max(...env.srcColor) / 255;
+				let c = G.run(p.code, env, pal);
+				if (env.fb && prev) { const q = G.sampleFrame(prev, n, 1, ...G.fbSource(env.fb, i, 0, n, 1)); c = c.map((v, k) => G.fbMix(v, q[k], env.fb)); }
+				pic.set(c, i * 3);
+				return c;
+			});
+			r.last = pic;
+			return out;
+		}
+		const kind = (/^LEDshift (Ramp|Noise|Solid)$/.exec(o.fx || '') || [])[1];
+		if (!own || o.fx === 'Solid') return seq(() => plain);
+		if (!kind) return seq(i => own(i / n));
+		const s = (g.sx || 0) / 255, q = (g.ix || 0) / 255, k = Math.pow(2, (g.c3 - 16) / 4), off = (g.c2 - 128) / 128, frac = x => x - Math.floor(x);
+		r.phase = (r.phase || 0) + s * s * { Ramp: 2, Noise: 4, Solid: 1 }[kind] * dt;
+		const level = x => { x = Math.max(0, Math.min(1, (x - 0.5) * k + 0.5 + off)); return own(g.o2 ? 1 - x : x); };
+		return seq(i => {
+			if (kind === 'Solid') return level(frac(r.phase + (g.ix || 0) / 256));
+			if (kind === 'Noise') return level(0.5 + (G.noise3(i * (0.5 + q * q * 31.5) / n, r.phase, 0) - 0.5) * 1.6);
+			const u = i * (1 + q * 15) / n + r.phase, f = frac(u);
+			return level(g.o1 && Math.floor(u) & 1 ? 1 - f : f);
+		});
+	}
+	const MIX = { 2: (a, b) => Math.min(255, a + b), 3: (a, b) => Math.max(0, b - a), 4: (a, b) => Math.abs(a - b), 5: (a, b) => (a + b) / 2, 6: (a, b) => a * b / 255, 8: Math.max, 9: Math.min, 10: (a, b) => 255 - (255 - a) * (255 - b) / 255, 11: (a, b) => b < 128 ? 2 * a * b / 255 : 255 - 2 * (255 - a) * (255 - b) / 255 };
+	// puts pictures of segments on leds, one after another: list: [[segment, picture], ...]
+	function pictures(leds, list) {
+		list.forEach(([g, pic]) => {
+			if (g.on === false) return;
+			const n = pic.length, o = (g.bri == null ? 255 : g.bri) / 255, mix = MIX[g.bm];
+			for (let i = 0; i < n; i++) {
+				const c = pic[g.mi ? (i < n / 2 ? Math.min(n - 1, i * 2) : Math.max(0, (n - 1 - i) * 2)) : i], at = g.start + (g.rev ? n - 1 - i : i);
+				if (at < leds.length) leds[at] = leds[at].map((v, k) => v + ((mix ? mix(c[k], v) : c[k]) - v) * o);
+			}
+		});
+		return leds;
+	}
+
+	return { picture, pictures, AIMS, COLS, params, find, get, set, mapStep, mapAim, isEmpty, isSwitch, fxOf, putFx, fxSig, savedKind, add, put, spots, move, tidy, room, gaps, bank, relabel, kindOf, retype, send, first, upgrade, bottom, newId };
 });
 // AI: end

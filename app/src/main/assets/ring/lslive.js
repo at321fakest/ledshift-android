@@ -74,10 +74,22 @@
 	}
 
 	const PARTS = 'lpts';
+	/*
+		What previews of Play ('p') show besides, as its buttons chose it: host -> {all: everything on the lights (a look), seq: the sequences too,
+		on: [[first LED, end], ...] where all is shown (the look of a layer)}.
+	*/
+	let more = {}, moreKey = '{}';
+	function also(m) {
+		const k = JSON.stringify(m);
+		if (k === moreKey) return;
+		more = m; moreKey = k;
+		Object.values(conns).forEach(askParts);
+		schedule();
+	}
 	// tells the controller which parts the previews of it show now
 	function askParts(c) {
 		if (!c || !c.open || !c.ws) return;
-		const want = [...PARTS].filter(k => [...subs].some(s => s.host === c.host && s.part === k)).join('');
+		const want = [...PARTS].filter(k => [...subs].some(s => s.host === c.host && (s.part === k || (k === 's' && s.part === 'p' && (more[c.host] || {}).seq)))).join('');
 		if (want === c.asked) return;
 		[...PARTS].forEach(k => { if (!want.includes(k)) c[k] = null; });
 		c.asked = want;
@@ -95,6 +107,12 @@
 
 	// color of physical LED ph from the latest frame, or null
 	function colorOf(c, ph, len, part) {
+		const m = part === 'p' && c.parts && more[c.host];
+		if (m && (m.all || (m.on || []).some(([a, b]) => ph >= a && ph < b))) part = '';
+		else if (m && m.seq) { const s = colorOf(c, ph, len, 's'), p = partColor(c, ph, len, part); return s && p ? p.map((v, k) => Math.max(v, s[k])) : p || s; }
+		return partColor(c, ph, len, part);
+	}
+	function partColor(c, ph, len, part) {
 		const b = part && (c[part] || c.parts) ? c[part] : c.frame;
 		if (!b || ph < 0) return null;
 		const logical = c.inv ? c.inv.get(ph) : ph;
@@ -600,6 +618,6 @@
 	});
 	window.addEventListener('resize', schedule);
 
-	root.LSLive = { attach, scene, setPlace, isPlaced: () => !!placed, background, backLevel, paint, whitePaint, ripples, brush, BRUSH, blast, clearPaint, painted, setMap, redraw: schedule };
+	root.LSLive = { also, attach, scene, setPlace, isPlaced: () => !!placed, background, backLevel, paint, whitePaint, ripples, brush, BRUSH, blast, clearPaint, painted, setMap, redraw: schedule };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end
