@@ -373,6 +373,9 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 .sqcells b, .sqcols > *, #paintVals .ptgrad { background-origin: border-box !important; }
 .sqcells b { position: absolute; top: 0; bottom: 0; margin: 0 1px; box-sizing: border-box; border-radius: 10px; border: 1px solid rgba(255,255,255,.25); pointer-events: none; }
 .sqcells b em { position: absolute; left: 6px; bottom: 3px; font-size: 13px; font-style: normal; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.sqcells i.picked, .sqcells b.picked { outline: 2.5px solid #fff; outline-offset: -1px; } .sqcells b.picked::after { content: "✓"; position: absolute; right: 5px; top: 2px; font-size: 13px; font-weight: 700; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+#seqPick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } #seqPick[hidden] { display: none; } #seqPick b { flex: 1 1 100%; } #seqPick button { flex: 1; padding: 0 8px; }
+#seqIn.picking #seqGrid { touch-action: none; user-select: none; } #seqIn.picking > .away { display: none !important; }
 .sqcells b.now { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--acc); }
 .sqways { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .sqways button { padding: 0 2px; font-size: 12px; }
@@ -4262,7 +4265,7 @@ function openSeq(i) {
 	const all = seqHosts();
 	if (all.length > 1) all.filter(h => h !== cur && !hostPals[h]).forEach(h => loadHostPals(h).then(() => { if (!gId('seqSheet').hidden && !seqDrag) drawSeqGrid(); }).catch(() => {}));
 	if (all.length > 1 && all.every(h => LSSeq.isEmpty(seqRaw(h)))) { seqWide = true; seqTake(LSSeq.read({}), 0); } // a first one goes over all of them
-	seqPat = ''; seqPage = 0; seqMerge = false;
+	seqPat = ''; seqPage = 0; seqMerge = false; seqPick = null;
 	seqFit();
 	if (!seqAll.x.length && !seq.rows.length) { seqFill('down'); seq.on = true; seqSend(); }
 	if (!(history.state && history.state.fx)) history.pushState({ fx: 1 }, '');
@@ -4323,13 +4326,14 @@ function drawSeq() {
 		<div class="chips" id="seqPats"></div>
 		<div class="line"><span class="mut" style="width:34px">Grid</span><div id="seqUnits"></div></div><div id="seqGrid"></div>
 		<div id="seqNav"><button data-a="prev" aria-label="Earlier">‹</button><div id="seqMap" role="img" aria-label="The whole loop"></div><button data-a="next" aria-label="Later">›</button></div>
-		<div id="seqSong" hidden></div>
-		<label class="line"><span class="grow">Random layer<span class="mut" style="display:block">A new layer for every step, each time around</span></span><span class="sw"><input type="checkbox" id="seqRn"><span></span></span></label>
-		<label class="line" id="seqNrRow"><span class="grow">No repeats<span class="mut" style="display:block">Every layer plays once before one comes again</span></span><span class="sw"><input type="checkbox" id="seqNr"><span></span></span></label>
-		<div class="line"><span class="mut grow">Beats in the loop</span><button data-a="less" aria-label="One beat less" style="width:48px;padding:0;font-size:20px">−</button><b id="seqN" style="min-width:22px;text-align:center"></b><button data-a="more" aria-label="One beat more" style="width:48px;padding:0;font-size:20px">+</button></div>
-		<div class="mut">${seqAll.x.length ? 'Blend with what lies below' : 'Blend with layers'}<span id="seqBlNote" style="display:block"></span></div><div class="modes" id="seqBl"></div><div id="seqBs"></div>
+		<div id="seqPick" hidden></div>
+		<div id="seqSong" class="away" hidden></div>
+		<label class="line away"><span class="grow">Random layer<span class="mut" style="display:block">A new layer for every step, each time around</span></span><span class="sw"><input type="checkbox" id="seqRn"><span></span></span></label>
+		<label class="line away" id="seqNrRow"><span class="grow">No repeats<span class="mut" style="display:block">Every layer plays once before one comes again</span></span><span class="sw"><input type="checkbox" id="seqNr"><span></span></span></label>
+		<div class="line away"><span class="mut grow">Beats in the loop</span><button data-a="less" aria-label="One beat less" style="width:48px;padding:0;font-size:20px">−</button><b id="seqN" style="min-width:22px;text-align:center"></b><button data-a="more" aria-label="One beat more" style="width:48px;padding:0;font-size:20px">+</button></div>
+		<div class="mut away">${seqAll.x.length ? 'Blend with what lies below' : 'Blend with layers'}<span id="seqBlNote" style="display:block"></span></div><div class="modes away" id="seqBl"></div><div id="seqBs" class="away"></div>
 		<div class="sqkinds"></div><label class="line" id="seqFireRow"><span class="grow">Fire<span class="mut" style="display:block">White-hot head, flickering tail, sparks left behind</span></span><span class="sw"><input type="checkbox" id="seqFire"><span></span></span></label><div class="sqways"></div><div class="sqcols"></div><div id="seqShadeRow"><input type="range" id="seqShade" min="0" max="255" aria-label="Color from the gradient"></div><div id="seqVals" style="display:grid;gap:4px"></div>
-		<div class="pairbtns"><button data-a="clear">Clear</button>${seqAll.x.length ? '<button data-a="drop">Remove</button>' : ''}</div>`;
+		<div class="pairbtns away"><button data-a="clear">Clear</button>${seqAll.x.length ? '<button data-a="drop">Remove</button>' : ''}</div>`;
 	gId('seqName').onchange = e => { seq.nm = e.target.value.trim().slice(0, 32); e.target.value = seqTitle(seqAll, seqI); seqSend(['nm']); };
 	gId('seqName').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 	const cvs = box.querySelectorAll('#seqView canvas'), tall = Math.max(120, Math.min(210, innerHeight * 0.24));
@@ -4403,7 +4407,7 @@ function drawSeqTop() {
 	if (seq.bl) bs.appendChild(valueRow({ label: 'Opacity %', lo: 0, hi: 100, unit: 100, digits: 0, bend: 1 }, () => seq.bs, v => { seq.bs = v; seqSend(['bs']); }));
 	gId('seqUnits').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.u === 'merge' ? seqMerge : +x.dataset.u === seqUnit));
 	gId('seqRn').checked = !!seq.rn; gId('seqNr').checked = !!seq.nr; gId('seqNrRow').hidden = !seq.rn; gId('seqNrRow').style.display = seq.rn ? '' : 'none';
-	gId('seqHint').textContent = seqMerge ? 'Tap a square to merge the steps in it.' : 'Tap a square. Drag along a row to hold.';
+	gId('seqHint').textContent = seqPick ? 'Tap or drag over squares to pick them.' : seqMerge ? 'Tap a square to merge the steps in it.' : 'Tap a square, drag along a row to hold. Long press to pick several.';
 	const nav = gId('seqIn'), last = Math.ceil(seqCells() / SEQ_PAGE) - 1;
 	nav.querySelector('[data-a=prev]').disabled = seqPage <= 0; nav.querySelector('[data-a=next]').disabled = seqPage >= last;
 	gId('seqNav').hidden = last < 1;
@@ -4420,12 +4424,13 @@ function drawSeqGrid() {
 		if (at !== last) { last = at; box.appendChild(el('div', 'mut', esc(hostName(at)))); }
 		const row = el('div', 'sqrow', `<span>${esc(seqWide ? LSSeq.rowName(l) : l)}</span>`), cells = el('div', 'sqcells');
 		cells.dataset.l = l; cells.style.gridTemplateColumns = `repeat(${cnt}, minmax(0, 1fr))`;
-		for (let i = 0; i < cnt; i++) { const x = el('i', (from + i * seqUnit) % (seqUnit < T ? T : 4 * T) === 0 ? 'beat' : ''); x.dataset.s = from + i * seqUnit; cells.appendChild(x); }
+		for (let i = 0; i < cnt; i++) { const x = el('i', (from + i * seqUnit) % (seqUnit < T ? T : 4 * T) === 0 ? 'beat' : ''); x.dataset.s = from + i * seqUnit; if (seqPick && seqPick.has(l + '\n' + x.dataset.s) && !seqAt(l, +x.dataset.s)) x.classList.add('picked'); cells.appendChild(x); }
 		seqBlocks(l).forEach(q => {
 			const a = Math.max(q.s, from), e = Math.min(q.s + q.len, from + span);
 			if (e <= a) return;
 			const b = el('b'); b.dataset.s = q.s; b.dataset.e = q.s + q.len;
 			b.style.cssText = `left:${(a - from) / span * 100}%;width:calc(${(e - a) / span * 100}% - 2px);background:${seqKindBg(q, l)}`;
+			if (seqPick && seqPick.has(l + '\n' + q.s)) b.classList.add('picked');
 			if (LSSeq.hasWay(q.k) && e - a >= seqUnit) b.appendChild(el('em', '', SEQ_ARROWS[q.d || 0]));
 			cells.appendChild(b);
 		});
@@ -4441,6 +4446,62 @@ function drawSeqMap(from, span) {
 	const w = el('div', 'win'); w.style.cssText = `left:${from / all * 100}%;width:${span / all * 100}%`;
 	box.append(w, el('div', 'at'));
 }
+/*
+	Several squares picked, after a long press on one: seqPick, "layer\nstart in ticks" -> its end. Those with a block and empty ones. What is chosen below then
+	goes for all of them (seqApply): the kind, the way or the color alone, so what else they are stays; an empty one gets a block of the brush.
+*/
+let seqPick = null, seqBefore = null;
+const seqAt = (l, t) => seqBlocks(l).find(q => t >= q.s && t < q.s + q.len);
+function pickAdd(l, t, on) { // on: true, false, or null = the other way round. Gives what it became
+	const q = seqAt(l, t), s = q ? q.s : Math.floor(t / seqUnit) * seqUnit, key = l + '\n' + s, want = on == null ? !seqPick.has(key) : on;
+	if (want) seqPick.set(key, q ? q.s + q.len : Math.min(s + seqUnit, seq.n * LSSeq.TICKS)); else seqPick.delete(key);
+	return want;
+}
+function pickStart(l, t) {
+	const q = seqAt(l, t);
+	seqPick = new Map(); seqMerge = false;
+	seqBefore = JSON.stringify(seq.rows);
+	pickAdd(l, t, true);
+	if (q) seqBrush = { k: q.k, d: q.d || 0, c: q.c }; // the choices below show what it is
+	try { navigator.vibrate(20); } catch (e) {}
+	drawSeqTop(); drawSeqGrid(); drawSeqBrush(); drawSeqPick();
+}
+function pickEnd() { seqPick = null; drawSeqTop(); drawSeqGrid(); drawSeqPick(); drawSeqVals(); }
+function drawSeqPick() {
+	const box = gId('seqPick');
+	gId('seqIn').classList.toggle('picking', !!seqPick);
+	box.hidden = !seqPick; box.innerHTML = '';
+	if (!seqPick) return;
+	const btn = (n, fn, off, pri) => { const b = box.appendChild(el('button', pri ? 'pri' : '', n)); b.disabled = !!off; b.onclick = fn; }, n = seqPick.size, all = [].concat(...seqKeys().map(l => seqBlocks(l).map(q => [l, q])));
+	box.appendChild(el('b', '', n ? `${n} picked: choose below what they do` : 'Nothing picked yet'));
+	btn('All', () => { const full = all.every(([l, q]) => seqPick.has(l + '\n' + q.s)); seqPick.clear(); if (!full) all.forEach(([l, q]) => pickAdd(l, q.s, true)); drawSeqGrid(); drawSeqPick(); }, !all.length);
+	btn('Delete', () => { seqKeys().forEach(l => setSeqBlocks(l, seqBlocks(l).filter(q => !seqPick.has(l + '\n' + q.s)))); seqPick.clear(); pickSent(); }, ![...seqPick.keys()].some(k => { const [l, s] = k.split('\n'); return seqAt(l, +s); }));
+	btn('Undo', () => { seq.rows = JSON.parse(seqBefore); seqPick.clear(); pickSent(); }, seqBefore === JSON.stringify(seq.rows));
+	btn('Done', pickEnd, false, true);
+}
+function pickSent() {
+	seqPat = ''; drawSeqTop(); drawSeqGrid(); drawSeqPick(); drawSeqVals();
+	const own = LSSeq.gradOf(seqBrush.c);
+	if (seqWide && own > 100 && seqHosts().some(h => h !== cur && LSUI.samePal(palNames, own, hostPals[h]) < 0)) seqGrads().then(() => seqSend(['r'])); else seqSend(['r']);
+}
+// keys: which of k, d and c of the brush the picked ones get
+function seqApply(keys) {
+	if (!seqPick || !seqPick.size) return;
+	const was = JSON.stringify(seq.rows);
+	seqKeys().forEach(l => {
+		const b = seqBlocks(l).map(q => {
+			if (!seqPick.has(l + '\n' + q.s)) return q;
+			const x = Object.assign({}, q);
+			[...keys].forEach(k => { x[k] = seqBrush[k]; });
+			if (x.c === LSSeq.LAYER && x.k < LSSeq.WIPE) x.c = 0xFFFFFF; // only what moves can show the layer
+			return x;
+		});
+		seqPick.forEach((e, key) => { const [name, s] = key.split('\n'); if (name === l && !seqAt(l, +s)) b.push({ s: +s, len: e - s, k: seqBrush.k, d: seqBrush.d, c: seqBrush.c }); });
+		setSeqBlocks(l, LSSeq.fit(b, seq.n * LSSeq.TICKS));
+	});
+	if (LSSeq.all(seqAll).reduce((n, s) => n + s.rows.reduce((a, r) => a + r.b.length, 0), 0) > LSSeq.MAX_BLOCKS) { seq.rows = JSON.parse(was); toast(`All sequences together hold ${LSSeq.MAX_BLOCKS} blocks`, true); return; }
+	pickSent();
+}
 // a tap toggles a square when the finger lifts; a sideways drag joins squares; up or down scrolls the page
 function bindSeqGrid() {
 	// the tick under the finger, and the start of the square it is in
@@ -4450,12 +4511,28 @@ function bindSeqGrid() {
 		const cells = e.target.closest('.sqcells');
 		if (!cells || e.button > 0) return;
 		try { box.setPointerCapture(e.pointerId); } catch (err) {}
-		seqDrag = { l: cells.dataset.l, rect: cells, x: e.clientX, y: e.clientY, s: step(e, cells), t: tick(e, cells), was: seqBlocks(cells.dataset.l), joined: false, to: -1 };
+		if (seqPick) { // paints over the squares: they become what the first one becomes
+			const l = cells.dataset.l, t = tick(e, cells);
+			seqDrag = { pick: pickAdd(l, t, null) };
+			drawSeqGrid(); drawSeqPick();
+			return;
+		}
+		const held = setTimeout(() => { if (!seqDrag || seqDrag.joined || seqDrag.moved) return; const d = seqDrag; seqDrag = { pick: true }; pickStart(d.l, d.t); }, 450);
+		seqDrag = { held, l: cells.dataset.l, rect: cells, x: e.clientX, y: e.clientY, s: step(e, cells), t: tick(e, cells), was: seqBlocks(cells.dataset.l), joined: false, to: -1 };
 		seqDrag.at = ev => { const c2 = gId('seqGrid').querySelector(`[data-l="${CSS.escape(seqDrag.l)}"]`); return step(ev, c2); };
 	};
 	box.onpointermove = e => {
 		const d = seqDrag;
 		if (!d) return;
+		if (d.pick != null) {
+			const cells = [...box.querySelectorAll('.sqcells')].find(c => { const r = c.getBoundingClientRect(); return e.clientY >= r.top && e.clientY <= r.bottom; });
+			if (!cells) return;
+			const n = seqPick.size;
+			pickAdd(cells.dataset.l, tick(e, cells), d.pick);
+			if (seqPick.size !== n) { drawSeqGrid(); drawSeqPick(); }
+			return;
+		}
+		if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > SEQ_DRAG_PX) d.moved = true;
 		if (!d.joined && Math.abs(e.clientX - d.x) < SEQ_DRAG_PX) return;
 		const to = d.at(e);
 		if (to === d.to || (!d.joined && to === d.s)) return;
@@ -4466,18 +4543,18 @@ function bindSeqGrid() {
 	};
 	box.onpointerup = e => {
 		const d = seqDrag; seqDrag = null;
-		if (!d) return;
+		if (!d || d.pick != null) return;
+		clearTimeout(d.held);
 		if (!d.joined) { if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > SEQ_DRAG_PX) return;
 			const b = seqMerge ? LSSeq.merge(d.was, d.t, seqUnit) : LSSeq.tap(d.was, d.t, seqBrush, seqUnit);
 			if (!b) { toast(seqUnit === 1 ? 'Pick a larger grid, then tap a square with several steps' : 'Nothing to merge in this square'); return; }
 			setSeqBlocks(d.l, b);
 		}
 		if (LSSeq.all(seqAll).reduce((n, s) => n + s.rows.reduce((a, r) => a + r.b.length, 0), 0) > LSSeq.MAX_BLOCKS) { setSeqBlocks(d.l, d.was); toast(`All sequences together hold ${LSSeq.MAX_BLOCKS} blocks`, true); drawSeqGrid(); return; }
-		seqPat = ''; drawSeqTop(); drawSeqGrid(); drawSeqVals();
-		const own = LSSeq.gradOf(seqBrush.c);
-		if (seqWide && own > 100 && seqHosts().some(h => h !== cur && LSUI.samePal(palNames, own, hostPals[h]) < 0)) seqGrads().then(() => seqSend(['r'])); else seqSend(['r']);
+		pickSent();
 	};
-	box.onpointercancel = () => { const d = seqDrag; seqDrag = null; if (d && d.joined) { setSeqBlocks(d.l, d.was); drawSeqGrid(); } };
+	box.oncontextmenu = e => e.preventDefault(); // the long press is taken
+	box.onpointercancel = () => { const d = seqDrag; seqDrag = null; if (d) clearTimeout(d.held); if (d && d.joined) { setSeqBlocks(d.l, d.was); drawSeqGrid(); } };
 }
 /*
 	n solid colors (0xRRGGBB) of gradient id, in its order: its own stops, as different from each other as there
@@ -4525,7 +4602,7 @@ function drawSeqShade(id) {
 		seqShadeAt = performance.now();
 		seqBrush = { k: seqBrush.k, d: seqBrush.d, c: num(rgb(+inp.value)) };
 		show();
-		drawSeqBrush();
+		drawSeqBrush(); seqApply('c');
 	};
 	row.onclick = e => {
 		if (performance.now() - seqShadeAt < 400) return; // the end of a drag
@@ -4545,29 +4622,29 @@ function drawSeqBrush() {
 	gId('seqFire').onchange = e => { // a comet that burns is a kind of its own underneath; white would hide its hot head
 		const on = e.target.checked, c = on && (seqBrush.c === 0xFFFFFF || seqBrush.c === LSSeq.LAYER) ? SEQ_FIRE : seqBrush.c;
 		seqBrush = { k: on ? LSSeq.FIRE : LSSeq.COMET, d: seqBrush.d, c };
-		drawSeqBrush(); drawSeqVals();
+		drawSeqBrush(); drawSeqVals(); seqApply('kc');
 	};
 	LSSeq.KINDS.forEach((n, k) => {
 		if (k === LSSeq.FIRE || k === LSSeq.DARK) return; // Fire is a switch of Comet; Dark only plays in sequences saved with it
 		const b = el('button', k === seqBrush.k || (k === LSSeq.COMET && flies) ? 'on' : '', n);
 		b.onclick = () => {
-			if (k === LSSeq.COMET && flies) return;
+			if (k === LSSeq.COMET && flies) { seqApply('k'); return; }
 			let col = seqBrush.c;
 			if (col === LSSeq.LAYER && k < LSSeq.WIPE) col = 0xFFFFFF;
 			seqBrush = { k, d: seqBrush.d, c: col };
 			if (k === LSSeq.OWN) seqOwnDim();
 			if (k === LSSeq.BURST) seqBoom();
-			drawSeqBrush(); drawSeqVals();
+			drawSeqBrush(); drawSeqVals(); seqApply(seqBrush.c !== col ? 'kc' : 'k');
 		};
 		kinds.appendChild(b);
 	});
 	const ways = gId('seqIn').querySelector('.sqways');
 	ways.innerHTML = '';
 	ways.style.display = LSSeq.hasWay(seqBrush.k) ? '' : 'none';
-	LSSeq.WAYS.forEach((n, d) => { const b = el('button', d === seqBrush.d ? 'on' : '', SEQ_ARROWS[d] + ' ' + n); b.onclick = () => { seqBrush = { k: seqBrush.k, d, c: seqBrush.c }; drawSeqBrush(); }; ways.appendChild(b); });
+	LSSeq.WAYS.forEach((n, d) => { const b = el('button', d === seqBrush.d ? 'on' : '', SEQ_ARROWS[d] + ' ' + n); b.onclick = () => { seqBrush = { k: seqBrush.k, d, c: seqBrush.c }; drawSeqBrush(); seqApply('d'); }; ways.appendChild(b); });
 	cols.hidden = !LSSeq.hasColor(seqBrush.k);
 	cols.style.display = cols.hidden ? 'none' : '';
-	const pick = c => { seqBrush = { k: seqBrush.k, d: seqBrush.d, c }; drawSeqBrush(); };
+	const pick = c => { seqBrush = { k: seqBrush.k, d: seqBrush.d, c }; drawSeqBrush(); seqApply('c'); };
 	const id = LSSeq.gradOf(seqBrush.c), gb = el('button', id >= 0 ? 'on' : '');
 	if (id >= 0) seqGrad = id;
 	else if (seqGrad < 0) { // one that is in the sequence already, else a layer's
@@ -4771,7 +4848,7 @@ function drawSong() {
 	const on = LSSong.prefs().on, has = !!n.t && !!song, key = [n.perm, has && n.t + n.a, n.on, on, has && song.bpm > 0].join('|');
 	if (key !== songUi) {
 		songUi = key;
-		box.className = (on && has ? 'on' : '') + (has && songSlim ? ' slim' : '');
+		box.className = 'away ' + (on && has ? 'on' : '') + (has && songSlim ? ' slim' : '');
 		if (!n.perm && !has) {
 			const file = !!LSSong.shelf();
 			box.innerHTML = '<b>Follow a song</b><span class="mut">The sequence stays on the beat of a song.' + (file ? ' Load one from a file:</span><button class="pri" data-g="time">Load a song (MP3)</button>' : '</span>') + '<details><summary>Follow Spotify or another music app</summary><div style="display:grid;gap:10px;padding-top:12px"><span class="mut">Android asks for notification access for that: LEDshift only looks at which song plays and where in it it is.</span>' + LSSong.STEPS.map(([t, name], i) => `<span>${i + 1}. ${esc(t)}</span><button data-s="${i}">${name}</button>`).join('') + '</div></details>';
