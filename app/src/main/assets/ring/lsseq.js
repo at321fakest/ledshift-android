@@ -17,7 +17,7 @@
 	  bl   what a block does with what the layer plays (BLENDS): 0 Replace covers it, 1 Over lies on it
 	       with its black see-through (the darker a color, the less it covers), 2 Add, 3 Lighten (the brighter one) and 4 Multiply; those use the layer at full brightness
 	  bs   how strong the color is in 1 to 4, 0..1
-	  sr   flashes per beat of a Strobe block
+	  sr   flashes per beat of a Strobe block; it ends with its block, so what is left of its last beat is all it has to decay
 	  rn   1: every block plays on a layer picked at random, each time anew; r then only says when and how
 	  nr   1: with rn, no layer comes again until all of them have had a turn
 	  u    16: times in r are in 1/16 of a beat (ticks)
@@ -63,7 +63,7 @@
 	const WAYS = ['Forward', 'Backward', 'From middle', 'To middle'];
 	const hasColor = k => k !== OWN && k !== DARK, hasWay = k => k >= WIPE && k <= FIRE;
 	// [lowest, highest, default] of each setting
-	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], fg: [0, 1, 0], sc: [-1, 0xFFFFFF, -1], sf: [0.02, 3, 0.25], ks: [0.2, 10, 1.5], ka: [0.02, 1, 0.25], bz: [0.02, 1, 0.2], bc: [1, 8, 3], am: [0, 1, 1], sr: [1, 8, 4], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1], bl: [0, 4, 0], bs: [0, 1, 0.5], mu: [0, 1, 0] };
+	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], fg: [0, 1, 0], sc: [-1, 0xFFFFFF, -1], sf: [0.02, 3, 0.25], ks: [0.2, 10, 1.5], ka: [0.02, 1, 0.25], bz: [0.02, 1, 0.2], bc: [1, 8, 3], am: [0, 1, 1], sr: [1, 8, 2], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1], bl: [0, 4, 0], bs: [0, 1, 0.5], mu: [0, 1, 0] };
 	const BLEND_START = [0.5, 0.5, 0.4, 0.5, 1]; // the strength each starts with: a full white added to anything is only white
 	const num = (v, [lo, hi, def]) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
 	const clone = b => b.map(q => Object.assign({}, q));
@@ -240,16 +240,17 @@
 	function stage(s, q, age, grad, loop) {
 		const beat = 60 / s.bpm, sr = Math.min(s.sr, MAX_HZ * beat), len = q.len / TICKS;
 		const t = age * beat, x = Math.min(1, age / len), flies = q.k === COMET || q.k === FIRE;
-		if (flies && age >= len) return null; // out at the far end, tail and all
+		if ((flies || q.k === STROBE) && age >= len) return null; // out at the far end, tail and all; a strobe would flash on into the next blocks
 		const hold = Math.max(s.at, MIN_HOLD, (q.k >= WIPE ? len : len - Math.min(len, 1) * (1 - s.ho)) * beat);
-		let e = flies ? 1 : t < hold ? (s.at > 0 ? Math.min(1, t / s.at) : 1) : s.de > 0 ? Math.max(0, 1 - (t - hold) / s.de * (s.va > 0 ? rateOf(s, 0) : 1)) : 0; // of the slowest LED
+		const de = q.k === STROBE ? Math.min(s.de, len * beat - hold) : s.de;
+		let e = flies ? 1 : t < hold ? (s.at > 0 ? Math.min(1, t / s.at) : 1) : de > 0 ? Math.max(0, 1 - (t - hold) / de * (s.va > 0 ? rateOf(s, 0) : 1)) : 0; // of the slowest LED
 		const spread = len * beat * BURST_PART;
 		if (q.k === BURST) e = s.de > 0 && t < spread + STAGGER + s.de / (s.va > 0 ? rateOf(s, 0) : 1) ? 1 : 0;
 		if (q.k === STROBE && Math.floor(age * sr * 2) & 1) e = 0;
 		if (e <= 0) return null;
 		const id = q.k === DARK || q.k === OWN ? -1 : gradOf(q.c);
 		const thru = id >= 0 && (q.k === BURST || (!!s.fg && q.k <= WIPE));
-		return { k: q.k, thru, pop: q.k === BURST ? { size: s.bz, num: s.bc, spread, out: s.de, sf: s.sf, thru, seed: (loop * 256 + q.s) & 0xFFFF } : null, start: (q.k === BURST || (s.sc >= 0 && q.k <= STROBE)) && q.c !== LAYER ? (s.sc >= 0 ? [s.sc >> 16 & 255, s.sc >> 8 & 255, s.sc & 255] : [255, 255, 255]) : null, sf: s.sf, g: id < 0 ? null : grad ? grad(id) : () => [255, 255, 255], fade: !flies && q.k !== BURST && (s.va > 0 || thru) && s.de > 0 && t > hold ? (t - hold) / s.de : 0, hit: loop * 256 + q.s, d: q.d || 0, own: q.k === OWN || q.c === LAYER, c: q.k === DARK || q.c === LAYER ? [0, 0, 0] : [q.c >> 16 & 255, q.c >> 8 & 255, q.c & 255], e, x, t, tl: s.tl };
+		return { k: q.k, thru, pop: q.k === BURST ? { size: s.bz, num: s.bc, spread, out: s.de, sf: s.sf, thru, seed: (loop * 256 + q.s) & 0xFFFF } : null, start: (q.k === BURST || (s.sc >= 0 && q.k <= STROBE)) && q.c !== LAYER ? (s.sc >= 0 ? [s.sc >> 16 & 255, s.sc >> 8 & 255, s.sc & 255] : [255, 255, 255]) : null, sf: s.sf, g: id < 0 ? null : grad ? grad(id) : () => [255, 255, 255], fade: !flies && q.k !== BURST && (s.va > 0 || thru) && de > 0 && t > hold ? (t - hold) / de : 0, hit: loop * 256 + q.s, d: q.d || 0, own: q.k === OWN || q.c === LAYER, c: q.k === DARK || q.c === LAYER ? [0, 0, 0] : [q.c >> 16 & 255, q.c >> 8 & 255, q.c & 255], e, x, t, tl: s.tl };
 	}
 	/*
 		The blocks that do something to a layer at pos (beats since it started), older ones first, so that

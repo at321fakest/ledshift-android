@@ -4691,9 +4691,14 @@ function seqOwnDim() {
 function drawSeqVals() {
 	const box = gId('seqVals'), used = (...ks) => ks.includes(seqBrush.k) || seq.rows.some(r => r.b.some(q => ks.includes(q.k)));
 	box.innerHTML = '';
-	[['bpm', 'BPM', 1, 0, 1], ['at', 'Attack s', 1, 2, 2], ['ho', 'Hold %', 100, 0, 1], ['de', 'Decay s', 1, 2, 2], ['va', 'Var. decay %', 100, 0, 1]].concat(LSSeq.onTop(seq) ? [] : [['am', 'Layers %', 100, 0, 1]], used(LSSeq.COMET, LSSeq.FIRE) ? [['tl', 'Tail %', 100, 0, 1]] : [], used(LSSeq.STROBE) ? [['sr', 'Strobe / beat', 1, 0, 1]] : [], used(LSSeq.SPARKLE) ? [['ks', 'Sparkle speed', 1, 1, 2], ['ka', 'Sparkle amount %', 100, 0, 2]] : [], used(LSSeq.BURST) ? [['bz', 'Explosion size %', 100, 0, 2], ['bc', 'Explosions', 1, 0, 1]] : []).forEach(([k, label, unit, digits, bend]) => {
+	let hz = null;
+	const perSec = () => `Strobe: ${+Math.min(15, Math.round(seq.sr) * seq.bpm / 60).toFixed(1)} flashes a second at this tempo. It stops with its square.`;
+	const own = [[[LSSeq.STROBE], [['sr', 'Flashes a beat', 1, 0, 1]]], [[LSSeq.COMET, LSSeq.FIRE], [['tl', 'Tail %', 100, 0, 1]]], [[LSSeq.SPARKLE], [['ks', 'Sparkle speed', 1, 1, 2], ['ka', 'Sparkle amount %', 100, 0, 2]]], [[LSSeq.BURST], [['bz', 'Explosion size %', 100, 0, 2], ['bc', 'Explosions', 1, 0, 1]]]];
+	const mine = own.filter(([ks]) => ks.includes(seqBrush.k)), rest = own.filter(([ks]) => !ks.includes(seqBrush.k) && used(...ks)), flat = l => [].concat(...l.map(x => x[1])); // those of the kind that is chosen come first
+	flat(mine).concat([['bpm', 'BPM', 1, 0, 1], ['at', 'Attack s', 1, 2, 2], ['ho', 'Hold %', 100, 0, 1], ['de', 'Decay s', 1, 2, 2], ['va', 'Var. decay %', 100, 0, 1]], LSSeq.onTop(seq) ? [] : [['am', 'Layers %', 100, 0, 1]], flat(rest)).forEach(([k, label, unit, digits, bend]) => {
 		const [lo, hi] = LSSeq.RANGE[k];
-		box.appendChild(valueRow({ label, lo: lo * unit, hi: hi * unit, unit, digits, bend }, () => seq[k], v => { seq[k] = k === 'bc' ? Math.round(v) : v; seqSend([k]); if (k === 'bpm') drawSeqBpm(); }));
+		box.appendChild(valueRow({ label, lo: lo * unit, hi: hi * unit, unit, digits, bend }, () => seq[k], v => { seq[k] = k === 'bc' || k === 'sr' ? Math.round(v) : v; seqSend([k]); if (k === 'bpm') drawSeqBpm(); if (hz && (k === 'sr' || k === 'bpm')) hz.textContent = perSec(); }));
+		if (k === 'sr') hz = box.appendChild(el('div', 'mut', perSec()));
 	});
 	drawSeqBpm();
 	drawSeqFade(box);
