@@ -2899,12 +2899,12 @@ function tapBeat(L, step, body, head, sum, btn, e) {
 }
 /*
 	A slider for q = {label, lo, hi, bend, digits, unit}, with its number: the value it sets is
-	(what it shows) / unit, and bend > 1 gives low values more of the slider.
+	(what it shows) / unit, and bend > 1 gives low values more of the slider. both: from -hi to hi, with 0 in the middle and fine around it.
 */
 function valueRow(q, get, set) {
-	const { lo, hi, bend = 1, digits = 2, unit = 1 } = q;
+	const { lo, hi, bend = 1, digits = 2, unit = 1, both } = q, half = STACK_SLIDER_STEPS / 2;
 	const s = el('div', 'slider', `<span>${esc(q.label)}</span><input type="range" min="0" max="${STACK_SLIDER_STEPS}">`), inp = s.querySelector('input');
-	const from = x => roundTo(lo + (hi - lo) * Math.pow(x / STACK_SLIDER_STEPS, bend), digits), to = v => Math.pow(Math.max(0, (v - lo) / (hi - lo)), 1 / bend) * STACK_SLIDER_STEPS;
+	const from = x => both ? (t => Math.abs(t) < 0.04 ? 0 : roundTo(Math.sign(t) * t * t * hi, digits))(x / half - 1) : roundTo(lo + (hi - lo) * Math.pow(x / STACK_SLIDER_STEPS, bend), digits), to = v => both ? half * (1 + Math.sign(v) * Math.sqrt(Math.min(1, Math.abs(v) / hi))) : Math.pow(Math.max(0, (v - lo) / (hi - lo)), 1 / bend) * STACK_SLIDER_STEPS;
 	inp.value = Math.round(to(get() * unit));
 	inp.addEventListener('input', () => set(from(+inp.value) / unit));
 	numBox(s, inp, { from, to, get: () => roundTo(get() * unit, unit === 1 ? 3 : 1), set: v => set(v / unit) });
@@ -4870,6 +4870,7 @@ function drawSeqFade(box) {
 	}
 	row('Gradients', [[0, 'Along the light'], [1, 'Through the fade']], seq.fg, v => { seq.fg = v; seqSend(['fg'].concat(v ? longer() : [])); drawSeqVals(); });
 	if (seq.fg) box.appendChild(el('div', 'mut', 'An LED starts at the beginning of the gradient and goes through it as it fades. Pick a gradient for a Solid, Strobe or Wipe block.'));
+	box.appendChild(valueRow({ label: 'Offset speed (/beat)', lo: -2, hi: 2, both: true }, () => seq.go, v => { seq.go = v; seqSend(['go']); }));
 	if (seq.fg || boom) {
 		const [lo, hi] = LSSeq.RANGE.gs;
 		box.appendChild(valueRow({ label: 'Gradient speed', lo, hi, unit: 1, digits: 2, bend: 2 }, () => seq.gs, v => { seq.gs = v; seqSend(['gs']); }));

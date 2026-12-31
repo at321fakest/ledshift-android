@@ -12,6 +12,7 @@
 	  fg   1: a gradient on a Solid, Strobe or Wipe does not lie along the layer: an LED starts at its beginning and goes through it as it decays,
 	       each at its own rate with va
 	  gs   how often it does that within its decay: 4 = through the gradient in a quarter of it (along())
+	  go   offset speed: how often a beat the gradient moves on by itself, end to end and back again, below 0 the other way (slide())
 	  ge   what comes after the end of the gradient: 0 it holds the last color, 1 starts over, 2 goes back and forth
 	  sc   color a Solid or Strobe starts with, 0xRRGGBB, -1 = none (an Explosion: white)  sf   seconds until that has become its own color
 	  sh   seconds it stays that color before; a block lasts that much longer, except a Strobe, which ends with its square
@@ -69,7 +70,7 @@
 	const WAYS = ['Forward', 'Backward', 'From middle', 'To middle'];
 	const hasColor = k => k !== OWN && k !== DARK, hasWay = k => k >= WIPE && k <= FIRE;
 	// [lowest, highest, default] of each setting
-	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], vt: [0, 1, 0], ns: [1, 100, 1], nc: [0, 6, 1], fg: [0, 1, 0], gs: [0.25, 8, 1], ge: [0, 2, 0], sc: [-1, 0xFFFFFF, -1], sf: [0.02, 3, 0.25], sh: [0, 3, 0], ks: [0.2, 10, 1.5], ka: [0.02, 1, 0.25], bz: [0.02, 1, 0.2], bc: [1, 8, 3], am: [0, 1, 1], sr: [1, 8, 2], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1], bl: [0, 4, 0], bs: [0, 1, 0.5], mu: [0, 1, 0] };
+	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], vt: [0, 1, 0], ns: [1, 100, 1], nc: [0, 6, 1], fg: [0, 1, 0], gs: [0.25, 8, 1], go: [-2, 2, 0], ge: [0, 2, 0], sc: [-1, 0xFFFFFF, -1], sf: [0.02, 3, 0.25], sh: [0, 3, 0], ks: [0.2, 10, 1.5], ka: [0.02, 1, 0.25], bz: [0.02, 1, 0.2], bc: [1, 8, 3], am: [0, 1, 1], sr: [1, 8, 2], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1], bl: [0, 4, 0], bs: [0, 1, 0.5], mu: [0, 1, 0] };
 	const BLEND_START = [0.5, 0.5, 0.4, 0.5, 1]; // the strength each starts with: a full white added to anything is only white
 	const num = (v, [lo, hi, def]) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
 	const clone = b => b.map(q => Object.assign({}, q));
@@ -141,7 +142,7 @@
 	// SEQ q after message m: settings that m leaves out stay
 	function patched(q, m) {
 		const o = Object.assign({}, q, m);
-		if (isWhole(m)) ['x', 'od', 'ld', 'nm', 'mu', 'fg', 'gs', 'ge', 'sc', 'sf', 'sh', 'bz', 'bc', 'ks', 'ka', 'vt', 'ns', 'nc'].forEach(k => { if (m[k] === undefined) delete o[k]; });
+		if (isWhole(m)) ['x', 'od', 'ld', 'nm', 'mu', 'fg', 'gs', 'go', 'ge', 'sc', 'sf', 'sh', 'bz', 'bc', 'ks', 'ka', 'vt', 'ns', 'nc'].forEach(k => { if (m[k] === undefined) delete o[k]; });
 		else if (m.x && !Array.isArray(m.x)) {
 			const was = (q && q.x) || {}, put = (e, i) => Object.assign({}, e, m.x[i]);
 			if (Array.isArray(was)) o.x = was.map((e, i) => put(e, i + 1));
@@ -284,6 +285,7 @@
 	*/
 	function stages(s, blocks, pos, grad, loop = 0) {
 		const out = [];
+		out.moved = shiftOf(s, pos, loop);
 		if (!blocks.length) return out;
 		const at = (pos % s.n) * TICKS;
 		let cur = blocks.length - 1;
@@ -322,7 +324,7 @@
 		seed: any whole number, a new one for every start.
 	*/
 	function randomStages(s, pos, loop, seed, grad) {
-		const out = s.rows.map(() => []), all = [], at = (pos % s.n) * TICKS;
+		const out = s.rows.map(() => Object.assign([], { moved: shiftOf(s, pos, loop) })), all = [], at = (pos % s.n) * TICKS;
 		s.rows.forEach((r, i) => r.b.forEach(q => all.push([q, i])));
 		all.sort((a, b) => a[0].s - b[0].s || a[1] - b[1]);
 		const H = all.length;
@@ -349,6 +351,13 @@
 		const x = gone * (gs || 1), f = Math.floor(x);
 		return !ge ? Math.min(1, x) : ge === 2 && f & 1 ? 1 - (x - f) : x - f;
 	}
+	// place x (0..1) in a gradient that has moved on by shift: it goes there and back, so its two ends never meet
+	function slide(x, shift) {
+		if (!shift) return x;
+		const y = ((x + shift) % 2 + 2) % 2;
+		return y > 1 ? 2 - y : y;
+	}
+	const shiftOf = (s, pos, loop) => s.go ? (s.go * (loop * s.n + pos % s.n)) % 2 : 0; // of all blocks of sequence s now
 	// how bright a layer is where no block is: what lies on top of it (Over, Add, Lighten) never darkens it
 	const onTop = s => s.bl >= 1 && s.bl <= 3, ambient = s => onTop(s) ? 1 : s.am;
 	// what those blocks do to LED i of n: it becomes LED × a + b, b = [r, g, b] in 0..255 times m, how much of it is covered with color (see onto())
@@ -383,7 +392,7 @@
 				}
 			}
 			if (m <= 0) return;
-			if (q.g) c = q.g(q.thru ? along(gone, s.gs, s.ge) : place);
+			if (q.g) c = q.g(q.k === FIRE ? place : slide(q.thru ? along(gone, s.gs, s.ge) : place, st.moved));
 			if (lead > 0 && q.start) c = c.map((w, k) => w + (q.start[k] - w) * lead);
 			a = a * (1 - m) + (q.own ? m : 0);
 			all = all * (1 - m) + (q.own ? 0 : m);
@@ -408,7 +417,7 @@
 	/*
 		Explosions: {size: width as a part of the layer, num: how many, at: place of the first, the others evenly around the layer from there; null =
 		random places that keep clear of its ends, spread: seconds until the edge is reached, fast at first, out: seconds each LED decays from when it
-		was reached, less near the edge, va: how unevenly, ns, nc: scale and contrast of that (uneven()), sf: seconds until the color it starts with is gone, 0 = none, sh: seconds it stays before, and before the decay, thru: goes through a gradient, gs, ge: how fast (along()),
+		was reached, less near the edge, va: how unevenly, ns, nc: scale and contrast of that (uneven()), sf: seconds until the color it starts with is gone, 0 = none, sh: seconds it stays before, and before the decay, thru: goes through a gradient, off: how far that has moved on (slide()), gs, ge: how fast (along()),
 		seed: another one for every hit}, sec after its start, over n LEDs: (LED, own: its share of the decay, without: from va) -> [how much of it, how far its decay is = its
 		place in the gradient, how much of the color it starts with]. The same as Boom in ls_seq.h.
 	*/
@@ -426,7 +435,7 @@
 				const x = d / r, age = sec - late - q.spread * x * x, own = (part == null ? 1 - (q.va || 0) * 0.85 * uneven(i, q.seed + k, q.ns, q.nc) : part) * (1 - 0.4 * x);
 				if (age < 0 || !(q.out > 0)) return;
 				const left = Math.max(0, age - (q.sh || 0)), gone = left / (q.out * own), m = gone < 1 ? fadeLight(gone, q.thru) * Math.min(1, (r - d) * n) : 0;
-				if (m > best[0]) best = [m, along(gone, q.gs, q.ge), q.sf > 0 ? Math.max(0, 1 - left / (q.sf * own)) : 0];
+				if (m > best[0]) best = [m, slide(along(gone, q.gs, q.ge), q.off), q.sf > 0 ? Math.max(0, 1 - left / (q.sf * own)) : 0];
 			});
 			return best;
 		};
@@ -459,7 +468,7 @@
 		ledshift.cpp. It runs with the clock and not from the start of the hit, so short hits do not all look alike. noise: noise3 of lsgraph.js.
 	*/
 	const HIT = {
-		c: { ramp: { rep: 1, ph: 0, step: 0, spd: 0, mir: 0 }, noise: { sc: 3, spd: 0.3, step: 0.3, det: 0 }, solid: { ph: 0, step: 0.12, spd: 0 }, bright: {}, fade: { gs: 1, ge: 0 } },
+		c: { ramp: { rep: 1, ph: 0, step: 0, spd: 0, mir: 0 }, noise: { sc: 3, spd: 0.3, step: 0.3, det: 0 }, solid: { ph: 0, step: 0.12, spd: 0 }, bright: {}, fade: { gs: 1, spd: 0, ge: 0 } },
 		b: { solid: { val: 1 }, ramp: { rep: 1, ph: 0, step: 0, spd: 0, mir: 0, k: 1, off: 0 }, noise: { sc: 3, spd: 0.3, step: 0.3, det: 0, k: 2, off: 0 } }
 	};
 	// fade: gs and ge as in the sequence, in the bytes for the repeats and the kind of a ramp
@@ -490,13 +499,13 @@
 		};
 		const cm = q.c3 & 7, bm = q.d[0] & 3, color = cm && cm < 4 ? half(cm, q.sx, q.ix, q.c1, q.c3 >> 3, 3.5) : null, bright = bm ? half(bm, q.c2, q.b[0], q.b[1], (q.d[0] >> 2) & 3, 61.5) : null;
 		const secs = v => Math.pow((v || 0) / 255, 2) * 5000, start = age == null ? 0 : secs(q.b[3]), stays = secs(q.h), out = since == null ? 0 : secs(q.d[3]), va = (q.d[0] >> 4) / 15 * 0.85, up = age == null ? 0 : secs(q.a), vt = (bm ? q.d[2] : q.b[2]) / 255;
-		const { ns, nc } = noiseOf(q.nz);
+		const { ns, nc } = noiseOf(q.nz), moves = cm === 6 ? q.c1 / 256 + ((ms * Math.round((q.ix - 128) / 127 * topSpeed(false) * 1000)) % 2e6) / 1e6 : 0; // the gradient that is gone through moves on with the clock
 		return i => {
 			const own = va ? 1 - va * uneven(i, seed || 0, ns, nc) : 1, s = start ? clip(1 - Math.max(0, age - stays) / (start * own)) : 0;
 			const m = bright ? clip((bright(i) - 0.5) * q.b[2] / 40 + 0.5 + (q.d[1] - 128) / 127) : q.d[2] / 255;
 			const gone = out ? clip(since / (out * own)) : 0;
 			const rise = up ? clip(age / (up * riseOf(vt, i, seed || 0, ns, nc))) : 1;
-			return [(m + (1 - m) * s) * fadeLight(gone, cm === 6) * rise, color ? color(i) : cm === 4 ? m : cm === 6 ? along(gone, q.sx / 8, q.c3 >> 3) : null, s];
+			return [(m + (1 - m) * s) * fadeLight(gone, cm === 6) * rise, color ? color(i) : cm === 4 ? m : cm === 6 ? slide(along(gone, q.sx / 8, q.c3 >> 3), moves) : null, s];
 		};
 	}
 	/*
@@ -705,6 +714,6 @@
 		if (r.ok) kept[base] = text;
 	}
 
-	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, sweep, glow, BURST, MAX_BURST, burst, burstMs, HIT, hitBytes, noiseBits, uneven, noiseOf, mark, unmark, hit, gain, tap, join, over, moved, cropped, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
+	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, slide, read, write, fit, isEmpty, same, sweep, glow, BURST, MAX_BURST, burst, burstMs, HIT, hitBytes, noiseBits, uneven, noiseOf, mark, unmark, hit, gain, tap, join, over, moved, cropped, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
 });
 // AI: end
