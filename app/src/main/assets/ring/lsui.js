@@ -608,7 +608,60 @@ ${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; p
 			document.addEventListener('pointerdown', away, true);
 		};
 	}
+	/*
+		A hit or a block from its start to its end: time from left to right, the LEDs of a layer from top to bottom. get() gives
+		{key: another one when it looks different, name, sec: how long it lasts, marks: [[name, second it ends], ...], moves: its colors move on by
+		themselves, at(sec): LED -> [r, g, b] of FADE_LEDS}, or null for nothing. It draws itself for as long as it is on the page.
+	*/
+	const FADE_LEDS = 24, FADE_COLS = 160, FADE_MS = 70;
+	function fadePic(get) {
+		const box = document.createElement('div'), cap = document.createElement('div'), cv = document.createElement('canvas'), marks = document.createElement('div'), off = document.createElement('canvas');
+		box.className = 'fadepic';
+		cap.style.cssText = 'display:flex;justify-content:space-between;font-size:12px;color:var(--mut)';
+		cv.style.cssText = 'display:block;width:100%;height:56px;border-radius:10px;border:1px solid var(--line);box-sizing:border-box;margin:4px 0;background:#000';
+		marks.style.cssText = 'position:relative;height:16px;font-size:11px;color:var(--mut)';
+		off.width = FADE_COLS; off.height = FADE_LEDS;
+		const name = cap.appendChild(document.createElement('span')), secs = cap.appendChild(document.createElement('span')), x = off.getContext('2d'), img = x.createImageData(FADE_COLS, FADE_LEDS);
+		box.append(cap, cv, marks);
+		cv.setAttribute('role', 'img');
+		let was = '', last = 0, seen = false;
+		(function frame(t) {
+			if (box.isConnected) seen = true; else if (seen) return;
+			requestAnimationFrame(frame);
+			const W = marks.clientWidth;
+			if (!W || !(t - last >= FADE_MS)) return;
+			last = t;
+			const q = get(), key = q ? q.key + '|' + W : '';
+			box.style.display = q ? '' : 'none';
+			if (!q || (key === was && !q.moves)) return;
+			for (let c = 0; c < FADE_COLS; c++) {
+				const led = q.at((c + 0.5) / FADE_COLS * q.sec);
+				for (let i = 0; i < FADE_LEDS; i++) img.data.set([...led(i).map(v => Math.round(v)), 255], (i * FADE_COLS + c) * 4);
+			}
+			x.putImageData(img, 0, 0);
+			const r = devicePixelRatio || 1;
+			cv.width = Math.round(cv.clientWidth * r); cv.height = Math.round(cv.clientHeight * r);
+			cv.getContext('2d').drawImage(off, 0, 0, cv.width, cv.height);
+			if (key === was) return;
+			was = key;
+			name.textContent = q.name; secs.textContent = +q.sec.toFixed(2) + ' sec';
+			marks.innerHTML = '';
+			let from = 0;
+			q.marks.forEach(([n, sec]) => {
+				const to = Math.min(q.sec, sec);
+				if (to <= from) return;
+				const w = (to - from) / q.sec * W, m = marks.appendChild(document.createElement('span'));
+				m.style.cssText = 'position:absolute;top:0;height:100%;box-sizing:border-box;padding-left:4px;overflow:hidden;white-space:nowrap;border-left:1px solid var(--mut);left:' + from / q.sec * W + 'px;width:' + w + 'px';
+				const say = m.appendChild(document.createElement('span'));
+				say.textContent = n;
+				if (say.offsetWidth + 8 > w) say.remove(); // no room: the line alone
+				from = to;
+			});
+			cv.setAttribute('aria-label', q.name + ', from start to end: ' + q.marks.map(m => m[0]).join(', '));
+		})(0);
+		return box;
+	}
 	const NAV_NODES = '<rect x="3" y="4" width="7" height="6" rx="2"/><rect x="14" y="14" width="7" height="6" rx="2"/><path d="M10 7h3a3 3 0 0 1 3 3v4"/>', NAV_SCHED = '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>';
-	root.LSUI = { navMore, NAV_NODES, NAV_SCHED, samePal, isHost, loadHosts, saveHosts, STEPS, isSteps, stepsOf, spread, tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, LOGO_MOVES, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, pickedGroups, selectMsg, groupButton };
+	root.LSUI = { fadePic, FADE_LEDS, navMore, NAV_NODES, NAV_SCHED, samePal, isHost, loadHosts, saveHosts, STEPS, isSteps, stepsOf, spread, tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, LOGO_MOVES, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, pickedGroups, selectMsg, groupButton };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

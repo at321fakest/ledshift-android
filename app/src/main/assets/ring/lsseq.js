@@ -401,6 +401,29 @@
 		return { a, b, m: all };
 	}
 	/*
+		The parts of a fade for its picture (LSUI.fadePic), as [name, second it ends]: a: attack, sh, sf: of the start color (null = none), hold: when the
+		decay begins, de: how long that takes, gs, ge: with a gradient that is gone through, end: of all.
+	*/
+	function parts({ a, sh, sf, hold, de, gs, ge, end }) {
+		const l = sf == null ? [['Attack', a || 0]] : [['Start hold', sh], ['Start fade', sh + sf]];
+		return l.concat([['Hold', hold]], gs && !ge ? [['Gradient', hold + de / gs], ['Last color', end]] : [[gs ? 'Gradient' : 'Decay', end]]);
+	}
+	/*
+		A block of kind k, way d, color c and len ticks of sequence s by itself on n LEDs, for that picture: {sec, marks, at}. shift: how far its gradient
+		has moved on. Without the layers below: an own effect is gray. Slow LEDs of a high Var. decay go on a little longer than it shows.
+	*/
+	function alone(s, { k, d, c, len }, n, grad, shift) {
+		const one = Object.assign({}, s, { n: 1000, am: 0, bl: 0 }), b = [{ s: 0, len, k, d, c }], beat = 60 / s.bpm, L = len / TICKS * beat, id = gradOf(c), pop = k === BURST;
+		const starts = c !== LAYER && (pop || (s.sc >= 0 && k <= STROBE)), sh = starts && k !== STROBE ? s.sh : 0, thru = id >= 0 && (pop || (!!s.fg && k <= WIPE)), slow = 1 / rateOf(s, RATES / 4);
+		const hold = pop ? sh : Math.max(s.at, MIN_HOLD, k >= WIPE ? L : L - Math.min(L, beat) * (1 - s.ho)) + sh;
+		const end = k === STROBE ? L : hold + (pop ? L * BURST_PART + STAGGER : 0) + Math.max(0.02, s.de * (s.va > 0 ? slow : 1));
+		return { sec: end, marks: parts({ a: s.at, sh, sf: starts ? s.sf : null, hold, de: k === STROBE ? Math.max(0, Math.min(s.de, L - hold)) : s.de, gs: thru ? s.gs : 0, ge: s.ge, end }), at: sec => {
+			const st = stages(one, b, sec / beat, grad);
+			st.moved = (st.moved || 0) + (shift || 0);
+			return i => { const q = led(one, st, i, n); return q.b.map(v => v + 110 * q.a); };
+		} };
+	}
+	/*
 		A wipe or comet by itself: {comet, way, start (0..1; past the end it goes on at the beginning), tail, va: how unevenly
 		it fades, 0..1, ns, nc: scale and contrast of that (uneven()), dim: how much of its light a comet loses on the way, seed}, x of the way (0..1) over n LEDs: LED -> [how much of it, its place in the gradient, how much
 		of the color of the head]. The same as mode_lssweep in ledshift.cpp.
@@ -714,6 +737,6 @@
 		if (r.ok) kept[base] = text;
 	}
 
-	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, slide, read, write, fit, isEmpty, same, sweep, glow, BURST, MAX_BURST, burst, burstMs, HIT, hitBytes, noiseBits, uneven, noiseOf, mark, unmark, hit, gain, tap, join, over, moved, cropped, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
+	return { parts, alone, MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, slide, read, write, fit, isEmpty, same, sweep, glow, BURST, MAX_BURST, burst, burstMs, HIT, hitBytes, noiseBits, uneven, noiseOf, mark, unmark, hit, gain, tap, join, over, moved, cropped, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
 });
 // AI: end
