@@ -224,7 +224,7 @@ body.editing #dock { display: flex; }
 .fades.col { grid-template-columns: auto 1fr 1fr; }
 .fades.sweep .swatch { grid-row: span 2; height: 100%; min-height: 68px; }
 .fades.many { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .fades.sweep.many .swatch { grid-row: auto; grid-column: 1 / -1; width: 100%; height: 44px; min-height: 0; margin-bottom: 6px; }
-.fades > div { min-width: 0; }
+.fades > div { min-width: 0; } .fades .hitset { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 4px; } .hitset button { min-height: 46px; padding: 4px 6px; font-size: 14px; color: var(--tx); } .hitset small { display: block; font-size: 12px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fades .cap { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .fades .cap input { width: 58px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--s1); padding: 0 6px; font-size: 16px; color: var(--tx); text-align: right; }
 .fades .unit { width: 48px; height: 68px; padding: 0; font-size: 12px; }
@@ -2477,7 +2477,8 @@ const hasFades = w => w.type === 'button' && (w.action ? !!(ACTIONS[w.action] ||
 function fadeRow(w, edit, tinted) {
 	const tint = w.action && ACTIONS[w.action].color, d = mk('div', 'fades' + (tint ? ' col' : '') + (w.action && (ACTIONS[w.action].sweep || ACTIONS[w.action].pop) ? ' sweep' + (ACTIONS[w.action].pop || w.action === 'comet' ? ' many' : '') : ''));
 	let shown = d; // the row is drawn anew, as the sheet of the color has the decay too
-	if (tint) d.appendChild(tintBtn(w, 'Color', edit, tinted || (() => { saveBoard(false); drawW(w); if (shown.isConnected) { const n = fadeRow(w, edit, tinted); shown.replaceWith(n); shown = n; } }), w.action === 'flash'));
+	const colored = tinted || (() => { saveBoard(false); drawW(w); if (shown.isConnected) { const n = fadeRow(w, edit, tinted); shown.replaceWith(n); shown = n; } });
+	if (tint) d.appendChild(tintBtn(w, 'Color', edit, colored, w.action === 'flash'));
 	const time = { lo: 0, hi: FADE_MAX, def: 0, unit: 1, to: x => x * x * FADE_MAX, of: v => Math.sqrt(v / FADE_MAX) };
 	const rate = Object.assign({ unit: w.bpm ? 60 : 1, to: x => HZ.lo * Math.pow(HZ.hi / HZ.lo, x), of: v => Math.log(v / HZ.lo) / Math.log(HZ.hi / HZ.lo) }, HZ);
 	const lit = Object.assign({ unit: 100, to: x => DUTY.lo + (DUTY.hi - DUTY.lo) * x, of: v => (v - DUTY.lo) / (DUTY.hi - DUTY.lo) }, DUTY);
@@ -2507,6 +2508,14 @@ function fadeRow(w, edit, tinted) {
 		box.appendChild(s);
 	});
 	noisy();
+	if (w.action === 'flash') { // the rest of a Solid color, as the three pages of its sheet (hitPick)
+		const l = w.look || {}, f = l.f || {}, mode = (t, k) => (HIT_MODES[t].m.find(x => x[0] === (l[k] || {}).m) || HIT_MODES[t].m[0])[1], set = d.appendChild(mk('div', 'hitset'));
+		[['Color', w.pal ? mode('Color', 'c') : 'Solid'], ['Brightness', mode('Brightness', 'b')], ['Fade', f.c ? 'Start color' : f.va > 0 || f.vt > 0 ? 'Varied' : 'Plain']].forEach(([t, now]) => {
+			const b = set.appendChild(mk('button', '', t));
+			b.type = 'button'; b.appendChild(mk('small', '', now));
+			b.onclick = () => { hitTab = t; hitPick(w, 'Color', edit, colored); };
+		});
+	}
 	return d;
 }
 const KINDS = { toggle: 'Toggle', key: 'Piano key', action: 'Action', slider: 'Slider', knob: 'Knob', pad: 'XY pad' };
