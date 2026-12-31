@@ -542,13 +542,45 @@
 	}
 	// a drag from the square at tick from to the one at to, unit ticks each: one long block; those it covers go, those it cuts get shorter
 	function join(b, from, to, brush, unit) {
-		const s = Math.min(from, to), end = Math.max(from, to) + unit, out = [Object.assign({ s, len: end - s }, brush)];
-		clone(b).forEach(q => {
-			const e = q.s + q.len;
-			if (q.s < s) out.push(Object.assign({}, q, { len: Math.min(e, s) - q.s }));
-			if (e > end) out.push(Object.assign({}, q, { s: Math.max(q.s, end), len: e - Math.max(q.s, end) }));
+		const s = Math.min(from, to);
+		return over(b, [Object.assign({ s, len: Math.max(from, to) + unit - s }, brush)]);
+	}
+	// blocks list laid over the row b: what they cover goes, what they cut gets shorter
+	function over(b, list) {
+		let rest = clone(b);
+		list.forEach(({ s, len }) => {
+			const out = [], end = s + len;
+			rest.forEach(q => {
+				const e = q.s + q.len;
+				if (q.s < s) out.push(Object.assign({}, q, { len: Math.min(e, s) - q.s }));
+				if (e > end) out.push(Object.assign({}, q, { s: Math.max(q.s, end), len: e - Math.max(q.s, end) }));
+			});
+			rest = out;
 		});
-		return out.sort((x, y) => x.s - y.s);
+		return rest.concat(clone(list)).sort((x, y) => x.s - y.s);
+	}
+	/*
+		Picked blocks somewhere else. rows: [{l, b}], names: the layers from top to bottom, picks: [[layer, start], ...]; by: ticks later, down: layers
+		further down, both as far as there is room for all of them in end ticks. copy: those that were there stay. Gives {rows, picks, by, down}.
+	*/
+	function moved(rows, names, picks, by, down, end, copy) {
+		const own = l => (rows.find(r => r.l === l) || { b: [] }).b, is = (l, q) => picks.some(p => p[0] === l && p[1] === q.s);
+		const all = [].concat(...names.map((l, i) => own(l).filter(q => is(l, q)).map(q => ({ i, q }))));
+		if (!all.length) return { rows, picks: [], by: 0, down: 0 };
+		by = Math.max(-Math.min(...all.map(x => x.q.s)), Math.min(end - Math.max(...all.map(x => x.q.s + x.q.len)), by));
+		down = Math.max(-Math.min(...all.map(x => x.i)), Math.min(names.length - 1 - Math.max(...all.map(x => x.i)), down));
+		const out = names.map((l, i) => ({ l, b: over(own(l).filter(q => copy || !is(l, q)), all.filter(x => x.i + down === i).map(x => Object.assign({}, x.q, { s: x.q.s + by }))) }));
+		return { rows: rows.filter(r => !names.includes(r.l)).concat(out), picks: all.map(x => [names[x.i + down], x.q.s + by]), by, down };
+	}
+	/*
+		The block of row b that starts at tick s with another start (side 0) or end (side 1), by ticks later, on the grid of unit ticks. It
+		stays at least a square long, or as short as it was. Gives {b, s: where it starts now}.
+	*/
+	function cropped(b, s, side, by, unit, end) {
+		const q = b.find(x => x.s === s), least = Math.min(unit, q.len), e = q.s + q.len, at = x => Math.round((x + by) / unit) * unit, n = Object.assign({}, q);
+		if (side) n.len = Math.max(least, Math.min(end, at(e)) - q.s);
+		else { n.s = Math.max(0, Math.min(e - least, at(q.s))); n.len = e - n.s; }
+		return { b: over(b.filter(x => x !== q), [n]), s: n.s };
 	}
 	/*
 		Everything in the square of unit ticks at tick at becomes one block that fills the square (and what
@@ -673,6 +705,6 @@
 		if (r.ok) kept[base] = text;
 	}
 
-	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, sweep, glow, BURST, MAX_BURST, burst, burstMs, HIT, hitBytes, noiseBits, noiseOf, mark, unmark, hit, gain, tap, join, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
+	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, sweep, glow, BURST, MAX_BURST, burst, burstMs, HIT, hitBytes, noiseBits, noiseOf, mark, unmark, hit, gain, tap, join, over, moved, cropped, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
 });
 // AI: end

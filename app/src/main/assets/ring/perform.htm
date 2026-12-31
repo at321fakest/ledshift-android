@@ -4422,7 +4422,7 @@ function drawAll(s, beat) {
 // ---------- fingers on the timeline ----------
 /*
 	A tap on a free place puts a block there, on a block it selects it, on the name of a row it opens what it does.
-	The selected block moves with a finger. The handles at both ends of its frame crop it (of a repeating one: which copies there
+	The selected block moves with a finger, any other after it was held a moment. The handles at both ends of its frame crop it (of a repeating one: which copies there
 	are), the right edge of the first copy changes how long each is, another copy how far they are apart, and the round grip
 	makes one repeat. Anywhere else a finger moves the song; two zoom.
 */
@@ -4463,8 +4463,8 @@ function tlBind() {
 		const h = tlHit(px, py), v = h && h.v, own = v && tl.sel && tl.sel.v === v;
 		g = { px, sx: e.clientX, sy: e.clientY, x0: tl.x, top: gId('tlBox').scrollTop, h, on: false, how: !own ? 'pan' : h.at !== 'body' ? h.at : h.k ? 'step' : 'move', was: v && Object.assign({}, v), off: v ? px - xOf(LSTime.endOf(v)) : 0, b0: tl.x + px / tl.p, t: performance.now() };
 		if (tl.multi) { g.how = v && tl.multi.has(v) && tl.multi.get(v).has(h.k) ? 'all' : 'box'; g.py = py; }
-		else hold = setTimeout(() => { // held: the menu of a block, or several at once; going on from there draws a box
-			if (!g || g.on || tl.drag) return;
+		else hold = setTimeout(() => { // held: the menu of a block, which moves when the finger goes on (as in a sequence); on a free place several at once, going on from there draws a box
+			if (!g || g.on || tl.drag || (own && h.at !== 'body')) return; // a handle stays one
 			if (navigator.vibrate) navigator.vibrate(20);
 			if (v) { tlPick({ q: h.q, v, k: h.k }); ctxOpen(e.clientX, e.clientY, rowName(h.q.w) + ' · ' + beatName(LSTime.startOf(v, h.k)), blockItems(h.q, v, h.k)); }
 			else multiOn();
@@ -4480,7 +4480,7 @@ function tlBind() {
 		const dx = e.clientX - g.sx, dy = e.clientY - g.sy;
 		if (!g.on) {
 			if (Math.hypot(dx, dy) < (g.held ? 16 : performance.now() - g.t < 450 ? 9 : 7)) return;
-			if (g.how === 'menu') { ctxClose(); multiOn(g.h.v, g.h.k); g.how = 'box'; }
+			if (g.how === 'menu') { ctxClose(); g.how = 'move'; }
 			g.on = true; clearTimeout(hold);
 			if (g.how === 'box') tl.drag = { edge: 0, px, box: [[g.b0, g.py], [g.b0, g.py]], had: tl.multi };
 			else if (g.how === 'all') {
