@@ -393,7 +393,7 @@ function openSheet(d) {
 		card.appendChild(b);
 	} else if (!d.ls) card.appendChild(el('div', 'note', 'Stock WLED. ' + (d.unfit || (fwNew ? 'LEDshift can be installed while it is online.' : 'It has no LEDshift screens.'))));
 	const go = el('div', 'go');
-	(d.ls ? [['Layers', '/ls'], ['Play', '/perform'], ['Nodes', '/nodes'], ['Map', '/map'], ['WLED classic', '/']] : [['Open WLED', '/']]).forEach(([n, p], i) => {
+	(d.ls ? [['Layers', '/ls'], ['Play', '/perform'], ['Nodes', '/nodes'], ['Map', '/map']] : [['Open WLED', '/']]).forEach(([n, p], i) => {
 		const b = el('button', i === 0 ? 'pri' : '', n);
 		b.onclick = () => { sh.hidden = true; open(d, p); };
 		go.appendChild(b);

@@ -500,13 +500,13 @@
 		};
 	}
 	/*
-		How bright the layer of segment g is, 0..1: what plays over it follows the brightness of the layer, and
-		is off with it. Of the segments a layer is made of that is the topmost one that is no mask: over its
+		How bright the layer of segment g is, 0..1: what plays over it follows the brightness of the layer, but
+		not its switch: that is for what the layer itself plays. Of the segments a layer is made of that is the topmost one that is no mask: over its
 		steps the lowest one is all but dark.
 	*/
 	function level(g, segs) {
 		const top = segs.filter(x => x.stop > x.start && x.start === g.start && x.stop === g.stop && (x.startY || 0) === (g.startY || 0) && (x.n || '') === (g.n || '') && !x.bm).pop() || g;
-		return top.on === false ? 0 : (top.bri == null ? 255 : top.bri) / 255;
+		return (top.bri == null ? 255 : top.bri) / 255;
 	}
 	// the color [r, g, b] of an LED that plays v, with g = led() on it; lv: level() of its layer, which v already has
 	function onto(s, g, v, lv = 1) {

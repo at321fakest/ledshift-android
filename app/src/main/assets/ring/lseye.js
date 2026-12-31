@@ -99,6 +99,7 @@
 		if (o.into && open1.l == null) open1.l = true;
 		el.setAttribute('role', o.into ? 'group' : 'dialog'); el.setAttribute('aria-label', 'What is seen on the lights');
 		let list = [], sentAt = -1e9, drag = false, sig = '';
+		let first = true;
 		const get = async () => {
 			const got = await Promise.all(o.hosts().map(async h => { try { const r = await fetch('http://' + h.host + '/json/state', { cache: 'no-store' }); return Object.assign({ s: await r.json() }, h); } catch (e) { return null; } }));
 			return got.filter(Boolean).map(h => Object.assign(h, { neu: !!(h.s.ls && h.s.ls.mix), mix: read(h.s.ls && h.s.ls.mix), sq: h.s.ls && h.s.ls.sq }));
@@ -106,13 +107,15 @@
 		const layers = h => { const seen = new Set(), segs = LSUI.noTemp(h.s).seg.filter(g => g.stop > g.start); return segs.filter(g => !LSUI.isMask(g, segs) && !seen.has(LSUI.segName(g)) && seen.add(LSUI.segName(g))); };
 		const say = (h, m) => { sentAt = performance.now(); o.send(h.host, m); };
 		const mixTo = (h, part) => { Object.assign(h.mix, part); say(h, { ls: { mix: part } }); };
-		const layIs = (h, g) => g.on !== false && !h.mix.lay.includes(LSUI.segName(g));
+		const layIs = (h, g) => g.on !== false;
 		const segsOf = (h, l) => LSUI.noTemp(h.s).seg.filter(g => g.stop > g.start && LSUI.segName(g) === l);
 		const segTo = (h, l, on) => { const s = segsOf(h, l); s.forEach(g => { g.on = on; }); say(h, { tt: 0, seg: s.map(g => ({ id: g.id, on })) }); };
-		function layTo(h, g, on) {
-			const l = LSUI.segName(g);
-			if (h.neu) mixTo(h, { lay: h.mix.lay.filter(x => x !== l).concat(on ? [] : [l]) });
-			if (on ? g.on === false : !h.neu) segTo(h, l, on);
+		// a layer has one switch, the same here and on its card; names that were left out by an earlier version become layers that are off
+		function layTo(h, g, on) { segTo(h, LSUI.segName(g), on); }
+		function layOnce(h) {
+			if (!h.neu || !h.mix.lay.length) return;
+			h.mix.lay.forEach(l => segTo(h, l, false));
+			mixTo(h, { lay: [] });
 		}
 		const isOff = k => { const n = list.filter(h => h.neu); return n.length ? n[0].mix.off.includes(k) : k === 'l' ? list.length > 0 && list.every(h => layers(h).every(g => g.on === false)) : k === 's' ? !list.some(h => h.sq && h.sq.on) : off(k); };
 		function offTo(v) {
@@ -217,6 +220,7 @@
 			const s = JSON.stringify(got.map(h => [h.host, h.neu, h.mix, h.sq && [h.sq.on, seqs(h).map(q => [q.nm, q.mu])], layers(h).map(g => [LSUI.segName(g), g.on])]));
 			if (s === sig) return;
 			sig = s; list = got;
+			if (first) { first = false; list.forEach(layOnce); }
 			const n = list.find(h => h.neu);
 			if (n) note(n.mix.off);
 			draw();

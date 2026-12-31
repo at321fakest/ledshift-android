@@ -360,6 +360,7 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 #seqIn .top > div { flex-grow: 1; min-width: 0; }
 #seqIn canvas.live { width: 100%; background: none; }
 /* the preview stays in sight while the settings under it scroll */
+.eyehid { padding: 10px 12px; border: 1px solid var(--acc); border-radius: 14px; font-size: 14px; } .eyehid button { flex: none; min-height: 40px; }
 #seqMix { position: sticky; top: 0; z-index: 4; flex-shrink: 0; margin: 0 -4px; box-shadow: 0 0 0 4px var(--bg); }
 #seqView { position: sticky; top: 58px; z-index: 3; margin: 0 -16px; padding: 4px 16px 8px; background: var(--bg); border-bottom: 1px solid var(--cb); }
 #seqPats { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 16px; }
@@ -1731,6 +1732,8 @@ function updLayers() {
 	layerLive.forEach(l => l.stop());
 	layerLive = [];
 	if (!c || !c.state) { box.innerHTML = '<div class="empty">Controller offline.</div>'; return; }
+	const hid = eyeHides('l');
+	if (hid) box.appendChild(hid);
 	const grp = curGroup();
 	const list = looks(c, grp), open = openLayerId(list);
 	const at = hosts.indexOf(cur), many = hosts.length > 1;
@@ -4321,7 +4324,7 @@ function drawSeq() {
 	if (seqLive) { seqLive.forEach(l => l.stop()); seqLive = null; }
 	box.innerHTML = `<div class="top">
 		<div><input id="seqName" maxlength="32" aria-label="Name of the sequence" value="${esc(seqTitle(seqAll, seqI))}"><div class="mut" id="seqHint"></div></div><button class="icon" data-a="eye" data-lay aria-label="What is seen on the lights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="width:22px;height:22px"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button><button data-a="play"></button></div>
-		<div id="seqMix"></div>
+		<div id="seqMix"></div><div id="seqHid"></div>
 		<div id="seqSaved"></div>
 		<div id="seqAllBox"></div>
 		${all.length > 1 ? `<div class="modes" id="seqWho"><button data-w="0">${esc(hostName(cur))}</button><button data-w="1">All controllers</button></div>` : ''}
@@ -4345,6 +4348,8 @@ function drawSeq() {
 	const cvs = box.querySelectorAll('#seqView canvas'), tall = Math.max(120, Math.min(210, innerHeight * 0.24));
 	if (LSLive.isPlaced()) { const v = gId('seqView'); v.innerHTML = '<div></div>'; seqLive = [LSLive.scene(v.firstChild, placeList(shown), { maxH: tall, view: LSUI.get().bgView, part: 's' })]; }
 	else seqLive = shown.map((h, i) => LSLive.attach(cvs[i], h, { len: ledCount(ctl[h]), maxH: shown.length > 1 ? tall * 0.7 : tall, stripH: 34, rings: seqRings(ctl[h]) && seqRings(ctl[h]).length > 2 ? seqRings(ctl[h]) : h === cur ? rings : null, view: LSUI.get().bgView, part: 's' }));
+	const hid = eyeHides('s');
+	if (hid) gId('seqHid').appendChild(hid); else gId('seqHid').remove();
 	LSEye.bar(gId('seqMix'), shown.map(h => ({ host: h, name: hostName(h), len: ledCount(ctl[h]), pieces: stripPieces(ctl[h]).map(g => [g.start, g.stop, segName(g)]) })));
 	seqLive.push({ stop: ((b) => () => LSEye.bar(b, []))(gId('seqMix')) });
 	if (gId('seqWho')) gId('seqWho').querySelectorAll('button').forEach(b => { b.classList.toggle('on', !!+b.dataset.w === seqWide); b.onclick = () => setSeqWide(!!+b.dataset.w); });
@@ -4876,7 +4881,7 @@ function seqDark() {
 }
 function drawSeqDark() {
 	const box = gId('seqDark'), { off, low } = seqDark(), names = low.length > 1 && low.length === seqKeys().length ? ['All layers'] : low.map(x => x[1]);
-	const say = off.map(h => hostName(h) + (ctl[h].state.on ? ' is turned down' : ' is off')).concat(names.length ? names.join(', ') + (low.length > 1 ? ' are' : ' is') + (low.every(x => !x[3]) ? ' off' : ' turned down') : []).join('. ');
+	const say = off.map(h => hostName(h) + (ctl[h].state.on ? ' is turned down' : ' is off')).concat(names.length ? names.join(', ') + (low.length > 1 ? ' are' : ' is') + ' turned down' : []).join('. ');
 	if (box.dataset.say === say) return;
 	box.dataset.say = say; box.hidden = !say;
 	box.querySelector('span').textContent = say + ', so the sequence stays dark there.';
@@ -4889,8 +4894,7 @@ function seqLight() {
 		if (off.includes(h)) { msg.on = s.on = true; if (s.bri / 255 < SEQ_DARK) msg.bri = s.bri = 128; }
 		low.filter(x => x[0] === h).forEach(([, , g]) => {
 			const top = LSUI.stepsOf(g, s.seg) || g;
-			if (top !== g) { g.on = true; seg.push({ id: g.id, on: true }); }
-			top.on = true; top.bri = 255; seg.push({ id: top.id, on: true, bri: 255 });
+			top.bri = 255; seg.push({ id: top.id, on: top.on !== false, bri: 255 }); // brightness alone would switch it on
 		});
 		if (seg.length) msg.seg = seg;
 		send(h, msg);
@@ -5419,7 +5423,7 @@ function updSettings() {
 	const app = (navigator.userAgent.match(/LEDshiftApp\/([\w.]+)/) || [])[1];
 	const ac = el('div', 'card', `<h2>About</h2><div class="mut">${app ? 'LEDshift app ' + esc(app) + (window.LSApp && LSApp.screens && LSApp.screens() ? ' · screens ' + esc(LSApp.screens()) : '') + ' · updates show on the app\'s start screen' : 'LEDshift in the browser'}</div>`);
 	const links = el('div', 'chips');
-	[['WLED', '/'], ['WLED settings', '/settings']].forEach(([n, u]) => { const b = el('button', '', n); b.onclick = () => location.href = u; links.appendChild(b); });
+	[['Controller settings', '/settings']].forEach(([n, u]) => { const b = el('button', '', n); b.onclick = () => location.href = u; links.appendChild(b); });
 	ac.appendChild(links);
 	box.appendChild(ac);
 }
@@ -5458,6 +5462,17 @@ async function selectHost(h) {
 	await loadLists(h);
 	updLights();
 	updPin();
+}
+// a line that says that the eye hides this part, with a button that shows it; null when it does not
+function eyeHides(k) {
+	const off = h => { const m = ctl[h] && ctl[h].state && ctl[h].state.ls && ctl[h].state.ls.mix; return m && typeof m.off === 'string' && m.off.includes(k) ? m : null; };
+	if (!off(cur)) return null;
+	const d = el('div', 'line eyehid', `<span class="grow">${k === 'l' ? 'Layers are' : 'Sequence is'} hidden in the eye menu, so the lights do not show ${k === 'l' ? 'them' : 'it'}.</span>`), b = d.appendChild(el('button', 'pri', 'Show'));
+	b.onclick = () => {
+		hosts.filter(off).forEach(h => { const m = off(h); m.off = m.off.replace(k, ''); send(h, { ls: { mix: { off: m.off } } }); if (h === cur) LSEye.note(m); });
+		d.remove();
+	};
+	return d;
 }
 // the eye (lseye.js): which of layers, Play, Timeline and sequences are seen, and what lies over what
 function eyeOpen() {
