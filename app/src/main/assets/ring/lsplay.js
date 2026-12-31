@@ -32,6 +32,7 @@
 		sqho: { n: 'Sequence hold', lo: 0.05, hi: 1, unit: 100, digits: 0, all: true, sq: 'ho' },
 		sqde: { n: 'Sequence decay', lo: 0, hi: 3, unit: 1, digits: 2, all: true, sq: 'de' },
 		sqva: { n: 'Sequence var. decay', lo: 0, hi: 1, unit: 100, digits: 0, all: true, sq: 'va' },
+		sqvt: { n: 'Sequence var. attack', lo: 0, hi: 1, unit: 100, digits: 0, all: true, sq: 'vt' },
 		sqtl: { n: 'Sequence tail', lo: 0.05, hi: 1, unit: 100, digits: 0, all: true, sq: 'tl' },
 		sqks: { n: 'Sparkle speed', lo: 0.2, hi: 10, unit: 1, digits: 1, all: true, sq: 'ks' },
 		sqbz: { n: 'Explosion size', lo: 0.02, hi: 1, unit: 100, digits: 0, all: true, sq: 'bz' },

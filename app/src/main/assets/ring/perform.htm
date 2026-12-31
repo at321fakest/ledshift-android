@@ -1341,12 +1341,14 @@ function tintPal(c, w) { const j = w.pal ? palNames.indexOf(w.pal) : -1; return 
 const hitCount = {}, seeBelow = (l, pal) => !!l && ((!!l.b && !!l.b.m && l.b.m !== 'solid') || fadesOwn(l, pal)) && !(l.b && l.b.see === 0);
 // LEDs that fade each in its own way: at their own speed, or through the gradient pal
 function fadesOwn(l, pal) { return !!l && ((!!l.f && l.f.va > 0) || (!!pal && !!l.c && l.c.m === 'fade')); }
+// does the controller bring up the LEDs, each at its own speed? Else the page brings up the segment
+const risesItself = w => w.action === 'flash' && !!w.look && !!w.look.f && w.look.f.vt > 0 && +w.in > 0 && (w.host ? [w.host] : hosts).every(h => !conns[h] || (conns[h].fxNames || []).includes('LEDshift Hit'));
 // does the controller let the LEDs of hold h fade, each at its own speed (LEDshift Hit)? Else the page fades the segment
 const fadesItself = (h, w) => w.action === 'flash' && fadesOwn(w.look, w.pal) && +w.out > 0 && h.list.length > 0 && h.list.every(x => (conns[x.host].fxNames || []).includes('LEDshift Hit'));
 function flashDown(w) { const n = hitCount[w.id] = (hitCount[w.id] || 0) + 1; holdDown(w, hexRgb(w.color), c => flashFx(c, w, n - 1)); }
 function flashFx(c, w, count) {
 	const id = (c.fxNames || []).indexOf('LEDshift Ramp'), hit = (c.fxNames || []).indexOf('LEDshift Hit'), pal = tintPal(c, w);
-	if (w.look && hit >= 0) { const q = LSSeq.hitBytes(w.look, count, pal != null, +w.out || 0), start = w.look.f && w.look.f.c, own = hexRgb(w.color), [sx, ix, c1, c3] = start && pal == null ? [...own, 5] : [q.sx, q.ix, q.c1, q.c3]; return { fx: hit, sx, ix, c1, c2: q.c2, c3, o1: !!start, o2: false, col: [start ? hexRgb(start) : own, q.b, q.d], pal: pal == null ? 0 : pal, bm: seeBelow(w.look, w.pal) ? 8 : 0 }; }
+	if (w.look && hit >= 0) { const q = LSSeq.hitBytes(w.look, count, pal != null, +w.out || 0, risesItself(w) ? +w.in : 0), start = w.look.f && w.look.f.c, own = hexRgb(w.color), [sx, ix, c1, c3] = start && pal == null ? [...own, 5] : [q.sx, q.ix, q.c1, q.c3]; return { fx: hit, sx, ix, c1, c2: q.c2, c3, o1: !!start, o2: false, col: [(start ? hexRgb(start) : own).concat(q.a), q.b, q.d], pal: pal == null ? 0 : pal, bm: seeBelow(w.look, w.pal) ? 8 : 0 }; }
 	return id < 0 || pal == null ? {} : { fx: id, sx: 0, ix: 0, c1: 0, c2: 128, c3: 16, o1: false, o2: false, pal };
 }
 const HZ = { lo: 0.1, hi: 15, def: 8 }, DUTY = { lo: 0.05, hi: 0.95, def: 0.5 };
@@ -1436,10 +1438,10 @@ function holdDown(w, rgb, fxOf, least) {
 	if (was && was.list.length) { // hit again while it falls
 		was.up = false; was.at = Date.now();
 		was.list.forEach(x => { const fx = w.look && fxOf ? fxOf(conns[x.host]) : {}; send({ tt: 0, seg: holdIds(x).map((id, i) => Object.assign({ id, col: [rgb, [0, 0, 0], [0, 0, 0]] }, fx, fx.fx ? { o3: x.parts[i].again = !x.parts[i].again } : {})) }, x.host); });
-		holdRamp(was, w, 1, +w.in || 0, () => { if (was.up) holdFall(was, w); });
+		holdRamp(was, w, 1, risesItself(w) ? 0 : +w.in || 0, () => { if (was.up) holdFall(was, w); });
 		return;
 	}
-	const soft = +w.in > 0, h = { at: Date.now(), list: [], v: soft ? 0 : 1, up: false, least: least || 0, auto: !!w.auto };
+	const soft = +w.in > 0 && !risesItself(w), h = { at: Date.now(), list: [], v: soft ? 0 : 1, up: false, least: Math.max(least || 0, risesItself(w) ? w.in * 1000 : 0), auto: !!w.auto };
 	(w.host ? [w.host] : hosts).forEach(host => {
 		const c = conns[host];
 		if (!c || !c.info) return;
@@ -2314,7 +2316,7 @@ function tintSet(cur, hint, say, on) {
 	return d;
 }
 // the color of q for w, which does what it does by now
-function tintTo(w, q) { w.color = q.color; if (q.pal) w.pal = q.pal; if (q.look && w.action === 'flash') w.look = JSON.parse(JSON.stringify(q.look)); }
+function tintTo(w, q) { w.color = q.color; if (q.pal) w.pal = q.pal; if (w.action === 'flash') { if (q.look) w.look = JSON.parse(JSON.stringify(q.look)); if (q.in != null) w.in = q.in; } }
 function tintPick(o, say, before, after, hit) {
 	if (hit) { hitPick(o, say, before, after); return; }
 	const s = gId('tintSheet'), f = gId('tintForm'), shut = () => { s.classList.remove('open'); f.innerHTML = ''; }, list = mk('div', 'tintpals'), x = mk('button', '', 'Done');
@@ -2340,14 +2342,14 @@ function tintPick(o, say, before, after, hit) {
 */
 const HIT_MODES = { Color: { k: 'c', m: [['ramp', 'Ramp'], ['noise', 'Noise'], ['solid', 'Solid'], ['bright', 'Level'], ['fade', 'Fade']] }, Brightness: { k: 'b', m: [['solid', 'Solid'], ['ramp', 'Ramp'], ['noise', 'Noise']] }, Fade: { k: 'f', m: [] } };
 // key: name, lowest, highest, bend (more of the slider for low values), as % of
-const HIT_KEYS = { val: ['Value %', 0, 1, 1, 100], rep: ['Repeat', 0.25, 16, 2, 1], sc: ['Scale', 0.5, 20, 2, 1], ph: ['Phase', 0, 1, 1, 1], step: ['Phase per hit', 0, 1, 1, 1], spd: ['Speed', -2, 2, 1, 1], k: ['Contrast', 0, 6, 2, 1], off: ['Offset', -1, 1, 1, 1], t: ['Fade in s', 0.02, 5, 2, 1], out: ['Decay s', 0, FADE_MAX, 2, 1], va: ['Var. decay %', 0, 1, 1, 100] };
+const HIT_KEYS = { val: ['Value %', 0, 1, 1, 100], rep: ['Repeat', 0.25, 16, 2, 1], sc: ['Scale', 0.5, 20, 2, 1], ph: ['Phase', 0, 1, 1, 1], step: ['Phase per hit', 0, 1, 1, 1], spd: ['Speed', -2, 2, 1, 1], k: ['Contrast', 0, 6, 2, 1], off: ['Offset', -1, 1, 1, 1], t: ['Fade in s', 0.02, 5, 2, 1], out: ['Decay s', 0, FADE_MAX, 2, 1], in: ['Attack s', 0, FADE_MAX, 2, 1], vt: ['Var. attack %', 0, 1, 1, 100], va: ['Var. decay %', 0, 1, 1, 100] };
 const HIT_SAY = { ramp: 'The gradient lies along the light', noise: 'Soft blobs of the gradient', solid: 'One color for all; each hit moves on by Phase per hit', fade: 'Each LED goes through the gradient as it fades', bright: 'Dark parts take the start of the gradient, bright ones its end' };
 let hitTab = 'Color';
 function hitPick(o, say, before, after) {
 	const s = gId('tintSheet'), f = gId('tintForm'), shut = () => { s.classList.remove('open'); f.innerHTML = ''; }, head = mk('div', 'hithead'), body = mk('div', 'hitbody'), cv = mk('canvas'), ok = mk('button', '', 'Done'), top = mk('div', 'top');
 	const part = k => (o.look && o.look[k]) || { m: k === 'c' ? 'ramp' : 'solid', ...LSSeq.HIT[k][k === 'c' ? 'ramp' : 'solid'] };
 	// changes one half; the first change of a drag is announced
-	const put = (k, q) => { o.look = Object.assign({}, o.look, { [k]: q }); if (['c', 'b'].every(h => JSON.stringify(part(h)) === JSON.stringify({ m: h === 'c' ? 'ramp' : 'solid', ...LSSeq.HIT[h][h === 'c' ? 'ramp' : 'solid'] })) && !(o.look.f && (o.look.f.c || o.look.f.va))) delete o.look; };
+	const put = (k, q) => { o.look = Object.assign({}, o.look, { [k]: q }); if (['c', 'b'].every(h => JSON.stringify(part(h)) === JSON.stringify({ m: h === 'c' ? 'ramp' : 'solid', ...LSSeq.HIT[h][h === 'c' ? 'ramp' : 'solid'] })) && !(o.look.f && (o.look.f.c || o.look.f.va || o.look.f.vt))) delete o.look; };
 	const take = (color, pal) => { before(); o.color = color; if (pal) o.pal = pal; else delete o.pal; after(); };
 	const slider = (k, q, key) => {
 		const [n, lo, hi, bend, unit] = key === 'spd' && q.m === 'noise' ? ['Speed', 0, 3, 1, 1] : key === 'step' && q.m === 'noise' ? ['New per hit', 0, 1, 1, 1] : HIT_KEYS[key], box = mk('div'), cap = box.appendChild(mk('div', 'cap')), i = mk('input'), r = mk('input');
@@ -2355,7 +2357,7 @@ function hitPick(o, say, before, after) {
 		let fresh = true;
 		i.type = 'number'; i.step = 'any'; i.min = lo * unit; i.max = hi * unit; i.setAttribute('aria-label', n);
 		r.type = 'range'; r.min = 0; r.max = 1; r.step = 0.005; r.value = of(q[key]); r.setAttribute('aria-label', n);
-		const set = v => { v = clamp(v, lo, hi); q[key] = key === 'out' || key === 't' ? +v.toFixed(2) : key === 'rep' ? Math.round(v * 4) / 4 : Math.abs(v) < 0.02 && lo < 0 ? 0 : +v.toFixed(3); if (key !== 'out') put(k, q); tell(); };
+		const set = v => { v = clamp(v, lo, hi); q[key] = key === 'out' || key === 'in' || key === 't' ? +v.toFixed(2) : key === 'rep' ? Math.round(v * 4) / 4 : Math.abs(v) < 0.02 && lo < 0 ? 0 : +v.toFixed(3); if (key !== 'out' && key !== 'in') put(k, q); tell(); };
 		r.oninput = () => { if (fresh) before(); fresh = false; set(to(+r.value)); };
 		r.onchange = () => { fresh = true; after(); };
 		i.onchange = () => { const v = parseFloat(i.value); if (isNaN(v)) { tell(); return; } before(); set(v / unit); r.value = of(q[key]); after(); };
@@ -2366,7 +2368,7 @@ function hitPick(o, say, before, after) {
 	let startOwn = false; // white that was picked under Own color
 	const longer = () => { if (!(o.out >= 0.3)) o.out = 0.5; }; // too short a decay to see it
 	const fadeTab = () => {
-		const q = Object.assign({ t: 0.25, va: 0 }, o.look && o.look.f), as = !q.c ? 'Off' : q.c === '#ffffff' && !startOwn ? 'White' : 'Own color', pick = c => { before(); if (c) { if (!q.c) longer(); q.c = c; } else delete q.c; put('f', q); after(); draw(); };
+		const q = Object.assign({ t: 0.25, va: 0, vt: 0 }, o.look && o.look.f), as = !q.c ? 'Off' : q.c === '#ffffff' && !startOwn ? 'White' : 'Own color', pick = c => { before(); if (c) { if (!q.c) longer(); q.c = c; } else delete q.c; put('f', q); after(); draw(); };
 		body.append(mk('h2', '', 'Starts as'), kindBar(['Off', 'White', 'Own color'], as, x => { startOwn = x === 'Own color'; pick(x === 'Off' ? '' : x === 'White' ? '#ffffff' : q.c && q.c !== '#ffffff' ? q.c : '#ffd9a0'); }));
 		if (as === 'Own color') {
 			body.appendChild(tintSet(q.c, o.pal, 'Starts as', (c, live, first) => { if (first) before(); q.c = c; put('f', q); if (!live) { after(); draw(); } }));
@@ -2382,11 +2384,15 @@ function hitPick(o, say, before, after) {
 		body.appendChild(mk('p', '', q.c ? `Every hit starts in this color and fades into the ${o.pal ? 'gradient' : 'color'}.` : 'Every hit has its color from the start.'));
 		const g = body.appendChild(mk('div', 'fades'));
 		if (o.out == null) o.out = 0.2;
+		if (o.in == null) o.in = 0;
+		g.appendChild(slider('f', o, 'in'));
+		const a = g.appendChild(slider('f', q, 'vt')), ar = a.querySelector('input[type=range]'), ad = ar.onchange;
+		ar.onchange = () => { if (q.vt > 0 && o.in < 0.1) { o.in = 0.3; ad(); draw(); } else ad(); }; // without an attack there is nothing to vary
 		if (q.c) { const x = g.appendChild(slider('f', q, 't')); x.querySelector('.cap span').textContent = o.pal ? 'To gradient s' : 'To color s'; }
 		g.appendChild(slider('f', o, 'out'));
 		const v = g.appendChild(slider('f', q, 'va')), r = v.querySelector('input[type=range]'), done = r.onchange;
 		r.onchange = () => { if (q.va > 0 && !(o.out >= 0.3)) { longer(); done(); draw(); } else done(); };
-		body.appendChild(mk('p', '', 'With Var. decay every LED fades at its own speed.'));
+		body.appendChild(mk('p', '', 'With Var. attack every LED comes up at its own speed, with Var. decay it fades at its own.'));
 	};
 	const draw = () => {
 		body.innerHTML = '';
@@ -2427,7 +2433,7 @@ function hitPick(o, say, before, after) {
 		if (!cv.isConnected || !s.classList.contains('open')) return;
 		requestAnimationFrame(frame);
 		const W = cv.clientWidth, H = cv.clientHeight, x = sheetOf(cv, W, H), t = performance.now(), song1 = tlOpen && nowSong(), ms = 60000 / ((song1 && song1.bpm) || clock.bpm || 120), n = 36, out = (o.out == null ? 0.2 : +o.out) * 1000, every = Math.max(1, Math.ceil(0.5 + out / ms - 0.01)), b = t / ms / every, age = (b % 1) * every * ms, since = age > ms / 2 ? age - ms / 2 : null, own = fadesOwn(o.look, o.pal), all = hitTab === 'Fade' || (!!o.pal && !!o.look && !!o.look.c && o.look.c.m === 'fade');
-		const lut = o.pal ? palLut(palNames.indexOf(o.pal)) : null, at = LSSeq.hit(LSSeq.hitBytes(o.look, Math.floor(b), !!lut, out / 1000), Math.round(t), n, LSGraph.noise3, age, all ? since : null, Math.floor(b)), lev = since == null || (own && all) ? 1 : Math.max(all ? 0 : 0.25, 1 - since / Math.max(1, out)), start = hexRgb((o.look && o.look.f && o.look.f.c) || '#ffffff'), r = Math.min(W / n * 0.38, H / 3);
+		const lut = o.pal ? palLut(palNames.indexOf(o.pal)) : null, at = LSSeq.hit(LSSeq.hitBytes(o.look, Math.floor(b), !!lut, out / 1000, +o.in || 0), Math.round(t), n, LSGraph.noise3, age, all ? since : null, Math.floor(b)), lev = since == null || (own && all) ? 1 : Math.max(all ? 0 : 0.25, 1 - since / Math.max(1, out)), start = hexRgb((o.look && o.look.f && o.look.f.c) || '#ffffff'), r = Math.min(W / n * 0.38, H / 3);
 		for (let i = 0; i < n; i++) { const [m, p, s] = at(i), c = (p == null ? hexRgb(o.color || '#ffffff') : lut(p)).map((v, k) => v + (start[k] - v) * s); x.fillStyle = rgbHex(c.map(v => 18 + v * m * lev * 0.93)); x.beginPath(); x.arc((i + 0.5) * W / n, H / 2, r, 0, 7); x.fill(); }
 	})();
 }
@@ -2901,7 +2907,7 @@ function pickView(body, get) {
 					return;
 				}
 				const lut = q.pal && ACTIONS[q.act].color ? palLut(palNames.indexOf(q.pal)) : null, n = g.stop - g.start;
-				const look = q.act === 'flash' && q.look ? LSSeq.hit(LSSeq.hitBytes(q.look, Math.floor((beat - (q.o || 0) / ms) / every), !!lut, q.out), Math.round(t), n, LSGraph.noise3, age * ms, age > l ? (age - l) * ms : null, Math.floor(beat / every)) : null;
+				const look = q.act === 'flash' && q.look ? LSSeq.hit(LSSeq.hitBytes(q.look, Math.floor((beat - (q.o || 0) / ms) / every), !!lut, q.out, q.w && +q.w.in || 0), Math.round(t), n, LSGraph.noise3, age * ms, age > l ? (age - l) * ms : null, Math.floor(beat / every)) : null;
 				list.push({ at: look || (lut && (i => [1, i / n, 0])), head: look && q.look.f && q.look.f.c ? hexRgb(q.look.f.c) : null, light: !!look && seeBelow(q.look, q.pal), lut, from: g.start, to: g.stop, color: q.act === 'blackout' ? [0, 0, 0] : hexRgb(q.color || '#ffffff'), level: q.act === 'strobe' && t % 125 > 62 ? 0 : look && fadesOwn(q.look, q.pal) ? 1 : upAt(q.o || 0) });
 			}));
 		});
@@ -4773,6 +4779,7 @@ function replaceForm(q, v, k, vs) {
 	if (was.pal) tint.pal = was.pal;
 	if (was.look) tint.look = was.look;
 	if (was.action === 'flash' && was.out != null) tint.out = was.out;
+	if (was.action === 'flash' && was.in) tint.in = was.in;
 	const body = sheetForm('Replace the action', closeForm, 'Cancel'), ok = mk('button', 'on', 'Replace');
 	const row = (t, i) => { const d = mk('label', 'where'); d.append(mk('span', '', t), i); body.appendChild(d); };
 	const draw = () => {
@@ -4793,7 +4800,7 @@ function replaceForm(q, v, k, vs) {
 		const x = items.find(i => i.k === what), w = blank();
 		pickTake(w, 'maps', 0, x);
 		if (!w.action) w.mode = 'key'; else if (ACTIONS[w.action].color) { tintTo(w, tint); w.out = w.action === 'flash' && tint.out != null ? tint.out : w.action === 'burst' && was.action !== 'burst' ? BURST.out : /^(comet|breathe)$/.test(w.action) ? 0 : was.action === w.action || (ACTIONS[was.action] || {}).color ? +was.out || 0.2 : 0.2; }
-		if (w.action === was.action) ['run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'size', 'num', 'sf', 'hz', 'rise', 'duty', 'bpm', 'through', 'in', 'out', 'value', 'target'].forEach(i => { if (was[i] !== undefined) w[i] = was[i]; });
+		if (w.action === was.action) ['run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'size', 'num', 'sf', 'hz', 'rise', 'duty', 'bpm', 'through', 'in', 'out', 'value', 'target'].forEach(i => { if (was[i] !== undefined && !(w.action === 'flash' && (i === 'in' || i === 'out'))) w[i] = was[i]; });
 		tlRelease();
 		const into = blocks => {
 			const same = y => !y.w.by && y.w.action === w.action && (y.w.host || '') === (w.host || '') && JSON.stringify([y.w.part, y.w.color, y.w.pal || '', y.w.look || 0, (y.w.maps || []).map(mapKey)]) === JSON.stringify([w.part, w.color, w.pal || '', w.look || 0, (w.maps || []).map(mapKey)]);
