@@ -16,6 +16,8 @@
 	  sc   color a Solid or Strobe starts with, 0xRRGGBB, -1 = none (an Explosion: white)  sf   seconds until that has become its own color
 	  sh   seconds it stays that color before; a block lasts that much longer, except a Strobe, which ends with its square
 	  vt   variance of the attack, 0..1: every LED comes up at a rate of its own, all of them within the attack
+	  ns   scale of the noise that deals out those rates, for both: LEDs from one patch to the next, 1 = each LED by itself
+	  nc   its contrast: 1 = as it comes, 0 = all alike, high = only fast and slow ones, nothing in between (uneven())
 	  ho   how much of its last beat a block stays lit, 0..1
 	  am   how bright the layers in it are between beats, 0..1; with bl 1 to 3 they are always at full (ambient())
 	  bl   what a block does with what the layer plays (BLENDS): 0 Replace covers it, 1 Over lies on it
@@ -67,7 +69,7 @@
 	const WAYS = ['Forward', 'Backward', 'From middle', 'To middle'];
 	const hasColor = k => k !== OWN && k !== DARK, hasWay = k => k >= WIPE && k <= FIRE;
 	// [lowest, highest, default] of each setting
-	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], vt: [0, 1, 0], fg: [0, 1, 0], gs: [0.25, 8, 1], ge: [0, 2, 0], sc: [-1, 0xFFFFFF, -1], sf: [0.02, 3, 0.25], sh: [0, 3, 0], ks: [0.2, 10, 1.5], ka: [0.02, 1, 0.25], bz: [0.02, 1, 0.2], bc: [1, 8, 3], am: [0, 1, 1], sr: [1, 8, 2], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1], bl: [0, 4, 0], bs: [0, 1, 0.5], mu: [0, 1, 0] };
+	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], vt: [0, 1, 0], ns: [1, 100, 1], nc: [0, 6, 1], fg: [0, 1, 0], gs: [0.25, 8, 1], ge: [0, 2, 0], sc: [-1, 0xFFFFFF, -1], sf: [0.02, 3, 0.25], sh: [0, 3, 0], ks: [0.2, 10, 1.5], ka: [0.02, 1, 0.25], bz: [0.02, 1, 0.2], bc: [1, 8, 3], am: [0, 1, 1], sr: [1, 8, 2], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1], bl: [0, 4, 0], bs: [0, 1, 0.5], mu: [0, 1, 0] };
 	const BLEND_START = [0.5, 0.5, 0.4, 0.5, 1]; // the strength each starts with: a full white added to anything is only white
 	const num = (v, [lo, hi, def]) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
 	const clone = b => b.map(q => Object.assign({}, q));
@@ -139,7 +141,7 @@
 	// SEQ q after message m: settings that m leaves out stay
 	function patched(q, m) {
 		const o = Object.assign({}, q, m);
-		if (isWhole(m)) ['x', 'od', 'ld', 'nm', 'mu', 'fg', 'gs', 'ge', 'sc', 'sf', 'sh', 'bz', 'bc', 'ks', 'ka', 'vt'].forEach(k => { if (m[k] === undefined) delete o[k]; });
+		if (isWhole(m)) ['x', 'od', 'ld', 'nm', 'mu', 'fg', 'gs', 'ge', 'sc', 'sf', 'sh', 'bz', 'bc', 'ks', 'ka', 'vt', 'ns', 'nc'].forEach(k => { if (m[k] === undefined) delete o[k]; });
 		else if (m.x && !Array.isArray(m.x)) {
 			const was = (q && q.x) || {}, put = (e, i) => Object.assign({}, e, m.x[i]);
 			if (Array.isArray(was)) o.x = was.map((e, i) => put(e, i + 1));
@@ -235,13 +237,25 @@
 		h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
 		return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 	}
+	/*
+		The noise of Var. decay and Var. attack at LED i of hit j, 0..1: value noise with a point every scale LEDs, and with 1 or less every LED
+		by itself; then the contrast. noiseBits: both in the 16 bits of a segment ("nz", 0 = 1 and 1), noiseOf: back again.
+	*/
+	function uneven(i, j, scale, contrast) {
+		let v;
+		if (!(scale > 1)) v = hash(i, j);
+		else { const x = i / scale + hash(j, 77), a = Math.floor(x), f = x - a, from = hash(a, j); v = from + (hash(a + 1, j) - from) * f * f * (3 - 2 * f); }
+		return contrast == null ? v : Math.max(0, Math.min(1, 0.5 + (v - 0.5) * contrast));
+	}
+	const noiseBits = (ns, nc) => { const s = Math.max(1, Math.min(100, Math.round(ns == null ? 1 : ns))), c = Math.round(Math.max(0, Math.min(6, nc == null ? 1 : nc)) * 40); return s === 1 && c === 40 ? 0 : s * 256 + c; };
+	const noiseOf = nz => nz ? { ns: nz >> 8, nc: (nz & 255) / 40 } : { ns: 1, nc: 1 };
 	const EMBER_HZ = 25; // flicker of a Fireball
 	// how bright a spark is that is so far (0..1) in its time: it comes up in the first fifth and fades
 	const spark = x => { const f = x < 0.2 ? x / 0.2 : 1 - (x - 0.2) / 0.8; return f * f * (x < 0.2 ? 3 - 2 * f : 1); };
 	const RATES = 16; // how many different rates of decay there are
 	const rateOf = (s, r) => Math.pow(2, s.va * (4 * (r + 0.5) / RATES - 2));
 	// how much of the attack an LED needs, 1 = all of it; another one than for the decay
-	const riseOf = (vary, i, hit) => 1 - vary * 0.85 * hash(i, hit + 50021);
+	const riseOf = (vary, i, hit, ns, nc) => 1 - vary * 0.85 * uneven(i, hit + 50021, ns, nc);
 	// what block q does age beats after its start, or null; loop: how often the loop was played before that start
 	function stage(s, q, age, grad, loop) {
 		const beat = 60 / s.bpm, sr = Math.min(s.sr, MAX_HZ * beat), len = q.len / TICKS;
@@ -343,9 +357,9 @@
 		let a = ambient(s), b = [0, 0, 0], all = 0;
 		st.forEach(q => {
 			const u = (i + 0.5) / n;
-			const rate = rates ? rates[Math.floor(hash(i, q.hit) * RATES)] : 1; // how much faster it decays
+			const rate = rates ? rates[Math.min(RATES - 1, Math.floor(uneven(i, q.hit, s.ns, s.nc) * RATES))] : 1; // how much faster it decays
 			let gone = Math.min(1, q.fade * rate), lead = q.start ? Math.min(1, 1 - (q.t - s.sh) * rate / q.sf) : 0; // how far its decay is, how much of the start color it has
-			let m = q.fade > 0 ? fadeLight(gone, q.thru) : q.rise < 1 ? Math.min(1, q.rise / riseOf(s.vt, i, q.hit)) : q.e, c = q.c, place = u;
+			let m = q.fade > 0 ? fadeLight(gone, q.thru) : q.rise < 1 ? Math.min(1, q.rise / riseOf(s.vt, i, q.hit, s.ns, s.nc)) : q.e, c = q.c, place = u;
 			if (q.pop) [m, gone, lead] = (q.at || (q.at = burst(q.pop, q.t, n)))(i, 1 / rate);
 			else if (q.k >= WIPE) {
 				const v = q.d === 1 ? 1 - u : q.d === 2 ? Math.abs(2 * u - 1) : q.d === 3 ? 1 - Math.abs(2 * u - 1) : u, edge = (q.d > 1 ? 3 : 1.5) / n;
@@ -379,7 +393,7 @@
 	}
 	/*
 		A wipe or comet by itself: {comet, way, start (0..1; past the end it goes on at the beginning), tail, va: how unevenly
-		it fades, 0..1, dim: how much of its light a comet loses on the way, seed}, x of the way (0..1) over n LEDs: LED -> [how much of it, its place in the gradient, how much
+		it fades, 0..1, ns, nc: scale and contrast of that (uneven()), dim: how much of its light a comet loses on the way, seed}, x of the way (0..1) over n LEDs: LED -> [how much of it, its place in the gradient, how much
 		of the color of the head]. The same as mode_lssweep in ledshift.cpp.
 	*/
 	function sweep(q, x, n) {
@@ -387,14 +401,14 @@
 		return i => {
 			const u = (((i + 0.5) / n - (q.start || 0) + (way > 1 ? 0.5 : 0)) % 1 + 1) % 1, mid = Math.abs(2 * u - 1), v = way === 1 ? 1 - u : way === 2 ? mid : way === 3 ? 1 - mid : u;
 			if (!q.comet) return [clip((x * (1 + edge) - v) / edge), v, 0];
-			const d = x * (1 + q.tail) - v, near = 1 - d / (q.tail * (1 - (q.va || 0) * 0.85 * hash(i, q.seed || 0)));
+			const d = x * (1 + q.tail) - v, near = 1 - d / (q.tail * (1 - (q.va || 0) * 0.85 * uneven(i, q.seed || 0, q.ns, q.nc)));
 			return [(d < 0 ? Math.max(0, 1 + d / edge) : near > 0 ? near * near : 0) * (1 - (q.dim || 0) * v), clip(near), clip(2 - 2 * d / head)];
 		};
 	}
 	/*
 		Explosions: {size: width as a part of the layer, num: how many, at: place of the first, the others evenly around the layer from there; null =
 		random places that keep clear of its ends, spread: seconds until the edge is reached, fast at first, out: seconds each LED decays from when it
-		was reached, less near the edge, va: how unevenly, sf: seconds until the color it starts with is gone, 0 = none, sh: seconds it stays before, and before the decay, thru: goes through a gradient, gs, ge: how fast (along()),
+		was reached, less near the edge, va: how unevenly, ns, nc: scale and contrast of that (uneven()), sf: seconds until the color it starts with is gone, 0 = none, sh: seconds it stays before, and before the decay, thru: goes through a gradient, gs, ge: how fast (along()),
 		seed: another one for every hit}, sec after its start, over n LEDs: (LED, own: its share of the decay, without: from va) -> [how much of it, how far its decay is = its
 		place in the gradient, how much of the color it starts with]. The same as Boom in ls_seq.h.
 	*/
@@ -409,7 +423,7 @@
 			list.forEach(([c, late], k) => {
 				let d = Math.abs(u - c); d -= Math.floor(d); d = Math.min(d, 1 - d);
 				if (d >= r) return;
-				const x = d / r, age = sec - late - q.spread * x * x, own = (part == null ? 1 - (q.va || 0) * 0.85 * hash(i, q.seed + k) : part) * (1 - 0.4 * x);
+				const x = d / r, age = sec - late - q.spread * x * x, own = (part == null ? 1 - (q.va || 0) * 0.85 * uneven(i, q.seed + k, q.ns, q.nc) : part) * (1 - 0.4 * x);
 				if (age < 0 || !(q.out > 0)) return;
 				const left = Math.max(0, age - (q.sh || 0)), gone = left / (q.out * own), m = gone < 1 ? fadeLight(gone, q.thru) * Math.min(1, (r - d) * n) : 0;
 				if (m > best[0]) best = [m, along(gone, q.gs, q.ge), q.sf > 0 ? Math.max(0, 1 - left / (q.sf * own)) : 0];
@@ -434,8 +448,9 @@
 		A Solid color hit with a pattern: look = {c: how the gradient lies on the layer, b: how bright each LED is}, both {m: mode,
 		rep, sc: scale of the noise, spd: turns a second, ph: phase, step: phase added by each hit, mir, det: detail of the noise}; b also
 		{k: contrast, off: offset, val: of Solid, see: 0 = what plays below does not show in the dark parts}. f: {c: color it starts with, at full
-		brightness, h: seconds it stays that color, t: seconds until that has become the gradient, vt: how unevenly the LEDs come up, va: how unevenly both this and the decay go, 0..1}, all of it optional. HIT: the modes with what they start with.
+		brightness, h: seconds it stays that color, t: seconds until that has become the gradient, vt: how unevenly the LEDs come up, va: how unevenly both this and the decay go, 0..1, ns, nc: scale and contrast of vt and va (uneven())}, all of it optional. HIT: the modes with what they start with.
 		hitBytes: the look of hit number count, with a decay of out and an attack of up seconds, as the settings of the LEDshift Hit effect: {sx, ix, c1, c2, c3, b, d, h}, b and d in colors 2 and 3.
+		nz: noiseBits() of f.ns and f.nc, for the segment.
 		h: seconds of f.h, which lie in the lowest bits of the color it starts with: mark(color, h), unmark(marked) = [color, h]. The page starts the decay that much later.
 		a: seconds of the attack, for the white of color 1; with f.vt the effect does it, else the page does.
 		With f.va, and with c.m "fade" (each LED goes through the gradient as it decays), the effect does the decay, else the page does.
@@ -458,7 +473,7 @@
 		const phase = q => { const x = (q.ph || 0) + (q.step || 0) * (count || 0); return Math.round((x - Math.floor(x)) * 256) & 255; }, kind = (q, noisy) => noisy ? Math.max(0, Math.min(3, q.det | 0)) : q.mir ? 1 : 0;
 		const vt = byte((f.vt || 0) * 255); // lies in a byte that this mode of the brightness has no use for
 		const fade = cm === 6;
-		return { a: vt ? secs(up) : 0, h: f.c ? secs(f.h) : 0, sx: fade ? byte((c.gs || 1) * 8) : amount(c, cm === 2), ix: speed(c, cm === 2), c1: phase(c), c2: amount(b, bm === 2), c3: cm + 8 * (fade ? Math.max(0, Math.min(2, c.ge | 0)) : kind(c, cm === 2)),
+		return { nz: vt || va ? noiseBits(f.ns, f.nc) : 0, a: vt ? secs(up) : 0, h: f.c ? secs(f.h) : 0, sx: fade ? byte((c.gs || 1) * 8) : amount(c, cm === 2), ix: speed(c, cm === 2), c1: phase(c), c2: amount(b, bm === 2), c3: cm + 8 * (fade ? Math.max(0, Math.min(2, c.ge | 0)) : kind(c, cm === 2)),
 			b: [speed(b, bm === 2), phase(b), bm ? byte((b.k == null ? 1 : b.k) * 40) : vt, f.c ? secs(f.t == null ? 0.25 : f.t) : 0], d: [bm + 4 * kind(b, bm === 2) + 16 * va, byte(128 + 127 * (b.off || 0)), bm ? vt : byte((b.val == null ? 1 : b.val) * 255), va || cm === 6 ? secs(out) : 0] };
 	}
 	function hit(q, ms, n, noise, age, since, seed) {
@@ -475,11 +490,12 @@
 		};
 		const cm = q.c3 & 7, bm = q.d[0] & 3, color = cm && cm < 4 ? half(cm, q.sx, q.ix, q.c1, q.c3 >> 3, 3.5) : null, bright = bm ? half(bm, q.c2, q.b[0], q.b[1], (q.d[0] >> 2) & 3, 61.5) : null;
 		const secs = v => Math.pow((v || 0) / 255, 2) * 5000, start = age == null ? 0 : secs(q.b[3]), stays = secs(q.h), out = since == null ? 0 : secs(q.d[3]), va = (q.d[0] >> 4) / 15 * 0.85, up = age == null ? 0 : secs(q.a), vt = (bm ? q.d[2] : q.b[2]) / 255;
+		const { ns, nc } = noiseOf(q.nz);
 		return i => {
-			const own = va ? 1 - va * hash(i, seed || 0) : 1, s = start ? clip(1 - Math.max(0, age - stays) / (start * own)) : 0;
+			const own = va ? 1 - va * uneven(i, seed || 0, ns, nc) : 1, s = start ? clip(1 - Math.max(0, age - stays) / (start * own)) : 0;
 			const m = bright ? clip((bright(i) - 0.5) * q.b[2] / 40 + 0.5 + (q.d[1] - 128) / 127) : q.d[2] / 255;
 			const gone = out ? clip(since / (out * own)) : 0;
-			const rise = up ? clip(age / (up * riseOf(vt, i, seed || 0))) : 1;
+			const rise = up ? clip(age / (up * riseOf(vt, i, seed || 0, ns, nc))) : 1;
 			return [(m + (1 - m) * s) * fadeLight(gone, cm === 6) * rise, color ? color(i) : cm === 4 ? m : cm === 6 ? along(gone, q.sx / 8, q.c3 >> 3) : null, s];
 		};
 	}
@@ -657,6 +673,6 @@
 		if (r.ok) kept[base] = text;
 	}
 
-	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, sweep, glow, BURST, MAX_BURST, burst, burstMs, HIT, hitBytes, mark, unmark, hit, gain, tap, join, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
+	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, sweep, glow, BURST, MAX_BURST, burst, burstMs, HIT, hitBytes, noiseBits, noiseOf, mark, unmark, hit, gain, tap, join, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
 });
 // AI: end

@@ -33,6 +33,8 @@
 		sqde: { n: 'Sequence decay (sec)', lo: 0, hi: 3, unit: 1, digits: 2, all: true, sq: 'de' },
 		sqva: { n: 'Sequence var. decay', lo: 0, hi: 1, unit: 100, digits: 0, all: true, sq: 'va' },
 		sqvt: { n: 'Sequence var. attack', lo: 0, hi: 1, unit: 100, digits: 0, all: true, sq: 'vt' },
+		sqns: { n: 'Sequence noise scale (LEDs)', lo: 1, hi: 100, unit: 1, digits: 0, all: true, sq: 'ns' },
+		sqnc: { n: 'Sequence noise contrast', lo: 0, hi: 6, unit: 1, digits: 2, all: true, sq: 'nc' },
 		sqsh: { n: 'Sequence start hold (sec)', lo: 0, hi: 3, unit: 1, digits: 2, all: true, sq: 'sh' },
 		sqsf: { n: 'Sequence start fade (sec)', lo: 0.02, hi: 3, unit: 1, digits: 2, all: true, sq: 'sf' },
 		sqgs: { n: 'Sequence gradient speed', lo: 0.25, hi: 8, unit: 1, digits: 2, all: true, sq: 'gs' },
@@ -219,7 +221,7 @@
 		if (!button) maps = maps.map(m => m.a === 'on' ? mapAim(m.h, m.l, 'opacity') : m.a === 'power' ? mapAim(m.h, m.l, 'bri') : m).filter(m => !isSwitch(m));
 		const my = w.type === 'pad' ? w.my : [];
 		if (w.action) w.label = '';
-		['maps', 'mx', 'my', 'mode', 'in', 'out', 'action', 'spring', 'value', 'color', 'hz', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'pal', 'look', 'size', 'num', 'sf', 'sh', 'gs', 'ge', 'momentary', 'target', 'part', 'host'].forEach(k => delete w[k]);
+		['maps', 'mx', 'my', 'mode', 'in', 'out', 'action', 'spring', 'value', 'color', 'hz', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'ns', 'nc', 'dim', 'from', 'way', 'head', 'pal', 'look', 'size', 'num', 'sf', 'sh', 'gs', 'ge', 'momentary', 'target', 'part', 'host'].forEach(k => delete w[k]);
 		w.type = button ? 'button' : kind;
 		if (kind === 'pad') { w.mx = maps; w.my = my; } else w.maps = maps;
 		if (button) { w.mode = kind; w.in = 0; w.out = kind === 'key' && maps.some(m => !isSwitch(m)) ? 0.3 : 0; }
