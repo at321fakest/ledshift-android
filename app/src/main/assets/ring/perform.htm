@@ -80,7 +80,7 @@ body.editing #board { overflow-y: auto; }
 .w.vert .wv { left: 0; right: 0; text-align: center; }
 .w.prev canvas.live { position: absolute; inset: auto 8px 8px; top: 24px; width: calc(100% - 16px); }
 .w.btn.low { padding: 2px 6px 12px; } .w.btn.low .wm { display: none; } .w.btn.low .wl { flex: none; line-height: 1.15; max-height: 2.3em; } .w.btn.low .bline { bottom: 7px; }
-.w.btn.long .wm { display: none; }
+.w.btn.long .wm { display: none; } .w.btn.long .wl { flex: none; line-height: 1.15; max-height: 2.3em; }
 .w .rz { display: none; position: absolute; right: 0; bottom: 0; width: 44px; height: 44px; pointer-events: none; }
 .w .rz::after { content: ""; position: absolute; right: 7px; bottom: 7px; width: 18px; height: 18px; border-right: 4px solid var(--acc); border-bottom: 4px solid var(--acc); border-radius: 0 0 8px 0; filter: drop-shadow(0 0 2px #000); }
 .ptbar { position: absolute; right: 2px; top: 0; z-index: 1; display: flex; }
@@ -1356,9 +1356,11 @@ const startHold = w => w.action === 'flash' && w.look && w.look.f && w.look.f.c 
 function flashDown(w) { const n = hitCount[w.id] = (hitCount[w.id] || 0) + 1; holdDown(w, hexRgb(w.color), c => flashFx(c, w, n - 1)); }
 function flashFx(c, w, count) {
 	const id = (c.fxNames || []).indexOf('LEDshift Ramp'), hit = (c.fxNames || []).indexOf('LEDshift Hit'), pal = tintPal(c, w);
-	if (w.look && hit >= 0) { const q = LSSeq.hitBytes(w.look, count, pal != null, +w.out || 0, risesItself(w) ? +w.in : 0), start = w.look.f && w.look.f.c, own = hexRgb(w.color), [sx, ix, c1, c3] = start && pal == null ? [...own, 5] : [q.sx, q.ix, q.c1, q.c3]; return { fx: hit, sx, ix, c1, c2: q.c2, c3, nz: q.nz, o1: !!start, o2: false, col: [(start ? LSSeq.mark(hexRgb(start), q.h) : own).concat(q.a), q.b, q.d], pal: pal == null ? 0 : pal, bm: seeBelow(w.look, w.pal) ? 8 : 0 }; }
+	if (w.look && hit >= 0) { const q = LSSeq.hitBytes(w.look, count, pal != null, +w.out || 0, risesItself(w) ? +w.in : 0), start = w.look.f && w.look.f.c, own = hexRgb(w.color), [sx, ix, c1, c3] = start && pal == null ? [...own, 5] : [q.sx, q.ix, q.c1, q.c3]; return { fx: hit, sx, ix, c1, c2: q.c2, c3, nz: q.nz, o1: !!start, o2: false, col: [(start ? LSSeq.mark(hexRgb(start), q.h) : own).concat(q.a), q.b, q.d], pal: pal == null ? 0 : pal, bm: seeBelow(w.look, w.pal) ? coverMode(c) : 0 }; }
 	return id < 0 || pal == null ? {} : { fx: id, sx: 0, ix: 0, c1: 0, c2: 128, c3: 16, o1: false, o2: false, pal };
 }
+// how what fades out lies over the layer: it covers it by its own brightness (Cover); older firmware has only Lighten, where the colors of both mix
+const coverMode = c => c.info && c.info.ls && c.info.ls.cover ? 17 : 8, cover = (c, below) => { const rest = 1 - Math.max(...c) / 255; return c.map((x, k) => Math.min(255, x + below[k] * rest)); };
 const HZ = { lo: 0.1, hi: 15, def: 8 }, DUTY = { lo: 0.05, hi: 0.95, def: 0.5 };
 function strobeFx(c, w) {
 	const hz = w.hz || HZ.def, duty = w.duty || DUTY.def, mhz = Math.round(hz * 1000), id = (c.fxNames || []).indexOf('LEDshift Strobe'), bm = w.through ? 16 : 0, pal = tintPal(c, w);
@@ -1375,7 +1377,7 @@ const glowHz = w => w.hz > 0 ? w.hz : w.auto && w.action === 'breathe' && blockM
 const seesThrough = w => w.through == null ? w.action === 'glimmer' : !!w.through;
 function glowFx(c, w) {
 	const id = (c.fxNames || []).indexOf('LEDshift Glow'), mhz = clamp(Math.round(glowHz(w) * 1000), 1, 65535), pal = tintPal(c, w);
-	return id < 0 ? {} : { fx: id, sx: mhz >> 8, ix: mhz & 255, c1: Math.round((1 - clamp(w.dim == null || w.dim === '' ? 1 : +w.dim, 0, 1)) * 255), c2: Math.round(clamp(w.duty || GLOW.glimmer.much, 0, 1) * 255), o1: pal != null, o2: w.action === 'glimmer', pal: pal == null ? 0 : pal, bm: seesThrough(w) ? 8 : 0 };
+	return id < 0 ? {} : { fx: id, sx: mhz >> 8, ix: mhz & 255, c1: Math.round((1 - clamp(w.dim == null || w.dim === '' ? 1 : +w.dim, 0, 1)) * 255), c2: Math.round(clamp(w.duty || GLOW.glimmer.much, 0, 1) * 255), o1: pal != null, o2: w.action === 'glimmer', pal: pal == null ? 0 : pal, bm: seesThrough(w) ? coverMode(c) : 0 };
 }
 /*
 	Wipe and Comet run once over the LEDs (LEDshift Sweep effect), in w.run seconds; on the timeline 0 = as long as the block
@@ -1410,7 +1412,7 @@ function sweepDown(w) {
 	const ms = Math.min(65535, Math.round(runMs(w))), comet = w.action === 'comet', v = Object.assign({}, w, { id: w.id + '~' + (++sweepNo), in: 0 });
 	const fx = c => {
 		const id = (c.fxNames || []).indexOf('LEDshift Sweep'), pal = tintPal(c, w);
-		return id < 0 ? {} : { fx: id, sx: ms >> 8, ix: ms & 255, c1: Math.round(clamp(((w.tail || TAIL.def) - TAIL.lo) / (TAIL.hi - TAIL.lo), 0, 1) * 255), c2: Math.round(clamp(fromOf(w), 0, 1) * 255), c3: (w.way || 0) + 4 * (comet ? Math.round(clamp(w.va || 0, 0, 1) * 7) : 0), nz: comet && w.va > 0 ? LSSeq.noiseBits(w.ns, w.nc) : 0, col: [hexRgb(w.color), comet && w.head ? hexRgb(w.head) : [0, 0, 0], [comet ? Math.round(clamp(w.dim || 0, 0, 1) * 255) : 0, 0, 0]], o1: pal != null, o2: comet, pal: pal == null ? 0 : pal, bm: comet ? 8 : 16 };
+		return id < 0 ? {} : { fx: id, sx: ms >> 8, ix: ms & 255, c1: Math.round(clamp(((w.tail || TAIL.def) - TAIL.lo) / (TAIL.hi - TAIL.lo), 0, 1) * 255), c2: Math.round(clamp(fromOf(w), 0, 1) * 255), c3: (w.way || 0) + 4 * (comet ? Math.round(clamp(w.va || 0, 0, 1) * 7) : 0), nz: comet && w.va > 0 ? LSSeq.noiseBits(w.ns, w.nc) : 0, col: [hexRgb(w.color), comet && w.head ? hexRgb(w.head) : [0, 0, 0], [comet ? Math.round(clamp(w.dim || 0, 0, 1) * 255) : 0, 0, 0]], o1: pal != null, o2: comet, pal: pal == null ? 0 : pal, bm: comet ? coverMode(c) : 16 };
 	};
 	sweepUp(w);
 	const old = sweepsOf(w.id);
@@ -1430,7 +1432,7 @@ function burstDown(w) {
 	const q = boomOf(w, false, 0), v = Object.assign({}, w, { id: w.id + '~' + (++sweepNo), in: 0, out: 0 }), byte = x => Math.round(clamp(x, 0, 1) * 255), secs = x => byte(Math.sqrt(clamp(x, 0, 5) / 5));
 	const fx = c => {
 		const id = (c.fxNames || []).indexOf('LEDshift Burst'), pal = tintPal(c, w), rgb = hexRgb(w.color);
-		return id < 0 ? {} : { fx: id, sx: byte(q.size), ix: q.num + (q.at == null ? 0 : 128), c1: secs(q.spread), c2: byte(q.at || 0), c3: Math.round(q.va * 31), nz: q.va > 0 ? LSSeq.noiseBits(q.ns, q.nc) : 0, col: [(q.sf ? hexRgb(w.head || '#ffffff') : rgb).concat(pal != null && q.go ? Math.round(128 + 127 * clamp(q.go / 2, -1, 1)) : 0), rgb.concat(secs(q.sf)), [secs(q.out), Math.round(q.gs * 8), q.ge, secs(q.sh)]], o1: q.sf > 0, o2: pal != null, pal: pal == null ? 0 : pal, bm: 8 };
+		return id < 0 ? {} : { fx: id, sx: byte(q.size), ix: q.num + (q.at == null ? 0 : 128), c1: secs(q.spread), c2: byte(q.at || 0), c3: Math.round(q.va * 31), nz: q.va > 0 ? LSSeq.noiseBits(q.ns, q.nc) : 0, col: [(q.sf ? hexRgb(w.head || '#ffffff') : rgb).concat(pal != null && q.go ? Math.round(128 + 127 * clamp(q.go / 2, -1, 1)) : 0), rgb.concat(secs(q.sf)), [secs(q.out), Math.round(q.gs * 8), q.ge, secs(q.sh)]], o1: q.sf > 0, o2: pal != null, pal: pal == null ? 0 : pal, bm: coverMode(c) };
 	};
 	const old = sweepsOf(w.id);
 	old.slice(0, Math.max(0, old.length - SWEEPS + 1)).forEach(id => holdEnd(holds[id], { id }));
@@ -1718,7 +1720,7 @@ function renderBoard() {
 		box.style.height = '240px';
 	}
 	boardSync();
-	const tall = [...box.querySelectorAll('.w.btn')].map(b => [b, b.clientHeight < TWO_H && b.querySelector('.wl').offsetHeight > 22]);
+	const tall = [...box.querySelectorAll('.w.btn')].map(b => [b, b.clientHeight < TWO_H && b.querySelector('.wl').scrollHeight > 22]);
 	tall.forEach(([b, on]) => b.classList.toggle('long', on));
 	drawDock();
 }
@@ -2965,7 +2967,8 @@ function pickView(body, get) {
 			if (i < q.from || i >= q.to || !q.level) return;
 			const was = col || [0, 0, 0], [a, p, lead] = q.at ? q.at(i - q.from) : [1, 0, 0], m = q.level * a, c = q.lut ? q.lut(p) : q.color;
 			if (m <= 0) return;
-			col = (q.head ? c.map((x, k) => x + (q.head[k] - x) * lead) : c).map((x, k) => Math.round(q.light ? Math.max(was[k], x * m) : was[k] + (x - was[k]) * m));
+			const lit = q.head ? c.map((x, k) => x + (q.head[k] - x) * lead) : c;
+			col = (q.light ? cover(lit.map(x => x * m), was) : lit.map((x, k) => was[k] + (x - was[k]) * m)).map(Math.round);
 		});
 		return col;
 	}, (h, l) => { const q = hit(h, l).pop(); return q ? (q.act && ACTIONS[q.act].color && q.color || 'var(--tx)') : ''; });

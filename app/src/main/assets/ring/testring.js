@@ -1819,6 +1819,8 @@ function start(HOST, KEY, SEED) {
 		6: (a, b) => a * b / 255, 8: Math.max, 9: Math.min, 10: (a, b) => 255 - (255 - a) * (255 - b) / 255,
 		11: (a, b) => b < 128 ? 2 * a * b / 255 : 255 - 2 * (255 - a) * (255 - b) / 255
 	};
+	// what color c of a segment with blend mode bm makes of b; 17 (Cover) as in FX_fcn.cpp
+	const laid = (bm, c, b) => bm === 17 ? c.map((v, k) => Math.min(255, v + b[k] * (1 - Math.max(...c) / 255))) : BLEND[bm] ? c.map((v, k) => BLEND[bm](v, b[k])) : c;
 	let lastT = 0, leds = [], seqPos = 0, seqSeed = 1, seqT = performance.now(), seqSet = -1e9;
 	// moves the sequence to now; one that follows another controller is where that one is (syncSequence() in ledshift.cpp)
 	function seqTick() {
@@ -1849,15 +1851,16 @@ function start(HOST, KEY, SEED) {
 			const pic = g.fx === GRAPH ? drawGraph(g, r, len, t, dt, under && under.pic, snd) : drawEffect(g, r, len, dt);
 			pics.push({ g, pic });
 			if (!g.on) return;
-			const o = g.bri / 255, mix = BLEND[g.bm];
-			if (held(g) && (!plain || want)) holds.push({ g, pic, o, mix });
+			const o = g.bri / 255;
+			if (held(g) && (!plain || want)) holds.push({ g, pic, o });
 			if (!plain && held(g)) return; // drawn below
 			for (let i = 0; i < len; i++) {
 				let c = pic[i];
 				if (g.mi) c = pic[i < len / 2 ? Math.min(len - 1, i * 2) : Math.max(0, (len - 1 - i) * 2)];
 				const at = g.start + (g.rev ? len - 1 - i : i), b = leds[at];
 				if (g.bm === 16 && !(c[0] || c[1] || c[2])) continue; // Stencil
-				leds[at] = b.map((v, k) => v + ((mix ? mix(c[k], v) : c[k]) - v) * o);
+				const to = laid(g.bm, c, b);
+				leds[at] = b.map((v, k) => v + (to[k] - v) * o);
 			}
 		});
 		seqTick();
@@ -1865,7 +1868,8 @@ function start(HOST, KEY, SEED) {
 		const drawHeld = tl => holds.filter(h => /~$/.test(h.g.n) === tl).forEach(h => h.pic.forEach((c, i) => {
 			const at = h.g.start + i;
 			if (at >= n || (h.g.bm === 16 && !(c[0] || c[1] || c[2]))) return;
-			leds[at] = leds[at].map((v, j) => v + ((h.mix ? h.mix(c[j], v) : c[j]) - v) * h.o);
+			const to = laid(h.g.bm, c, leds[at]);
+			leds[at] = leds[at].map((v, j) => v + (to[j] - v) * h.o);
 		}));
 		const drawSeq = alone => { const sq = S.ls && S.ls.sq;
 		if (sq && sq.on && sq.r) { // as handleOverlayDraw() in ledshift.cpp
@@ -1966,7 +1970,7 @@ function start(HOST, KEY, SEED) {
 
 	// ---------- the JSON API ----------
 	const NEW_SEG = { grp: 1, spc: 0, of: 0, on: true, frz: false, bri: 255, cct: 127, set: 0, lc: 1, n: '', col: [[255, 160, 0], [0, 0, 0], [0, 0, 0]], fx: 0, sx: 128, ix: 128, pal: 0, c1: 128, c2: 128, c3: 16, sel: true, rev: false, mi: false, o1: false, o2: false, o3: false, si: 0, m12: 0, bm: 0, tm: 0, nz: 0 };
-	const LIMIT = { bri: 255, sx: 255, ix: 255, c1: 255, c2: 255, c3: 31, tm: 255, nz: 65535, bm: 16, si: 3, m12: 7 };
+	const LIMIT = { bri: 255, sx: 255, ix: 255, c1: 255, c2: 255, c3: 31, tm: 255, nz: 65535, bm: 17, si: 3, m12: 7 };
 	// a number, or WLED's "~10" (add), "~-", "~" (step) and "r" (random)
 	function num(v, old, top) {
 		if (typeof v !== 'string') return Math.max(0, Math.min(top, v | 0));
@@ -2094,7 +2098,7 @@ function start(HOST, KEY, SEED) {
 			leds: { count: ledCount(), rgbw: false, wv: false, cct: 0, pwr: 0, maxpwr: 0, fps: 25, maxseg: MAX_SEGS, lc: 1, seglc: S.seg.map(() => 1), bootps: 0 },
 			cpalcount: customPals().length, umpalcount: 0, cpalmax: 100, fxcount: SEED.effects.length, palcount: SEED.palettes.length,
 			wifi: { signal: 100, rssi: -40, channel: 0 }, fs: { u: Math.round(used / 1000), t: 983, pmt: 0 }, ndc: 0, freeheap: 100000, uptime: Math.round(now() / 1000), ip: '', live: false, lm: '', lip: '', ws: 1,
-			ls: { clk: 0, snd: mic() ? 2 : 1, below: 1, mix: 1, seq: 3, pt: 1, slots: SLOT_MAX }, u: { LEDshift: ['test controller'] }
+			ls: { cover: 1, clk: 0, snd: mic() ? 2 : 1, below: 1, mix: 1, seq: 3, pt: 1, slots: SLOT_MAX }, u: { LEDshift: ['test controller'] }
 		};
 	}
 	const merge = (a, b) => { Object.keys(b).forEach(k => { if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k] && typeof a[k] === 'object') merge(a[k], b[k]); else a[k] = b[k]; }); return a; };

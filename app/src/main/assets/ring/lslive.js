@@ -109,7 +109,7 @@
 	function colorOf(c, ph, len, part) {
 		const m = part === 'p' && c.parts && more[c.host];
 		if (m && (m.all || (m.on || []).some(([a, b]) => ph >= a && ph < b))) part = '';
-		else if (m && m.seq) { const s = colorOf(c, ph, len, 's'), p = partColor(c, ph, len, part); return s && p ? p.map((v, k) => Math.max(v, s[k])) : p || s; }
+		else if (m && m.seq) { const s = colorOf(c, ph, len, 's'), p = partColor(c, ph, len, part); return s && p ? p.map((v, k) => Math.round(v + s[k] * (1 - Math.max(...p) / 255))) : p || s; }
 		return partColor(c, ph, len, part);
 	}
 	function partColor(c, ph, len, part) {
