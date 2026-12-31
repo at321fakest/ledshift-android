@@ -353,7 +353,7 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 .prog { height: 6px; border-radius: 3px; background: var(--s2); overflow: hidden; }
 .prog div { height: 100%; width: 0; background: var(--acc); }
 /* sequence editor */
-#seqSheet { position: fixed; inset: 0; z-index: 15; background: var(--bg); overflow-y: auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+#seqSheet { position: fixed; inset: 0 0 calc(57px + env(safe-area-inset-bottom)); z-index: 15; background: var(--bg); overflow-y: auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
 #seqSheet[hidden] { display: none; }
 #seqIn { max-width: 560px; margin: 0 auto; padding: 12px 16px 24px; display: flex; flex-direction: column; gap: 12px; }
 #seqIn .top { display: flex; align-items: center; gap: 10px; }
@@ -409,7 +409,7 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 #seqDark[hidden] { display: none; }
 #seqDark button { flex: none; white-space: nowrap; }
 #seqSong { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; }
-#seqSong[hidden] { display: none; }
+#seqSong[hidden] { display: none; } #seqSong.slim > *:not(:first-child) { display: none; } #seqSong:not(.slim) .sgmini { display: none; } #seqSong .sgmini { width: 40px; min-height: 36px; padding: 0; display: grid; place-items: center; } #seqSong .sgmini svg { width: 18px; height: 18px; fill: currentColor; } #seqAllBox { display: grid; gap: 8px; } #seqAllBox:empty { display: none; }
 #seqSong.on { border-color: var(--acc); }
 #seqSong .who { min-width: 0; flex: 1; } #seqSong .who > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #sgAt { font-variant-numeric: tabular-nums; }
@@ -461,6 +461,7 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 	<div class="sp"></div>
 	<button class="icon ghost" id="btnFront" aria-label="Lights in front" aria-pressed="false" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4"/></svg></button>
 	<button class="icon ghost" id="btnGrp" hidden></button>
+	<button class="icon ghost" id="btnEye" data-lay aria-label="What is seen on the lights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
 	<button class="icon ghost" id="btnSet" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 	<label class="sw" title="All lights"><input type="checkbox" id="allOn"><span></span></label>
 </header>
@@ -485,6 +486,7 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 	<button data-tab="tLayers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5"/></svg>Layers</button>
 	<button data-go="/nodes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="7" height="6" rx="2"/><rect x="14" y="14" width="7" height="6" rx="2"/><path d="M10 7h3a3 3 0 0 1 3 3v4"/></svg>Nodes</button>
 	<button data-tab="tSched"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Schedule</button>
+	<button data-tab="tSeq"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="5" height="5" rx="1.5"/><rect x="9.500" y="9.500" width="5" height="5" rx="1.5"/><rect x="16" y="16" width="5" height="5" rx="1.5"/></svg>Sequence</button>
 	<button data-go="/perform"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="14" cy="10" r="2.5"/><path d="M14 3v18M3 10h18" opacity=".4"/></svg>Play</button>
 	<button data-go="/perform#time"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4.5" width="9" height="4" rx="1.5"/><rect x="8" y="10" width="11" height="4" rx="1.5"/><rect x="5" y="15.5" width="7" height="4" rx="1.5"/></svg>Timeline</button>
 </nav>
@@ -524,6 +526,7 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 <script src="lstime.js"></script>
 <script src="lssong.js"></script>
 <script src="lsplay.js"></script>
+<script src="lseye.js"></script>
 <script>
 window.__noDevBanner = true;
 const onDevice = location.protocol.startsWith('http') && !/^(localhost|127\.|\[::1\])/.test(location.hostname);
@@ -1179,7 +1182,7 @@ function updRows() {
 		box.appendChild(r);
 	};
 	const q = c.state.ls && c.state.ls.sq;
-	if (hasSeq(c) && !LSSeq.isEmpty(q)) line(q.x ? 'Sequences' : 'Sequence', () => { if (q.x) { setFull(true); updLayers(); } else openSeq(0); }, el('span', 'mut', `${q.x ? q.x.length + 1 + ' on top of each other' : q.n + ' beats'} · ${Math.round(q.bpm)} BPM`), q.on, on => { seqLoad(); seq.on = on; seqSend(['on']); });
+	if (hasSeq(c) && !LSSeq.isEmpty(q)) line(q.x ? 'Sequences' : 'Sequence', () => openSeq(0), el('span', 'mut', `${q.x ? q.x.length + 1 + ' on top of each other' : q.n + ' beats'} · ${Math.round(q.bpm)} BPM`), q.on, on => { seqLoad(); seq.on = on; seqSend(['on']); });
 	hosts.forEach(h => {
 		const o = ctl[h];
 		if (hosts.length > 1) box.appendChild(hostHead(h));
@@ -1726,7 +1729,6 @@ function updLayers() {
 	const at = hosts.indexOf(cur), many = hosts.length > 1;
 	hosts.slice(0, at).forEach(h => otherHost(box, h));
 	if (many) box.appendChild(hostHead(cur));
-	if (hasSeq(c)) box.appendChild(seqCard(c));
 	list.forEach(g => {
 		const L = layerOf(g);
 		box.appendChild(L.old ? pairCard(g, L.m) : layerCard(L, g.id === open));
@@ -4160,36 +4162,12 @@ function seqRename(c, was, now) {
 	c.state.ls.sq = Object.assign({ p: q.p }, to);
 	send(cur, { ls: { sq: to } });
 }
-function seqCard(c) {
-	const q = c.state.ls && c.state.ls.sq, none = LSSeq.isEmpty(q), card = el('div', 'card');
-	card.innerHTML = `<div class="line"><button class="lhead"><span class="name">Sequence</span><span class="mut">${none ? 'Light the layers one after another' + (seqHosts().length > 1 ? ', also across controllers' : '') : `${q.n} beats · ${Math.round(q.bpm)} BPM` + (q.ld ? ' · all controllers' : '')}</span></button>
-		${none ? '' : `<label class="sw" title="On or off"><input type="checkbox"${q.on ? ' checked' : ''}><span></span></label>`}<button class="lchev" aria-label="Edit the sequence">›</button></div>`;
-	const sw = card.querySelector('.sw input'), go = card.querySelectorAll('.lhead, .lchev'), { wide, s } = seqRead(), list = LSSeq.all(s), several = list.length > 1;
-	if (sw) sw.onchange = () => { seqLoad(); seq.on = sw.checked; seqSend(['on']); };
-	if (none) { go.forEach(b => { b.onclick = () => openSeq(0); }); return card; }
-	card.querySelector('.name').textContent = 'Sequences';
-	card.querySelector('.lhead .mut').textContent = `${Math.round(q.bpm)} BPM${several ? ' · the top one lies over the rest' : ''}${wide ? ' · all controllers' : ''}`;
-	card.querySelector('.lchev').textContent = seqFold ? '▾' : '▴';
-	card.querySelector('.lchev').setAttribute('aria-label', seqFold ? 'Unfold' : 'Fold');
-	go.forEach(b => { b.setAttribute('aria-expanded', !seqFold); b.onclick = () => { seqFold = !seqFold; updLayers(); }; });
-	if (seqFold) return card;
-	const box = el('div', 'sqlist'), down = list.map((e, i) => i).reverse(), keys = seqKeysOf(wide);
-	down.forEach(i => box.appendChild(seqItem(s, i, keys, several)));
-	card.appendChild(box);
-	if (several) dragRows(box, o => { seqLoad(); seqTake(LSSeq.restack(seqAll, o.map(j => down[j]).reverse()), 0); seqSend(); updLayers(); });
-	const add = el('button', 'addstep', '+ Add a sequence');
-	add.disabled = list.length >= LSSeq.MAX_SEQS;
-	add.onclick = seqAdd;
-	card.appendChild(add);
-	if (several) card.appendChild(el('div', 'mut', 'Unfold a layer below to give it an order of its own.'));
-	return card;
-}
 /*
 	Several sequences. They lie on top of each other over the layers (LSSeq.frame), each with its own beats and
-	blend; the card lists them with the top one first. Dragging one there moves it on every layer that has no
+	blend; the Sequence page (drawSeqList) lists them with the top one first. Dragging one there moves it on every layer that has no
 	order of its own, dragging it in an unfolded layer (layerSeqs) only on that one.
 */
-let seqFold = false, rowDrag = false;
+let rowDrag = false;
 const seqKeysOf = wide => { const was = seqWide; seqWide = wide; const k = seqKeys(); seqWide = was; return k; };
 const seqTitle = (s, i) => LSSeq.all(s)[i].nm || (s.x.length ? 'Sequence ' + (i + 1) : 'Sequence');
 const seqMany = () => (seqWide ? seqHosts() : [cur]).filter(h => ctl[h].info.ls.seq < 3);
@@ -4214,7 +4192,7 @@ function layerSeqs(g) {
 	const box = el('div', 'sqhere', '<div class="line"><span class="mut grow">Sequences here, the top one lies over the rest</span></div>'), rows = el('div', 'sqlist'), down = here.slice().reverse();
 	down.forEach(i => rows.appendChild(seqItem(s, i, [key], true)));
 	const put = own => { seqLoad(); LSSeq.setOrder(seqAll, key, own); seqSend(); updLayers(); };
-	if (s.od[key]) { const b = el('button', 'ghost', 'Reset'); b.setAttribute('aria-label', 'Use the order of the Sequences card'); b.onclick = () => put([]); box.firstChild.appendChild(b); }
+	if (s.od[key]) { const b = el('button', 'ghost', 'Reset'); b.setAttribute('aria-label', 'Use the order of the Sequence page'); b.onclick = () => put([]); box.firstChild.appendChild(b); }
 	dragRows(rows, o => { const now = o.map(j => down[j]).reverse(); put(LSSeq.order(s, key).map(i => here.includes(i) ? now.shift() : i)); }); // the others stay where they are
 	box.appendChild(rows);
 	return box;
@@ -4255,7 +4233,23 @@ function seqDrop() {
 	if (!confirm(`Remove "${seqTitle(seqAll, seqI)}"?`)) return;
 	seqTake(LSSeq.restack(seqAll, LSSeq.all(seqAll).map((e, i) => i).filter(i => i !== seqI)), 0);
 	seqSend();
-	if (history.state && history.state.fx) history.back(); else closeSeq();
+	openSeq(0);
+}
+// the sequences on top of each other, when there are several; one alone has only the button for another
+function drawSeqList() {
+	const box = gId('seqAllBox');
+	if (!box) return;
+	box.innerHTML = '';
+	if (LSSeq.isEmpty(seqRaw(cur))) return;
+	const list = LSSeq.all(seqAll), keys = seqKeys(), down = list.map((e, i) => i).reverse();
+	if (list.length > 1) {
+		const rows = box.appendChild(el('div', 'sqlist'));
+		down.forEach(i => { const r = rows.appendChild(seqItem(seqAll, i, keys, true)); if (i === seqI) r.style.borderColor = 'var(--acc)'; });
+		dragRows(rows, o => { const at = LSSeq.all(seqAll)[seqI].nm; seqLoad(); seqTake(LSSeq.restack(seqAll, o.map(j => down[j]).reverse()), 0); seqSend(); openSeq(Math.max(0, LSSeq.all(seqAll).findIndex(e => e.nm && e.nm === at))); });
+	}
+	const add = box.appendChild(el('button', 'addstep', '+ Add a sequence on top'));
+	add.disabled = list.length >= LSSeq.MAX_SEQS;
+	add.onclick = seqAdd;
 }
 function seqFill(kind) {
 	const p = LSSeq.pattern(kind, seqKeys(), seqBrush, seq.n, seqUnit);
@@ -4273,12 +4267,14 @@ function openSeq(i) {
 	if (!seqAll.x.length && !seq.rows.length) { seqFill('down'); seq.on = true; seqSend(); }
 	if (!(history.state && history.state.fx)) history.pushState({ fx: 1 }, '');
 	gId('seqSheet').hidden = false;
+	navOn('tSeq');
 	drawSeq();
 	requestAnimationFrame(seqTick);
 }
 function closeSeq() {
 	gId('seqSheet').hidden = true;
 	if (seqLive) { seqLive.forEach(l => l.stop()); seqLive = null; }
+	LSEye.close(); navOn(tab);
 	if (tab === 'tLayers') updLayers();
 	lookSoon();
 }
@@ -4315,10 +4311,10 @@ function seqKindBg(q, l) {
 function drawSeq() {
 	const c = ctl[cur], box = gId('seqIn'), rings = seqRings(c), all = seqHosts(), shown = seqWide ? all : [cur];
 	if (seqLive) { seqLive.forEach(l => l.stop()); seqLive = null; }
-	box.innerHTML = `<div class="top"><button class="icon" data-a="back" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 6l-6 6 6 6"/></svg></button>
-		<div><input id="seqName" maxlength="32" aria-label="Name of the sequence" value="${esc(seqTitle(seqAll, seqI))}"><div class="mut" id="seqHint"></div></div><button data-a="play"></button></div>
+	box.innerHTML = `<div class="top">
+		<div><input id="seqName" maxlength="32" aria-label="Name of the sequence" value="${esc(seqTitle(seqAll, seqI))}"><div class="mut" id="seqHint"></div></div><button class="icon" data-a="eye" data-lay aria-label="What is seen on the lights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="width:22px;height:22px"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button><button data-a="play"></button></div>
 		<div id="seqSaved"></div>
-		<div id="seqSong" hidden></div>
+		<div id="seqAllBox"></div>
 		${all.length > 1 ? `<div class="modes" id="seqWho"><button data-w="0">${esc(hostName(cur))}</button><button data-w="1">All controllers</button></div>` : ''}
 		<div id="seqView">${shown.map(() => '<canvas class="live"></canvas>').join('')}</div>
 		${seqWide && all.some(h => ctl[h].info.ls.seq < 2) ? `<div class="mut">${esc(all.filter(h => ctl[h].info.ls.seq < 2).map(hostName).join(', '))} needs the new LEDshift firmware to stay on the beat with the others.</div>` : ''}
@@ -4327,6 +4323,7 @@ function drawSeq() {
 		<div class="chips" id="seqPats"></div>
 		<div class="line"><span class="mut" style="width:34px">Grid</span><div id="seqUnits"></div></div><div id="seqGrid"></div>
 		<div id="seqNav"><button data-a="prev" aria-label="Earlier">‹</button><div id="seqMap" role="img" aria-label="The whole loop"></div><button data-a="next" aria-label="Later">›</button></div>
+		<div id="seqSong" hidden></div>
 		<label class="line"><span class="grow">Random layer<span class="mut" style="display:block">A new layer for every step, each time around</span></span><span class="sw"><input type="checkbox" id="seqRn"><span></span></span></label>
 		<label class="line" id="seqNrRow"><span class="grow">No repeats<span class="mut" style="display:block">Every layer plays once before one comes again</span></span><span class="sw"><input type="checkbox" id="seqNr"><span></span></span></label>
 		<div class="line"><span class="mut grow">Beats in the loop</span><button data-a="less" aria-label="One beat less" style="width:48px;padding:0;font-size:20px">−</button><b id="seqN" style="min-width:22px;text-align:center"></b><button data-a="more" aria-label="One beat more" style="width:48px;padding:0;font-size:20px">+</button></div>
@@ -4340,7 +4337,8 @@ function drawSeq() {
 	else seqLive = shown.map((h, i) => LSLive.attach(cvs[i], h, { len: ledCount(ctl[h]), maxH: shown.length > 1 ? tall * 0.7 : tall, stripH: 34, rings: seqRings(ctl[h]) && seqRings(ctl[h]).length > 2 ? seqRings(ctl[h]) : h === cur ? rings : null, view: LSUI.get().bgView }));
 	if (gId('seqWho')) gId('seqWho').querySelectorAll('button').forEach(b => { b.classList.toggle('on', !!+b.dataset.w === seqWide); b.onclick = () => setSeqWide(!!+b.dataset.w); });
 	const act = (a, fn) => { box.querySelector(`[data-a=${a}]`).onclick = fn; };
-	act('back', () => { if (history.state && history.state.fx) history.back(); else closeSeq(); });
+	act('eye', eyeOpen);
+	drawSeqList();
 	act('play', () => { seq.on = !seq.on; seqSend(['on']); if (!seq.on) songFollow(false); drawSeqTop(); }); // Stop also lets go of the song
 	act('light', seqLight);
 	act('less', () => seqBeats(-1)); act('more', () => seqBeats(1));
@@ -4616,7 +4614,7 @@ function seqOwnDim() {
 function drawSeqVals() {
 	const box = gId('seqVals'), used = (...ks) => ks.includes(seqBrush.k) || seq.rows.some(r => r.b.some(q => ks.includes(q.k)));
 	box.innerHTML = '';
-	[['bpm', 'BPM', 1, 0, 1], ['at', 'Attack s', 1, 2, 2], ['ho', 'Hold %', 100, 0, 1], ['de', 'Decay s', 1, 2, 2], ['va', 'Var. decay %', 100, 0, 1]].concat(LSSeq.onTop(seq) ? [] : [['am', 'Layers %', 100, 0, 1]], used(LSSeq.COMET, LSSeq.FIRE) ? [['tl', 'Tail %', 100, 0, 1]] : [], used(LSSeq.STROBE) ? [['sr', 'Strobe / beat', 1, 0, 1]] : [], used(LSSeq.BURST) ? [['bz', 'Explosion size %', 100, 0, 2], ['bc', 'Explosions', 1, 0, 1]] : []).forEach(([k, label, unit, digits, bend]) => {
+	[['bpm', 'BPM', 1, 0, 1], ['at', 'Attack s', 1, 2, 2], ['ho', 'Hold %', 100, 0, 1], ['de', 'Decay s', 1, 2, 2], ['va', 'Var. decay %', 100, 0, 1]].concat(LSSeq.onTop(seq) ? [] : [['am', 'Layers %', 100, 0, 1]], used(LSSeq.COMET, LSSeq.FIRE) ? [['tl', 'Tail %', 100, 0, 1]] : [], used(LSSeq.STROBE) ? [['sr', 'Strobe / beat', 1, 0, 1]] : [], used(LSSeq.SPARKLE) ? [['ks', 'Sparkle speed', 1, 1, 2], ['ka', 'Sparkle amount %', 100, 0, 2]] : [], used(LSSeq.BURST) ? [['bz', 'Explosion size %', 100, 0, 2], ['bc', 'Explosions', 1, 0, 1]] : []).forEach(([k, label, unit, digits, bend]) => {
 		const [lo, hi] = LSSeq.RANGE[k];
 		box.appendChild(valueRow({ label, lo: lo * unit, hi: hi * unit, unit, digits, bend }, () => seq[k], v => { seq[k] = k === 'bc' ? Math.round(v) : v; seqSend([k]); if (k === 'bpm') drawSeqBpm(); }));
 	});
@@ -4764,6 +4762,7 @@ function songTap(tap, t) {
 function songTempo(bpm) { if (songOn() && song && song.bpm && Math.abs(song.bpm - bpm) > 1e-3) { LSSong.retempo(song, bpm, songSec()); songSoon(); } }
 const songShade = i => SONG_SHADES[i % SONG_SHADES.length];
 const partWhat = p => p.k === 'none' ? 'Layers only' : p.k ? p.v : 'Goes on';
+let songSlim = true; // one line; a tap on the name shows the rest
 function drawSong() {
 	const box = gId('seqSong'), n = songNow;
 	if (!box) return;
@@ -4772,7 +4771,7 @@ function drawSong() {
 	const on = LSSong.prefs().on, has = !!n.t && !!song, key = [n.perm, has && n.t + n.a, n.on, on, has && song.bpm > 0].join('|');
 	if (key !== songUi) {
 		songUi = key;
-		box.className = on && has ? 'on' : '';
+		box.className = (on && has ? 'on' : '') + (has && songSlim ? ' slim' : '');
 		if (!n.perm && !has) {
 			const file = !!LSSong.shelf();
 			box.innerHTML = '<b>Follow a song</b><span class="mut">The sequence stays on the beat of a song.' + (file ? ' Load one from a file:</span><button class="pri" data-g="time">Load a song (MP3)</button>' : '</span>') + '<details><summary>Follow Spotify or another music app</summary><div style="display:grid;gap:10px;padding-top:12px"><span class="mut">Android asks for notification access for that: LEDshift only looks at which song plays and where in it it is.</span>' + LSSong.STEPS.map(([t, name], i) => `<span>${i + 1}. ${esc(t)}</span><button data-s="${i}">${name}</button>`).join('') + '</div></details>';
@@ -4782,11 +4781,12 @@ function drawSong() {
 		}
 		if (!has) { box.innerHTML = '<b>Spotify is connected</b><span class="mut">Play something in Spotify or another music app. It shows up here.</span>'; return; }
 		const icon = d => `<svg viewBox="0 0 24 24"><path d="${d}"/></svg>`;
-		box.innerHTML = `<div class="line"><div class="who"><b>${esc(n.t)}</b><span class="mut">${esc([n.a, n.app].filter(Boolean).join(' · '))}</span></div><b id="sgAt"></b><label class="sw" title="Follow this song"><input type="checkbox" id="sgOn"${on ? ' checked' : ''} aria-label="Follow this song"><span></span></label></div>
+		box.innerHTML = `<div class="line"><div class="who"><b>${esc(n.t)}</b><span class="mut">${esc([n.a, n.app].filter(Boolean).join(' · '))}</span></div><b id="sgAt"></b><button class="sgmini" data-g="${n.on ? 'pause' : 'play'}" aria-label="${n.on ? 'Pause' : 'Play'}">${icon(n.on ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M7 4v16l13-8z')}</button><label class="sw" title="Follow this song"><input type="checkbox" id="sgOn"${on ? ' checked' : ''} aria-label="Follow this song"><span></span></label></div>
 			<input type="range" id="sgPos" min="0" max="1000" aria-label="Where the song is">
 			<div class="sgkeys"><button data-g="prev" aria-label="Previous song">${icon('M6 5h2v14H6zM20 5v14L9 12z')}</button><button data-g="${n.on ? 'pause' : 'play'}" aria-label="${n.on ? 'Pause' : 'Play'}">${icon(n.on ? 'M6 5h4v14H6zM14 5h4v14h-4z' : 'M7 4v16l13-8z')}</button><button data-g="next" aria-label="Next song"${n.file ? ' disabled' : ''}>${icon('M16 5h2v14h-2zM4 5v14l11-7z')}</button></div>
 			${!on ? '<span class="mut">Turn on Follow, and the sequence stays on the beat of this song.</span>' : !song.bpm ? '<span class="mut">Tap to the beat below, 8 times or more: LEDshift remembers the tempo of this song.</span>' : '<div class="sgset"><button data-g="late" aria-label="Lights later">‹</button><span><b id="sgNudge"></b><span class="mut" style="display:block">Lights against the sound</span></span><button data-g="early" aria-label="Lights earlier">›</button><button data-g="one">This is 1</button></div><div id="sgParts" style="display:grid;gap:8px"></div>'}<button data-g="time">Timeline: actions on the beat</button>`;
 		box.querySelectorAll('[data-g]').forEach(b => { b.onclick = () => songKey(b.dataset.g); });
+		box.querySelector('.who').onclick = () => { songSlim = !songSlim; box.classList.toggle('slim', songSlim); };
 		gId('sgOn').onchange = e => songFollow(e.target.checked);
 		const at = gId('sgPos');
 		at.oninput = () => { at.held = true; gId('sgAt').textContent = LSSong.clock(at.value / 1000 * n.d); };
@@ -5238,10 +5238,27 @@ async function selectHost(h) {
 	updLights();
 	updPin();
 }
+// the eye (lseye.js): which of layers, Play, Timeline and sequences are seen, and what lies over what
+function eyeOpen() {
+	LSEye.toggle({
+		hosts: () => hosts.map(h => ctl[h]).filter(c => c && c.info && c.state).map(c => ({ host: c.host, name: hostName(c.host), leds: ledCount(c) })),
+		send, changed: () => { setTimeout(() => { if (tab === 'tLayers' && gId('seqSheet').hidden) hosts.forEach(h => refresh(h).then(() => { if (h === cur && gId('seqSheet').hidden) updLayers(); }).catch(() => {})); }, 700); }
+	});
+}
+const navOn = id => document.querySelectorAll('nav [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === id));
 function showTab(id) {
+	LSEye.close();
+	if (id === 'tSeq') { // a sheet over the layers: the way back leads there
+		if (!hasSeq(ctl[cur])) { toast('Sequences need LEDshift firmware on this controller', true); return; }
+		if (tab !== 'tLayers') showTab('tLayers');
+		if (gId('seqSheet').hidden) openSeq(0);
+		navOn('tSeq');
+		return;
+	}
+	if (!gId('seqSheet').hidden) { closeSeq(); if (history.state && history.state.fx) history.back(); }
 	tab = id;
 	document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id === id));
-	document.querySelectorAll('nav [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === id));
+	navOn(id);
 	const c = ctl[cur], name = c && c.info ? c.info.name : cur;
 	gId('title').textContent = { tLights: 'Controllers', tLayers: 'Layers', tSched: 'Schedule', tSet: 'Settings' }[id];
 	gId('sub').textContent = id === 'tLights' ? `${hosts.filter(h => ctl[h].ok).length} of ${hosts.length} online` : (hosts.length > 2 ? hosts.length + ' controllers' : hosts.map(hostName).join(' + ')) + ' ▾'; // opens the list of controllers
@@ -5268,6 +5285,7 @@ async function init() {
 	if (hosts.length) { cur = homeHost || hosts[0]; await loadLists(cur); }
 	bindUi();
 	showTab({ '#settings': 'tSet', '#schedule': 'tSched', '#controllers': 'tLights' }[location.hash] || 'tLayers');
+	if (location.hash === '#sequence') { history.replaceState(null, '', location.pathname); showTab('tSeq'); }
 	if (location.hash === '#link') { history.replaceState(null, '', location.pathname); openLink(); }
 	useNewGraph();
 	useNodeStep();
@@ -5299,6 +5317,7 @@ function bindUi() {
 		if (p === 'clear') { paintOn().forEach(h => LSLive.clearPaint(h)); painting = 'draw'; } else if (p) painting = p;
 		updPin();
 	};
+	gId('btnEye').onclick = eyeOpen;
 	gId('btnSet').onclick = () => showTab(tab === 'tSet' ? 'tLayers' : 'tSet');
 	gId('sub').onclick = () => { if (tab === 'tLights') showTab('tLayers'); else openLink(); };
 	bindFx();

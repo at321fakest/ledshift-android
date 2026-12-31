@@ -865,6 +865,7 @@ self.NANO_SEED = Object.assign({"v":1,"files":{"lsg31.json":"{\"v\":1,\"n\":\"Pa
 	       that one's address. All have all rows; one of a layer that is elsewhere is called "@" (share(), gather())
 
 	  tl   length of a comet's tail, as a part of the layer
+	  ks   twinkles a second of a Sparkle                                         ka   how many of the LEDs twinkle at a time, 0..1
 	  bz   width of an Explosion, as a part of the layer                          bc   how many of them a block sets off
 
 	In the pages a row is {l: name, b: [{s, len, k, d, c}]}, s and len in ticks, blocks in order and never
@@ -894,7 +895,7 @@ self.NANO_SEED = Object.assign({"v":1,"files":{"lsg31.json":"{\"v\":1,\"n\":\"Pa
 	const WAYS = ['Forward', 'Backward', 'From middle', 'To middle'];
 	const hasColor = k => k !== OWN && k !== DARK, hasWay = k => k >= WIPE && k <= FIRE;
 	// [lowest, highest, default] of each setting
-	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], fg: [0, 1, 0], sc: [-1, 0xFFFFFF, -1], sf: [0.02, 3, 0.25], bz: [0.02, 1, 0.2], bc: [1, 8, 3], am: [0, 1, 1], sr: [1, 8, 4], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1], bl: [0, 4, 0], bs: [0, 1, 0.5], mu: [0, 1, 0] };
+	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], fg: [0, 1, 0], sc: [-1, 0xFFFFFF, -1], sf: [0.02, 3, 0.25], ks: [0.2, 10, 1.5], ka: [0.02, 1, 0.25], bz: [0.02, 1, 0.2], bc: [1, 8, 3], am: [0, 1, 1], sr: [1, 8, 4], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1], bl: [0, 4, 0], bs: [0, 1, 0.5], mu: [0, 1, 0] };
 	const BLEND_START = [0.5, 0.5, 0.4, 0.5, 1]; // the strength each starts with: a full white added to anything is only white
 	const num = (v, [lo, hi, def]) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
 	const clone = b => b.map(q => Object.assign({}, q));
@@ -966,7 +967,7 @@ self.NANO_SEED = Object.assign({"v":1,"files":{"lsg31.json":"{\"v\":1,\"n\":\"Pa
 	// SEQ q after message m: settings that m leaves out stay
 	function patched(q, m) {
 		const o = Object.assign({}, q, m);
-		if (isWhole(m)) ['x', 'od', 'ld', 'nm', 'mu', 'fg', 'sc', 'sf', 'bz', 'bc'].forEach(k => { if (m[k] === undefined) delete o[k]; });
+		if (isWhole(m)) ['x', 'od', 'ld', 'nm', 'mu', 'fg', 'sc', 'sf', 'bz', 'bc', 'ks', 'ka'].forEach(k => { if (m[k] === undefined) delete o[k]; });
 		else if (m.x && !Array.isArray(m.x)) {
 			const was = (q && q.x) || {}, put = (e, i) => Object.assign({}, e, m.x[i]);
 			if (Array.isArray(was)) o.x = was.map((e, i) => put(e, i + 1));
@@ -1062,7 +1063,9 @@ self.NANO_SEED = Object.assign({"v":1,"files":{"lsg31.json":"{\"v\":1,\"n\":\"Pa
 		h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
 		return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 	}
-	const EMBER_HZ = 25, SPARK_HZ = 6, SPARK_PART = 0.25; // flicker of a Fireball; twinkles a second and how many LEDs of a Sparkle
+	const EMBER_HZ = 25; // flicker of a Fireball
+	// how bright a spark is that is so far (0..1) in its time: it comes up in the first fifth and fades
+	const spark = x => { const f = x < 0.2 ? x / 0.2 : 1 - (x - 0.2) / 0.8; return f * f * (x < 0.2 ? 3 - 2 * f : 1); };
 	const RATES = 16; // how many different rates of decay there are
 	const rateOf = (s, r) => Math.pow(2, s.va * (4 * (r + 0.5) / RATES - 2));
 	// what block q does age beats after its start, or null; loop: how often the loop was played before that start
@@ -1164,8 +1167,8 @@ self.NANO_SEED = Object.assign({"v":1,"files":{"lsg31.json":"{\"v\":1,\"n\":\"Pa
 				const v = q.d === 1 ? 1 - u : q.d === 2 ? Math.abs(2 * u - 1) : q.d === 3 ? 1 - Math.abs(2 * u - 1) : u, edge = (q.d > 1 ? 3 : 1.5) / n;
 				if (q.k === WIPE) { m *= Math.max(0, Math.min(1, (q.x * (1 + edge) - v) / edge)); place = v; }
 				else if (q.k === SPARKLE) {
-					const p = q.t * SPARK_HZ + hash(i, 7), cell = Math.floor(p), f = 1 - (p - cell);
-					m *= hash(i, cell + 100) < SPARK_PART ? f * f : 0;
+					const p = q.t * s.ks + hash(i, 7), cell = Math.floor(p); // each LED at its own time
+					m *= hash(i, cell + 100) < s.ka ? spark(p - cell) : 0;
 					place = hash(i, 11);
 				} else {
 					const d = q.x * (1 + q.tl) - v, near = 1 - d / q.tl; // behind the head
@@ -1731,7 +1734,7 @@ function start(HOST, KEY, SEED) {
 		const t = now() / 1000, dt = Math.min(1, Math.max(0, t - lastT)), n = ledCount(), snd = bands();
 		lastT = t;
 		leds = Array.from({ length: n }, () => [0, 0, 0]);
-		const pics = [];
+		const pics = [], holds = [], held = g => String(g.n || '').startsWith('ls-hold'), mixIs = (S.ls && S.ls.mix) || { o: 'lpts', off: '' }, plain = mixIs.o === 'lpts' && !mixIs.off && !(mixIs.lay || []).length;
 		S.seg.forEach(g => {
 			const len = Math.min(g.stop, n) - g.start;
 			if (len < 1) return;
@@ -1741,6 +1744,7 @@ function start(HOST, KEY, SEED) {
 			pics.push({ g, pic });
 			if (!g.on) return;
 			const o = g.bri / 255, mix = BLEND[g.bm];
+			if (!plain && held(g)) { holds.push({ g, pic, o, mix }); return; } // drawn below
 			for (let i = 0; i < len; i++) {
 				let c = pic[i];
 				if (g.mi) c = pic[i < len / 2 ? Math.min(len - 1, i * 2) : Math.max(0, (len - 1 - i) * 2)];
@@ -1750,7 +1754,7 @@ function start(HOST, KEY, SEED) {
 			}
 		});
 		seqTick();
-		const sq = S.ls && S.ls.sq;
+		const drawSeq = () => { const sq = S.ls && S.ls.sq;
 		if (sq && sq.on && sq.r) { // as handleOverlayDraw() in ledshift.cpp
 			const q = self.LSSeq.read(sq);
 			const grad = id => { const l = lutOf(id); return t => l[Math.floor(t * 255)]; }, at = self.LSSeq.frame(q, seqPos, seqSeed, grad), done = {};
@@ -1760,6 +1764,22 @@ function start(HOST, KEY, SEED) {
 				done[key] = 1;
 				const lv = self.LSSeq.level(g, S.seg);
 				if (lv > 0) at(l).forEach(([e, st]) => { for (let i = g.start; i < Math.min(g.stop, n); i++) leds[i] = self.LSSeq.onto(e, self.LSSeq.led(e, st, i - g.start, g.stop - g.start), leds[i], lv); });
+			});
+		} };
+		if (plain) drawSeq();
+		else { // as drawMix()
+			const off = mixIs.off, gone = mixIs.lay || [];
+			S.seg.filter(g => !held(g) && (off.includes('l') || gone.includes(g.n || 'Layer ' + (g.id + 1)))).forEach(g => { for (let i = g.start; i < Math.min(g.stop, n); i++) leds[i] = [0, 0, 0]; });
+			const copy = mixIs.o[0] !== 'l' && !off.includes('l') ? leds.slice() : null;
+			if (copy) for (let i = 0; i < n; i++) leds[i] = [0, 0, 0];
+			mixIs.o.split('').filter(k => !off.includes(k)).forEach(k => {
+				if (k === 's') drawSeq();
+				else if (k === 'l') { if (copy) copy.forEach((c, i) => { const rest = 1 - Math.max(...c) / 255; leds[i] = c.map((v, j) => Math.min(255, v + leds[i][j] * rest)); }); }
+				else holds.filter(h => /~$/.test(h.g.n) === (k === 't')).forEach(h => h.pic.forEach((c, i) => {
+					const at = h.g.start + i;
+					if (at >= n || (h.g.bm === 16 && !(c[0] || c[1] || c[2]))) return;
+					leds[at] = leds[at].map((v, j) => v + ((h.mix ? h.mix(c[j], v) : c[j]) - v) * h.o);
+				}));
 			});
 		}
 		ptPhase = ptOf().cy > 0 ? (ptPhase + ptOf().cy * dt) % 2 : 0;
@@ -1890,8 +1910,12 @@ function start(HOST, KEY, SEED) {
 				if (o.ls.sq.r && o.ls.sq.bpm && o.ls.sq.n && o.ls.sq.va == null) delete q.va; // a whole sequence saved before there was a variance
 				if (q.on && !was.on) { seqPos = 0; seqSeed = Math.floor(Math.random() * 1e9); }
 				if (o.ls.sq.p >= 0) seqPos = o.ls.sq.p;
-				S.ls = { sq: self.LSSeq.write(self.LSSeq.read(q)) };
+				S.ls = { mix: S.ls && S.ls.mix, sq: self.LSSeq.write(self.LSSeq.read(q)) };
 				S.ps = -1;
+			}
+			if (o.ls.mix) {
+				const m = o.ls.mix, was = (S.ls && S.ls.mix) || { o: 'lpts', off: '' };
+				S.ls = Object.assign({}, S.ls, { mix: { o: /^(?!.*(.).*\1)[lpts]{4}$/.test(m.o) ? m.o : was.o, off: typeof m.off === 'string' ? m.off : was.off, lay: Array.isArray(m.lay) ? m.lay.slice(0, 16) : was.lay } });
 			}
 			if (o.ls.pt) {
 				S.pt = Object.assign({}, ptOf());
@@ -1927,7 +1951,7 @@ function start(HOST, KEY, SEED) {
 		}
 		saveSoon();
 	}
-	const stateOut = () => (seqTick(), Object.assign({ transition: 7, bs: 0, pl: -1, ledmap: 0, nl: { on: false, dur: 60, mode: 1, tbri: 0, rem: -1 }, udpn: { send: false, recv: true, sgrp: 1, rgrp: 1 }, lor: 0 }, copy(S), { pt: undefined, ls: Object.assign({}, { pt: Object.assign({ n: paint.filter(v => v > 0).length }, ptOf()) }, S.ls && !self.LSSeq.isEmpty(S.ls.sq) ? { sq: Object.assign({ p: S.ls.sq.on ? seqPos : 0 }, copy(S.ls.sq)) } : {}) }));
+	const stateOut = () => (seqTick(), Object.assign({ transition: 7, bs: 0, pl: -1, ledmap: 0, nl: { on: false, dur: 60, mode: 1, tbri: 0, rem: -1 }, udpn: { send: false, recv: true, sgrp: 1, rgrp: 1 }, lor: 0 }, copy(S), { pt: undefined, ls: Object.assign({}, { mix: (S.ls && S.ls.mix) || { o: 'lpts', off: '' }, pt: Object.assign({ n: paint.filter(v => v > 0).length }, ptOf()) }, S.ls && !self.LSSeq.isEmpty(S.ls.sq) ? { sq: Object.assign({ p: S.ls.sq.on ? seqPos : 0 }, copy(S.ls.sq)) } : {}) }));
 	function infoOut() {
 		const used = Object.values(db.files).reduce((a, t) => a + (t ? t.length : 0), 60000);
 		return {

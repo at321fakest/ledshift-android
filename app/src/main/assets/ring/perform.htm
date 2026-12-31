@@ -135,12 +135,6 @@ body.editing #btnSet, body.editing #btnLay, body.editing #nav { display: none; }
 #nav { flex-shrink: 0; display: flex; border-top: 1px solid var(--s2); background: var(--bar); }
 #nav button { flex: 1; min-width: 0; height: 56px; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--mut); font-size: 12px; font-weight: 400; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
 #nav button svg { width: 22px; height: 22px; } #nav button.on { color: var(--acc); }
-.laypop { position: fixed; z-index: 9; left: 12px; right: 12px; top: calc(56px + env(safe-area-inset-top)); max-width: 440px; margin-left: auto; max-height: 62vh; overflow-y: auto; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--bar); box-shadow: 0 14px 34px #000b; }
-.laypop button { display: grid; grid-template-columns: 20px 96px minmax(0, 1fr); gap: 12px; align-items: center; width: 100%; padding: 0 10px; border: 0; background: none; text-align: left; font-size: 14px; }
-.laypop .lr { display: grid; grid-template-columns: minmax(0, 1fr) 44px; } .laypop .pin { display: grid; place-items: center; padding: 0; color: var(--mut); } .laypop .pin svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; } .laypop .pin[aria-pressed=true] { color: var(--acc); } .laypop .pin[aria-pressed=true] svg { fill: currentColor; }
-.laypop span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .laypop canvas { display: block; width: 100%; height: 16px; } .laypop h3 { margin: 6px 10px 0; font-size: 12px; font-weight: 600; color: var(--mut); }
-.laypop i { display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid var(--mut); border-radius: 6px; color: transparent; font: 700 13px/1 system-ui, sans-serif; }
-.laypop [aria-checked=true] i { border-color: var(--acc); background: var(--acc); color: var(--on-acc); } .laypop [aria-checked=false] span { color: var(--mut); }
 /* pages of the board: a swipe here, or where there is no control, turns the page */
 #pages { flex-shrink: 0; display: flex; justify-content: center; gap: 6px; padding: 0 12px 10px; margin-top: -4px; touch-action: none; }
 #pages[hidden] { display: none; }
@@ -257,7 +251,7 @@ body.editing #dock { display: flex; }
 	<div class="scene">Play<div id="hint"></div></div>
 	<div class="dots" id="dots"></div>
 	<button class="icon" id="btnGrp" hidden></button>
-	<button class="icon" id="btnLay" data-lay aria-label="Layers on and off"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" style="fill:none;vertical-align:middle"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+	<button class="icon" id="btnLay" data-lay aria-label="What is seen on the lights"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" style="fill:none;vertical-align:middle"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
 	<button id="btnUndo" disabled>Undo</button>
 	<button id="btnEdit">Edit</button>
 	<button class="icon" id="btnSet" aria-label="Settings">⋯</button>
@@ -272,6 +266,7 @@ body.editing #dock { display: flex; }
 	<button data-go="/ls"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5"/></svg>Layers</button>
 	<button data-go="/nodes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="7" height="6" rx="2"/><rect x="14" y="14" width="7" height="6" rx="2"/><path d="M10 7h3a3 3 0 0 1 3 3v4"/></svg>Nodes</button>
 	<button data-go="/ls#schedule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Schedule</button>
+	<button data-go="/ls#sequence"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="5" height="5" rx="1.5"/><rect x="9.500" y="9.500" width="5" height="5" rx="1.5"/><rect x="16" y="16" width="5" height="5" rx="1.5"/></svg>Sequence</button>
 	<button data-go="play" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="14" cy="10" r="2.5"/><path d="M14 3v18M3 10h18" opacity=".4"/></svg>Play</button>
 	<button data-go="time"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4.5" width="9" height="4" rx="1.5"/><rect x="8" y="10" width="11" height="4" rx="1.5"/><rect x="5" y="15.5" width="7" height="4" rx="1.5"/></svg>Timeline</button>
 </nav>
@@ -326,6 +321,7 @@ body.editing #dock { display: flex; }
 <script src="lsbeat.js"></script>
 <script src="lsshow.js"></script>
 <script src="lsplay.js"></script>
+<script src="lseye.js"></script>
 <script>
 window.__noDevBanner = true;
 const onDevice = location.protocol.startsWith('http') && !/^(localhost|127\.|\[::1\])/.test(location.hostname);
@@ -371,6 +367,7 @@ function takeState(c, s) {
 	sweep(c, all);
 	if (c.park) c.park = c.park.filter(p => { const g = c.temps.find(q => q.n === p.n); if (g) { p.id = g.id; p.seen = 0; return true; } p.seen = p.seen || Date.now(); return Date.now() - p.seen < 1000; }); // a look took them away
 	c.state = s;
+	if (c.host === hosts[0]) LSEye.note(s.ls && s.ls.mix);
 	c.seqAt = performance.now();
 	if (!c.snap) snapTake(c);
 	readSteps(c);
@@ -741,34 +738,19 @@ async function keepIt() {
 	hosts.map(h => conns[h]).filter(c => c && c.segs && c.state).forEach(snapTake);
 }
 // ---------- the layers on and off ----------
-let layPop = null;
-function layClose() { if (!layPop) return; clearInterval(layPop.t); layPop.live.forEach(l => l.stop()); layPop.el.remove(); layPop = null; }
-document.addEventListener('pointerdown', e => { if (layPop && !layPop.el.contains(e.target) && !e.target.closest('[data-lay]')) layClose(); }, true);
+// the eye (lseye.js): which of layers, Play, Timeline and sequences are seen, and what lies over what
+const PIN_SVG = '<svg viewBox="0 0 24 24"><path d="M9 3h6l-1 7 4 4H6l4-4zM12 14v7"/></svg>';
+function layClose() { LSEye.close(); }
 function layOpen() {
-	if (layPop) { layClose(); return; }
-	const el = document.body.appendChild(mk('div', 'laypop')), live = [], rows = [];
-	const set = (h, l, on) => writeMap({ h, l, a: 'on', lo: 0, hi: 1 }, on ? 1 : 0), all = el.appendChild(mk('button'));
-	all.append(mk('i', '', '✓'), mk('span', '', 'All layers'));
-	hosts.map(h => conns[h]).filter(c => c && c.info && c.info.leds && layersOf(c).length).forEach(c => {
-		if (hosts.length > 1) el.appendChild(mk('h3', '', c.info.name || c.host));
-		layersOf(c).forEach(g => {
-			const l = LSUI.segName(g), b = el.appendChild(mk('button')), cv = mk('canvas'), is = () => { const x = layersOf(c).find(x => LSUI.segName(x) === l); return !!x && x.on !== false; };
-			b.append(mk('i', '', '✓'), mk('span', '', l), cv);
-			b.setAttribute('role', 'switch');
-			b.onclick = () => { set(c.host, l, !is()); say(); };
-			const r = el.appendChild(mk('div', 'lr')), p = mk('button', 'pin'), k = pinKey(c.host, l), pinned = () => { p.setAttribute('aria-pressed', pins.includes(k)); };
-			p.innerHTML = '<svg viewBox="0 0 24 24"><path d="M9 3h6l-1 7 4 4H6l4-4zM12 14v7"/></svg>'; p.setAttribute('aria-label', 'Pin ' + l + ' to the timeline');
-			p.onclick = () => { pin(k); pinned(); };
-			r.append(b, p); pinned();
-			live.push(LSLive.attach(cv, c.host, { mode: 'strip', len: c.info.leds.count, from: g.start, to: g.stop, stripH: 16 }));
-			rows.push({ b, is, on: v => set(c.host, l, v) });
-		});
+	LSEye.toggle({
+		hosts: () => hosts.map(h => conns[h]).filter(c => c && c.info && c.info.leds).map(c => ({ host: c.host, name: c.info.name || c.host, leds: c.info.leds.count })),
+		send: (h, m) => { if (conns[h]) sendTo(conns[h], m); },
+		changed: () => { if (LSEye.off('p')) playGo(); tlPlay(); tl.dirty = true; },
+		pin: (h, l) => { if (!tlOpen) return null; const b = mk('button', 'pin'), k = pinKey(h, l), say = () => b.setAttribute('aria-pressed', pins.includes(k)); b.innerHTML = PIN_SVG; b.setAttribute('aria-label', 'Pin ' + l + ' to the timeline'); b.onclick = () => { pin(k); say(); }; say(); return b; }
 	});
-	const say = () => { rows.forEach(r => r.b.setAttribute('aria-checked', r.is())); all.setAttribute('aria-checked', rows.every(r => r.is())); };
-	all.onclick = () => { const v = !rows.every(r => r.is()); rows.forEach(r => { if (r.is() !== v) r.on(v); }); say(); };
-	layPop = { el, live, t: setInterval(say, 400) };
-	say();
 }
+// ends what Play holds now; the Timeline has names of its own
+function playGo() { Object.keys(holds).filter(id => !holds[id].auto).forEach(id => holdEnd(holds[id], { id })); }
 // ---------- the sections at the bottom ----------
 async function goTo(to) {
 	layClose();
@@ -1320,6 +1302,7 @@ function letGo(now) {
 		hosts.forEach(h => { const c = conns[h]; if (c && (c.park || []).length) { unpark(c); clearTimeout(c.timer); c.timer = 0; c.last = 0; flush(c); } });
 	}
 }
+let eyeSaid = -1e9;
 const HOLD_MIN = 120; // ms a hold stays at least, so a quick tap still shows
 const holds = {};
 function holdRects(c, w) {
@@ -1448,6 +1431,7 @@ function burstDown(w) {
 // the wipes of w may go when they are through
 function sweepUp(w) { sweepsOf(w.id).forEach(id => { if (!holds[id].up) holdUp(Object.assign({}, w, { id })); }); }
 function holdDown(w, rgb, fxOf, least) {
+	if (LSEye.off(w.auto ? 't' : 'p')) { if (!w.auto && performance.now() - eyeSaid > 4000) { eyeSaid = performance.now(); toast('Play is off in the eye menu'); } return; }
 	const was = holds[w.id];
 	if (was && was.list.length) { // hit again while it falls
 		was.up = false; was.at = Date.now();
@@ -1455,7 +1439,7 @@ function holdDown(w, rgb, fxOf, least) {
 		holdRamp(was, w, 1, +w.in || 0, () => { if (was.up) holdFall(was, w); });
 		return;
 	}
-	const soft = +w.in > 0, h = { at: Date.now(), list: [], v: soft ? 0 : 1, up: false, least: least || 0 };
+	const soft = +w.in > 0, h = { at: Date.now(), list: [], v: soft ? 0 : 1, up: false, least: least || 0, auto: !!w.auto };
 	(w.host ? [w.host] : hosts).forEach(host => {
 		const c = conns[host];
 		if (!c || !c.info) return;
@@ -1464,7 +1448,7 @@ function holdDown(w, rgb, fxOf, least) {
 		let id = nextId(c), over = Math.max(-1, ...heldOn(c).map(p => p.id));
 		const fx = fxOf ? fxOf(c) : {}, park = c.park || (c.park = []);
 		const seg = holdRects(c, w).filter(() => id < max || park.some(p => p.id > over)).map(r => {
-			const n = HOLD_RUN + (holdNo++).toString(36), old = park.filter(p => p.id > over).sort((a, b) => a.id - b.id)[0], at = old ? old.id : id++, again = !(old && old.again);
+			const n = HOLD_RUN + (holdNo++).toString(36) + (w.auto ? '~' : ''), old = park.filter(p => p.id > over).sort((a, b) => a.id - b.id)[0], at = old ? old.id : id++, again = !(old && old.again);
 			if (old) park.splice(park.indexOf(old), 1);
 			over = Math.max(over, at);
 			parts.push({ n, id: at, again });
@@ -3237,7 +3221,7 @@ function tlStop() { free.at = 0; free.on = false; tlRelease(); }
 function tlPlay() {
 	clearTimeout(tl.timer);
 	const s = nowSong(), now = performance.now();
-	if (!s || !s.bpm || !songOn() || document.hidden || !s.tl.length) { tlRelease(); return; }
+	if (!s || !s.bpm || !songOn() || LSEye.off('t') || document.hidden || !s.tl.length) { tlRelease(); return; }
 	const all = songBeat(now + SNAP_LEAD), len = loopLen(), lap = len ? Math.floor(all / len) : 0, beat = len ? mod(all, len) : all, ms = 60000 / s.bpm;
 	const at = q => LSTime.rowBeat(q, beat, ms, len), early = Math.max(0, ...s.tl.map(q => -(q.o || 0))) / ms; // where a row is, moved by its offset
 	if (all < -early) { tlRelease(); tl.timer = setTimeout(tlPlay, clamp((-all - early) * ms + 1, 1, SONG_MS)); return; }
@@ -4049,7 +4033,7 @@ function tlShow(on) {
 const navSay = () => gId('nav').querySelectorAll('button').forEach(b => { const on = b.dataset.go === (tlOpen ? 'time' : 'play'); b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
 function tlDraw() {
 	const box = gId('tl'), s = nowSong();
-	box.innerHTML = `<div class="line" id="tlHead"><label id="tlSong"><i class="art"></i><span><b></b><small></small></span><select id="tlWho" aria-label="Song"></select></label><button class="round" data-t="play" aria-label="Play"></button><button class="icon" data-t="lay" data-lay aria-label="Layers on and off">${EYE}</button><button class="icon" data-t="tune" aria-label="Tempo, grid and sound delay">⋯</button></div>
+	box.innerHTML = `<div class="line" id="tlHead"><label id="tlSong"><i class="art"></i><span><b></b><small></small></span><select id="tlWho" aria-label="Song"></select></label><button class="round" data-t="play" aria-label="Play"></button><button class="icon" data-t="lay" data-lay aria-label="What is seen on the lights">${EYE}</button><button class="icon" data-t="tune" aria-label="Tempo, grid and sound delay">⋯</button></div>
 		<div id="tlTune"><div id="tlTabs"><button data-tab="beat">Beat</button><button data-tab="song">Song</button><button data-tab="late">Delay</button></div><div data-g="beat"><div class="line"><button id="tlTap"><b></b><span></span></button><button data-t="ear">Listen</button><button data-t="half" aria-label="Half the tempo">½</button><button data-t="twice" aria-label="Twice the tempo">×2</button></div>
 		<div class="line"><button class="icon" data-t="left" aria-label="Move the grid earlier">‹</button><span class="cap">Grid</span><button class="icon" data-t="right" aria-label="Move the grid later">›</button><button data-t="one" style="flex:1 1 0">This is 1</button><button data-t="on">Auto</button></div>
 		<div class="line"><select id="tlSnap" aria-label="Blocks snap to" style="flex:1 1 0">${SNAPS.slice(1).map(([v, n]) => `<option value="${v}">Snap ${n}</option>`).join('')}</select><span class="cap">Zoom</span><button class="icon" data-t="out" aria-label="Show more">−</button><button class="icon" data-t="in" aria-label="Show less">+</button></div>

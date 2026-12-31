@@ -33,6 +33,7 @@
 	       that one's address. All have all rows; one of a layer that is elsewhere is called "@" (share(), gather())
 
 	  tl   length of a comet's tail, as a part of the layer
+	  ks   twinkles a second of a Sparkle                                         ka   how many of the LEDs twinkle at a time, 0..1
 	  bz   width of an Explosion, as a part of the layer                          bc   how many of them a block sets off
 
 	In the pages a row is {l: name, b: [{s, len, k, d, c}]}, s and len in ticks, blocks in order and never
@@ -62,7 +63,7 @@
 	const WAYS = ['Forward', 'Backward', 'From middle', 'To middle'];
 	const hasColor = k => k !== OWN && k !== DARK, hasWay = k => k >= WIPE && k <= FIRE;
 	// [lowest, highest, default] of each setting
-	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], fg: [0, 1, 0], sc: [-1, 0xFFFFFF, -1], sf: [0.02, 3, 0.25], bz: [0.02, 1, 0.2], bc: [1, 8, 3], am: [0, 1, 1], sr: [1, 8, 4], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1], bl: [0, 4, 0], bs: [0, 1, 0.5], mu: [0, 1, 0] };
+	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], fg: [0, 1, 0], sc: [-1, 0xFFFFFF, -1], sf: [0.02, 3, 0.25], ks: [0.2, 10, 1.5], ka: [0.02, 1, 0.25], bz: [0.02, 1, 0.2], bc: [1, 8, 3], am: [0, 1, 1], sr: [1, 8, 4], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1], bl: [0, 4, 0], bs: [0, 1, 0.5], mu: [0, 1, 0] };
 	const BLEND_START = [0.5, 0.5, 0.4, 0.5, 1]; // the strength each starts with: a full white added to anything is only white
 	const num = (v, [lo, hi, def]) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
 	const clone = b => b.map(q => Object.assign({}, q));
@@ -134,7 +135,7 @@
 	// SEQ q after message m: settings that m leaves out stay
 	function patched(q, m) {
 		const o = Object.assign({}, q, m);
-		if (isWhole(m)) ['x', 'od', 'ld', 'nm', 'mu', 'fg', 'sc', 'sf', 'bz', 'bc'].forEach(k => { if (m[k] === undefined) delete o[k]; });
+		if (isWhole(m)) ['x', 'od', 'ld', 'nm', 'mu', 'fg', 'sc', 'sf', 'bz', 'bc', 'ks', 'ka'].forEach(k => { if (m[k] === undefined) delete o[k]; });
 		else if (m.x && !Array.isArray(m.x)) {
 			const was = (q && q.x) || {}, put = (e, i) => Object.assign({}, e, m.x[i]);
 			if (Array.isArray(was)) o.x = was.map((e, i) => put(e, i + 1));
@@ -230,7 +231,9 @@
 		h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
 		return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 	}
-	const EMBER_HZ = 25, SPARK_HZ = 6, SPARK_PART = 0.25; // flicker of a Fireball; twinkles a second and how many LEDs of a Sparkle
+	const EMBER_HZ = 25; // flicker of a Fireball
+	// how bright a spark is that is so far (0..1) in its time: it comes up in the first fifth and fades
+	const spark = x => { const f = x < 0.2 ? x / 0.2 : 1 - (x - 0.2) / 0.8; return f * f * (x < 0.2 ? 3 - 2 * f : 1); };
 	const RATES = 16; // how many different rates of decay there are
 	const rateOf = (s, r) => Math.pow(2, s.va * (4 * (r + 0.5) / RATES - 2));
 	// what block q does age beats after its start, or null; loop: how often the loop was played before that start
@@ -332,8 +335,8 @@
 				const v = q.d === 1 ? 1 - u : q.d === 2 ? Math.abs(2 * u - 1) : q.d === 3 ? 1 - Math.abs(2 * u - 1) : u, edge = (q.d > 1 ? 3 : 1.5) / n;
 				if (q.k === WIPE) { m *= Math.max(0, Math.min(1, (q.x * (1 + edge) - v) / edge)); place = v; }
 				else if (q.k === SPARKLE) {
-					const p = q.t * SPARK_HZ + hash(i, 7), cell = Math.floor(p), f = 1 - (p - cell);
-					m *= hash(i, cell + 100) < SPARK_PART ? f * f : 0;
+					const p = q.t * s.ks + hash(i, 7), cell = Math.floor(p); // each LED at its own time
+					m *= hash(i, cell + 100) < s.ka ? spark(p - cell) : 0;
 					place = hash(i, 11);
 				} else {
 					const d = q.x * (1 + q.tl) - v, near = 1 - d / q.tl; // behind the head
