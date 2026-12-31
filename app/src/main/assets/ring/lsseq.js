@@ -18,7 +18,7 @@
 	  bl   what a block does with what the layer plays (BLENDS): 0 Replace covers it, 1 Over lies on it
 	       with its black see-through (the darker a color, the less it covers), 2 Add, 3 Lighten (the brighter one) and 4 Multiply; those use the layer at full brightness
 	  bs   how strong the color is in 1 to 4, 0..1
-	  sr   flashes per beat of a Strobe block; it ends with its block, so what is left of its last beat is all it has to decay
+	  sr   flashes per beat of a Strobe block; it is black between them with bl 0, and else shows what lies below; it ends with its block, so what is left of its last beat is all it has to decay
 	  rn   1: every block plays on a layer picked at random, each time anew; r then only says when and how
 	  nr   1: with rn, no layer comes again until all of them have had a turn
 	  u    16: times in r are in 1/16 of a beat (ticks)
@@ -251,11 +251,12 @@
 		if (rising) e = 1;
 		const spread = len * beat * BURST_PART;
 		if (q.k === BURST) e = s.de > 0 && t < spread + STAGGER + s.de / (s.va > 0 ? rateOf(s, 0) : 1) ? 1 : 0;
-		if (q.k === STROBE && Math.floor(age * sr * 2) & 1) e = 0;
+		const gap = q.k === STROBE && !!(Math.floor(age * sr * 2) & 1);
+		if (gap && s.bl) e = 0; // else it is black: the layer in between would mix with the color
 		if (e <= 0) return null;
-		const id = q.k === DARK || q.k === OWN ? -1 : gradOf(q.c);
+		const id = q.k === DARK || q.k === OWN || gap ? -1 : gradOf(q.c);
 		const thru = id >= 0 && (q.k === BURST || (!!s.fg && q.k <= WIPE));
-		return { k: q.k, rise: rising ? t / s.at : 1, thru, pop: q.k === BURST ? { size: s.bz, num: s.bc, spread, out: s.de, sf: s.sf, thru, seed: (loop * 256 + q.s) & 0xFFFF } : null, start: (q.k === BURST || (s.sc >= 0 && q.k <= STROBE)) && q.c !== LAYER ? (s.sc >= 0 ? [s.sc >> 16 & 255, s.sc >> 8 & 255, s.sc & 255] : [255, 255, 255]) : null, sf: s.sf, g: id < 0 ? null : grad ? grad(id) : () => [255, 255, 255], fade: !flies && q.k !== BURST && (s.va > 0 || thru) && de > 0 && t > hold ? (t - hold) / de : 0, hit: loop * 256 + q.s, d: q.d || 0, own: q.k === OWN || q.c === LAYER, c: q.k === DARK || q.c === LAYER ? [0, 0, 0] : [q.c >> 16 & 255, q.c >> 8 & 255, q.c & 255], e, x, t, tl: s.tl };
+		return { k: q.k, rise: rising ? t / s.at : 1, thru, pop: q.k === BURST ? { size: s.bz, num: s.bc, spread, out: s.de, sf: s.sf, thru, seed: (loop * 256 + q.s) & 0xFFFF } : null, start: !gap && (q.k === BURST || (s.sc >= 0 && q.k <= STROBE)) && q.c !== LAYER ? (s.sc >= 0 ? [s.sc >> 16 & 255, s.sc >> 8 & 255, s.sc & 255] : [255, 255, 255]) : null, sf: s.sf, g: id < 0 ? null : grad ? grad(id) : () => [255, 255, 255], fade: !flies && q.k !== BURST && (s.va > 0 || thru) && de > 0 && t > hold ? (t - hold) / de : 0, hit: loop * 256 + q.s, d: q.d || 0, own: !gap && (q.k === OWN || q.c === LAYER), c: gap || q.k === DARK || q.c === LAYER ? [0, 0, 0] : [q.c >> 16 & 255, q.c >> 8 & 255, q.c & 255], e, x, t, tl: s.tl };
 	}
 	/*
 		The blocks that do something to a layer at pos (beats since it started), older ones first, so that

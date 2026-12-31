@@ -2633,12 +2633,13 @@ function openWidget(w) {
 			const at = f.appendChild(mk('div'));
 			pickView(at, () => { const bpm = (tlOpen && nowSong() && nowSong().bpm) || clock.bpm || 120, l = a.sweep ? runMs(w) * bpm / 60000 : a.glow ? w.auto && !(w.hz > 0) && blockMs.get(w) ? blockMs.get(w) * bpm / 60000 : 8 : 1; return { rep: Math.max(2, Math.ceil(l + 0.5)), len: l, lines: [{ at: w.part && w.part.n != null ? (w.host || hosts[0]) + '\t' + w.part.n : 'all', act: w.action, color: w.color, way: w.way, tail: w.tail, from: w.from, va: w.va, dim: w.dim, head: w.head, pal: w.pal, look: w.look, out: w.out, w, hz: w.hz, duty: w.duty, through: w.through }] }; });
 		}
-		if (a.held) f.appendChild(fadeRow(w, () => {}, changed));
+		const was = w.color + '|' + (w.pal || '');
+		if (a.held) f.appendChild(fadeRow(w, () => {}, () => { if (w.color + '|' + (w.pal || '') !== was) ownColor(w); changed(); }));
 		if (a.color) {
 			const g = { '': 'The color' };
 			palIds.filter(i => i > 5).forEach(i => { g[palNames[i]] = palNames[i]; });
 			if (w.pal && !g[w.pal]) g[w.pal] = w.pal;
-			row(w.action === 'comet' ? 'Tail' : 'Gradient', sel(g, w.pal || '', v => { if (v) w.pal = v; else delete w.pal; }));
+			row(w.action === 'comet' ? 'Tail' : 'Gradient', sel(g, w.pal || '', v => { if (v) w.pal = v; else delete w.pal; ownColor(w); }));
 		}
 		if (a.pop) {
 			const k = w.head === '' ? 'off' : !w.head || w.head === '#ffffff' ? 'white' : 'own', hs = [sel({ off: 'Its color', white: 'White', own: 'Own color' }, k, v => { w.head = v === 'off' ? '' : v === 'white' ? '#ffffff' : '#ffd9a0'; })];
@@ -3204,6 +3205,13 @@ function turned(q, n) {
 		if (to !== here) { const [h, g] = to.split('\t'); x.host = h; x.part = { n: g }; }
 	}
 	return m.v[n] = x;
+}
+// a color that is picked for a row by hand counts, so it no longer drifts
+function ownColor(w) {
+	const q = w.auto && nowSong() && nowSong().tl.find(x => x.w === w);
+	if (!q || !q.flow) return;
+	delete q.flow;
+	toast('This row has its own color now and no longer drifts');
 }
 // q.flow: every hit has the color of its place in the song (LSTime.flowAt). w: what the row does; beat: where the hit starts
 function flowed(q, w, beat) {
