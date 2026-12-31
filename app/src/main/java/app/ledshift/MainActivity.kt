@@ -281,6 +281,9 @@ class MainActivity : Activity() {
 		@JavascriptInterface fun nanoForget(host: String) { if (onLauncher) { nano.forget(host); if (host.startsWith("nanoleaf-") && host.all { it.isLetterOrDigit() || it == '-' }) java.io.File(filesDir, "$host.json").delete() } }
 		@JavascriptInterface fun nanoFrame(host: String, rgb: String) { try { nano.frame(host, android.util.Base64.decode(rgb, android.util.Base64.DEFAULT)) } catch (_: IllegalArgumentException) {} }
 
+		/** The pages' Home button. */
+		@JavascriptInterface fun home() = runOnUiThread { if (!onLauncher) showLauncher() }
+
 		@JavascriptInterface fun version(): String = versionName()
 
 		/** Version of the pages that came after the app ("" = those inside it), and going back to those inside. */
@@ -457,7 +460,7 @@ class MainActivity : Activity() {
 		private val HOST_RE = Regex("^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$")
 		private const val TEST_MAX = 4_000_000
 		private val RING_FILE = Regex("^[a-z]+(\\.[a-z]+)?$")
-		private val PATHS = setOf("/", "/ls", "/ls#settings", "/perform", "/nodes", "/map")
+		private val PATHS = setOf("/", "/ls", "/ls#settings", "/ls#sequence", "/ls#schedule", "/perform", "/perform#time", "/nodes", "/map")
 
 		/** Private-network addresses, .local names, and WLED's setup access point (4.3.2.1). */
 		private fun isLocalHost(h: String?): Boolean {

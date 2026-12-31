@@ -37,6 +37,7 @@
 	const off = k => seen.includes(k);
 	function note(v) { if (v === seen) return; seen = v; try { localStorage.setItem(KEY, v); } catch (e) {} }
 	const CSS = `.lseye { position: fixed; z-index: 30; left: 12px; right: 12px; top: calc(58px + env(safe-area-inset-top)); max-width: 440px; margin-left: auto; max-height: 72vh; overflow-y: auto; padding: 4px 12px 10px; border: 1px solid var(--mut); border-radius: 16px; background: var(--bar); box-shadow: 0 14px 34px #000c; font-size: 15px; }
+.lseye.in { position: static; max-width: none; max-height: none; overflow: visible; padding: 0; border: 0; background: none; box-shadow: none; } .lseye.in .part:not(.drag) .r { background: none; }
 .lseye .r { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto 34px; gap: 10px; align-items: center; min-height: 54px; border-bottom: 1px solid var(--line); background: var(--bar); } .lseye .part:last-of-type > .r { border-bottom: 0; }
 .lseye .sub .r { grid-template-columns: minmax(0, 1fr) 84px auto auto; min-height: 44px; padding-left: 32px; font-size: 14px; } .lseye .sub .r.two { grid-template-columns: minmax(0, 1fr) auto; }
 .lseye svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: block; } .lseye canvas { width: 84px; height: 14px; display: block; }
@@ -49,18 +50,20 @@
 	const mk = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 	const svg = k => { const i = mk('span'); i.innerHTML = '<svg viewBox="0 0 24 24">' + ICONS[k] + '</svg>'; return i; };
 	function close() { if (!pop) return; clearInterval(pop.t); pop.live.forEach(l => l.stop()); pop.el.remove(); pop = null; }
-	document.addEventListener('pointerdown', e => { if (pop && !pop.el.contains(e.target) && !e.target.closest('[data-lay]')) close(); }, true);
+	document.addEventListener('pointerdown', e => { if (pop && !pop.stays && !pop.el.contains(e.target) && !e.target.closest('[data-lay]')) close(); }, true);
 	const open1 = {}; // parts that are unfolded, for the next time too
 	let before = null; // what was off before only one was picked
 	/*
 		o: {hosts(): [{host, name, leds}], send(host, state), changed(): the page takes note, pin(host, layer): a button for a layer or null, stop: sequences
-		that a page knows by itself}. Opens the menu, or closes it when it is open.
+		that a page knows by itself, into: an element to stay in instead of lying over the page, seen(list): what the controllers said, drawn(): it may
+		have another height}. Opens the menu, or closes it when it is open.
 	*/
 	async function toggle(o) {
 		if (pop) { close(); return; }
 		if (!document.getElementById('lseyeCss')) { const s = mk('style'); s.id = 'lseyeCss'; s.textContent = CSS; document.head.appendChild(s); }
-		const el = document.body.appendChild(mk('div', 'lseye')), me = pop = { el, live: [], t: 0 };
-		el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'What is seen on the lights');
+		const el = (o.into || document.body).appendChild(mk('div', 'lseye' + (o.into ? ' in' : ''))), me = pop = { el, live: [], t: 0, stays: !!o.into };
+		if (o.into && open1.l == null) open1.l = true;
+		el.setAttribute('role', o.into ? 'group' : 'dialog'); el.setAttribute('aria-label', 'What is seen on the lights');
 		let list = [], sentAt = -1e9, drag = false, sig = '';
 		const get = async () => {
 			const got = await Promise.all(o.hosts().map(async h => { try { const r = await fetch('http://' + h.host + '/json/state', { cache: 'no-store' }); return Object.assign({ s: await r.json() }, h); } catch (e) { return null; } }));
@@ -168,11 +171,13 @@
 			el.appendChild(mk('p', '', (can ? 'The top one lies over the others: drag to change that. ' : '') + 'Hold a name to see only that one.'));
 			if (old.length) el.appendChild(mk('p', '', old.map(h => h.name).join(', ') + (old.length > 1 ? ' need' : ' needs') + ' the new LEDshift firmware for the order. There a sequence goes dark with its layer.'));
 			el.scrollTop = top;
+			if (o.drawn) o.drawn();
 		}
 		const look = async () => {
-			if (drag || performance.now() - sentAt < LOOK_MS) return;
+			if (drag || document.hidden || performance.now() - sentAt < LOOK_MS) return;
 			const at = sentAt, got = await get();
 			if (pop !== me || drag || sentAt !== at) return; // changed meanwhile
+			if (o.seen) o.seen(got);
 			const s = JSON.stringify(got.map(h => [h.host, h.neu, h.mix, h.sq && [h.sq.on, seqs(h).map(q => [q.nm, q.mu])], layers(h).map(g => [LSUI.segName(g), g.on])]));
 			if (s === sig) return;
 			sig = s; list = got;
@@ -181,7 +186,7 @@
 			draw();
 		};
 		await look();
-		if (pop === me && !list.length) el.appendChild(mk('p', '', 'No controller answers.'));
+		if (pop === me && !list.length) { el.appendChild(mk('p', '', 'No controller answers.')); if (o.drawn) o.drawn(); }
 		me.t = setInterval(look, LOOK_MS);
 	}
 	return { read, flip, only, moved, PLAIN, off, note: m => { if (m) note(read(m).off); }, toggle, close, isOpen: () => !!pop };

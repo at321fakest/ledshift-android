@@ -579,6 +579,36 @@ ${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; p
 	}
 
 	apply();
-	root.LSUI = { samePal, isHost, loadHosts, saveHosts, STEPS, isSteps, stepsOf, spread, tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, LOGO_MOVES, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, pickedGroups, selectMsg, groupButton };
+	/*
+		The bar at the bottom has room for six: Home (the start page of the app, only there), the pages that are used most, and More for the rest.
+		navMore(nav, items): fills in the last one. items: [[name, icon, what it does, is it this page], ...]; home: goes to the start page.
+	*/
+	const canHome = () => { try { return !!(root.LSApp && root.LSApp.home); } catch (e) { return false; } };
+	function navMore(nav, items, before) {
+		const h = nav.querySelector('[data-go=home]'), b = nav.querySelector('[data-more]');
+		if (h) h.hidden = !canHome();
+		b.classList.toggle('on', items.some(i => i[3]));
+		b.onclick = e => {
+			e.stopPropagation();
+			const was = document.getElementById('navMore');
+			if (was) { was.remove(); return; }
+			const m = document.createElement('div'), away = ev => { if (m.contains(ev.target) || b.contains(ev.target)) return; m.remove(); document.removeEventListener('pointerdown', away, true); };
+			m.id = 'navMore'; m.setAttribute('role', 'menu');
+			m.style.cssText = 'position:fixed;z-index:40;right:10px;bottom:' + (innerHeight - nav.getBoundingClientRect().top + 8) + 'px;min-width:190px;padding:6px;border:1px solid var(--mut);border-radius:14px;background:var(--bar);box-shadow:0 14px 34px #000c;display:grid';
+			items.forEach(([name, icon, fn, on]) => {
+				const i = document.createElement('button');
+				i.setAttribute('role', 'menuitem');
+				i.style.cssText = 'display:flex;align-items:center;gap:12px;min-height:48px;padding:0 12px;border:0;background:none;text-align:left;font-size:15px;font-weight:400;color:' + (on ? 'var(--acc)' : 'var(--tx)');
+				i.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" style="fill:none">' + icon + '</svg>';
+				i.appendChild(document.createTextNode(name));
+				i.onclick = () => { m.remove(); document.removeEventListener('pointerdown', away, true); fn(); };
+				m.appendChild(i);
+			});
+			document.body.appendChild(m);
+			document.addEventListener('pointerdown', away, true);
+		};
+	}
+	const NAV_NODES = '<rect x="3" y="4" width="7" height="6" rx="2"/><rect x="14" y="14" width="7" height="6" rx="2"/><path d="M10 7h3a3 3 0 0 1 3 3v4"/>', NAV_SCHED = '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>';
+	root.LSUI = { navMore, NAV_NODES, NAV_SCHED, samePal, isHost, loadHosts, saveHosts, STEPS, isSteps, stepsOf, spread, tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, LOGO_MOVES, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, pickedGroups, selectMsg, groupButton };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

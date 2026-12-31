@@ -77,6 +77,7 @@ class ScreensTest {
 	@Test fun whatStandsInForAController() {
 		assertEquals("ls.htm", Screens.forController("/ls"))
 		assertEquals("lsui.js", Screens.forController("/lsui.js"))
+		assertEquals("eye.htm", Screens.forController("/eye"))
 		listOf("/", "/ls.js", "/lsfx.bin", "/json/state", "/settings", "/common.js", "/edit", "/lssong.json", "/testring.js").forEach { assertNull(it, Screens.forController(it)) }
 		val h = "<head><script src=\"/testring.js\"></script><b>"
 		assertEquals("<head><b>", Screens.real(h, null))

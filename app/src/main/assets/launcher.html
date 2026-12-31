@@ -13,7 +13,7 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--tx); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 body {
-	min-height: 100vh; padding: 0 16px 32px;
+	min-height: 100vh; padding: 0 16px 92px;
 	background-image: radial-gradient(rgba(255,255,255,.07) 1px, transparent 1px);
 	background-size: 24px 24px;
 }
@@ -52,17 +52,17 @@ html.ls-soft *, html.ls-soft *::before, html.ls-soft *::after { border-radius: 4
 html.ls-sq *, html.ls-sq *::before, html.ls-sq *::after { border-radius: 0 !important; }
 html.ls-soft #scan i, html.ls-sq #scan i { border-radius: 50% !important; }
 .card { border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; }
-.all { display: grid; gap: 4px; margin-top: 6px; }
-.all .line, .row .line { display: flex; align-items: center; gap: 10px; }
-.all b { flex: 1; font-size: 15px; }
-.all label { display: grid; grid-template-columns: 76px 1fr; align-items: center; gap: 8px; color: var(--mut); font-size: 12.5px; }
-input[type=range] { width: 100%; height: 36px; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--tx); }
-.sw { position: relative; width: 52px; height: 30px; flex: none; }
-.sw input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; }
-.sw span { position: absolute; inset: 0; border-radius: 15px; background: var(--s4); pointer-events: none; }
-.sw span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--mut); transition: transform .15s; }
-.sw input:checked + span { background: var(--acg, var(--ac)) fixed; }
-.sw input:checked + span::after { transform: translateX(22px); background: #111; }
+.row .line { display: flex; align-items: center; gap: 10px; }
+/* the same bar as on the pages of a controller; its buttons open that page of the controller with the frame */
+nav { position: fixed; z-index: 4; left: 0; right: 0; bottom: 0; display: flex; border-top: 1px solid var(--line); background: var(--bg); }
+nav button { flex: 1; min-width: 0; min-height: 56px; padding: 0; border: 0; border-radius: 0 !important; background: none; color: var(--mut); font-size: 12px; letter-spacing: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+nav button.on { color: var(--ac); }
+nav svg, #menu svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+#menu { position: fixed; z-index: 6; right: 10px; bottom: 66px; min-width: 200px; padding: 6px; display: grid; border: 1px solid var(--mut); border-radius: 14px; background: var(--s1); box-shadow: 0 14px 34px #000c; }
+#menu[hidden] { display: none; }
+#menu button { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 12px; border: 0; background: none; text-align: left; }
+#menu button:disabled { opacity: .45; }
+.row.cur { border: 1px solid var(--ac); border-radius: 14px; padding: 4px 12px 12px; margin: 8px 0; }
 /* one row per controller: its name over its live LEDs; the row opens it, the dots button has the rest */
 .row { border-bottom: 1px solid var(--line); padding: 4px 0 12px; }
 .row.off .open { opacity: .45; }
@@ -73,9 +73,11 @@ input[type=range] { width: 100%; height: 36px; margin: 0; padding: 0; border: 0;
 .meta { color: var(--mut); font-size: 12.5px; flex: none; }
 .more { width: 44px; height: 44px; padding: 0; border: 0; background: none; color: var(--mut); font-size: 20px; flex: none; }
 iframe.strip { border: 0; pointer-events: none; }
+iframe.eye { display: block; width: 100%; height: 240px; border: 0; background: none; }
+.unf { width: 40px; height: 44px; padding: 0; border: 0; background: none; color: var(--mut); font-size: 15px; flex: none; }
+.strip[hidden] { display: none; }
 .strip { display: block; width: 100%; height: 22px; border-radius: 11px; background: #000; }
 html.ls-soft .dot, html.ls-sq .dot { border-radius: 50% !important; }
-html.ls-soft .sw span, html.ls-soft .sw span::after { border-radius: 15px !important; }
 .go button.pri { background: var(--acg, var(--ac)) fixed; color: #140c02; border-color: transparent; font-weight: 600; }
 .note { color: var(--mut); font-size: 12.5px; }
 #sheet { position: fixed; inset: 0; z-index: 5; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; }
@@ -91,7 +93,7 @@ html.ls-soft .sw span, html.ls-soft .sw span::after { border-radius: 15px !impor
 .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; margin-left: 6px; }
 .bars i { width: 3px; background: var(--s4); }
 .bars i.on { background: var(--ok); }
-#addBtn, #nanoAdd { width: 100%; margin-top: 14px; min-height: 46px; background: none; border-style: dashed; color: var(--mut); }
+#addBtn { width: 100%; margin-top: 14px; min-height: 46px; background: none; border-style: dashed; color: var(--mut); }
 #addBox[hidden] { display: none; }
 .empty { color: var(--mut); padding: 18px 2px; }
 form { display: flex; gap: 8px; }
@@ -112,25 +114,33 @@ footer { margin-top: 28px; text-align: center; }
 <div id="upd" class="upd" hidden><span id="updText"></span><button id="updBtn">Update</button></div>
 <div id="err" class="banner" hidden></div>
 
-<div class="card all" id="all" hidden>
-	<div class="line"><b>Everything</b><label class="sw" title="All lights"><input type="checkbox" id="allOn"><span></span></label></div>
-	<label><span>Brightness</span><input type="range" id="allBri" min="1" max="255" value="128"></label>
-</div>
-
 <h2>Controllers <span id="status"></span></h2>
 <div id="list"></div>
 <div id="nano"></div>
 <div id="tests"></div>
 
-<button id="addBtn">+ Add by address</button>
-<div id="nanoBox" style="margin-top:10px" hidden><button id="nanoAdd">+ Add a Nanoleaf</button></div>
+<button id="addBtn" aria-expanded="false">+ Add</button>
 <div id="addBox" hidden>
 	<h2>Add by address</h2>
 	<form id="add">
 		<input id="addr" placeholder="192.168.1.50" inputmode="url" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false">
 		<button>Add</button>
 	</form>
+	<div id="nanoBox" hidden><h2>Nanoleaf</h2><button id="nanoAdd" style="width:100%;min-height:46px">Add a Nanoleaf</button></div>
 	<p class="mut">Use this if a controller doesn't show up. A new controller in setup mode is at 4.3.2.1 once your phone joins its WLED-AP WiFi.</p>
+</div>
+<nav>
+	<button class="on" aria-current="page"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 19z"/><path d="M9.500 20.500v-6h5v6"/></svg>Home</button>
+	<button data-go="/ls"><svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5"/></svg>Layers</button>
+	<button data-go="/ls#sequence"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="5" height="5" rx="1.5"/><rect x="9.500" y="9.500" width="5" height="5" rx="1.5"/><rect x="16" y="16" width="5" height="5" rx="1.5"/></svg>Sequence</button>
+	<button data-go="/perform"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="14" cy="10" r="2.5"/><path d="M14 3v18M3 10h18" opacity=".4"/></svg>Play</button>
+	<button data-go="/perform#time"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="9" height="4" rx="1.5"/><rect x="8" y="10" width="11" height="4" rx="1.5"/><rect x="5" y="15.5" width="7" height="4" rx="1.5"/></svg>Timeline</button>
+	<button id="moreBtn" aria-haspopup="menu"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.300" fill="currentColor"/><circle cx="12" cy="12" r="1.300" fill="currentColor"/><circle cx="19" cy="12" r="1.300" fill="currentColor"/></svg>More</button>
+</nav>
+<div id="menu" role="menu" hidden>
+	<button data-go="/nodes" role="menuitem"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="6" rx="2"/><rect x="14" y="14" width="7" height="6" rx="2"/><path d="M10 7h3a3 3 0 0 1 3 3v4"/></svg>Nodes</button>
+	<button data-go="/ls#schedule" role="menuitem"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Schedule</button>
+	<button id="allBtn" role="menuitem"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.500 6.500a8 8 0 1 0 11 0"/></svg><span></span></button>
 </div>
 <div id="sheet" hidden><div class="card"></div></div>
 
@@ -231,7 +241,58 @@ function bars(signal) {
 	return b;
 }
 
-function open(d, path) { closeLive(); if (app) app.open(d.host, path); }
+/*
+	The controller the bar at the bottom is for: the one that was open last, while it can be there; else the first LEDshift one that answered, else the
+	Test Ring. Its row has a frame.
+*/
+const LAST_KEY = 'ls-last';
+function current() {
+	let last = '';
+	try { last = localStorage.getItem(LAST_KEY) || ''; } catch (e) {}
+	const own = TESTS.concat(nanos).find(t => t.host === last), was = devices.find(d => d.host === last && d.ls);
+	if (own) return own;
+	if (was && (scanning || foundNow.has(idOf(was)))) return was;
+	return devices.find(d => d.ls && foundNow.has(idOf(d))) || TESTS[0];
+}
+/*
+	The current one is unfolded, unless that was folded: under its name an iframe with a page of its own address (eye.htm) shows its LEDs, its layers, and
+	turns layers, Play, Timeline and sequences on and off. For real controllers the app has that page only when their firmware goes with it.
+*/
+const FOLD_KEY = 'ls-fold';
+const folded = () => { try { return localStorage.getItem(FOLD_KEY) === '1'; } catch (e) { return false; } };
+const hasEye = d => TESTS.includes(d) || !!d.nano || (d.ls && !!d.fw && foundNow.has(idOf(d)));
+const byHost = h => TESTS.concat(nanos).find(t => t.host === h) || devices.find(d => d.host === h);
+function markCurrent() {
+	const h = current().host;
+	document.querySelectorAll('.row').forEach(r => {
+		const d = byHost(r.dataset.h), cur = r.dataset.h === h, un = r.querySelector('.unf'), on = cur && !folded() && !!d && hasEye(d), strip = r.querySelector('.strip');
+		r.classList.toggle('cur', cur);
+		if (un) { un.hidden = !d || !hasEye(d); un.textContent = on ? '▴' : '▾'; un.setAttribute('aria-expanded', on); }
+		if (on === !!r.eye) return;
+		if (on) {
+			r.eye = el('iframe', 'eye');
+			r.eye.title = 'Layers, Play, Timeline and Sequence of ' + (d.name || d.host);
+			r.eye.src = 'http://' + d.host + '/eye';
+			if (strip.tagName === 'IFRAME') strip.src = 'about:blank'; else closeLive(d.host); // the page has the LEDs itself
+			r.appendChild(r.eye);
+		} else {
+			r.eye.remove(); r.eye = null;
+			if (strip.tagName === 'IFRAME') strip.src = 'http://' + d.host + '/strip'; else if (foundNow.has(idOf(d))) openLive(d.host);
+		}
+		strip.hidden = on;
+	});
+}
+function unfold(d) {
+	const was = current().host === d.host && !folded();
+	try { localStorage.setItem(LAST_KEY, d.host); localStorage.setItem(FOLD_KEY, was ? '1' : '0'); } catch (e) {}
+	markCurrent();
+}
+function unfBtn(d) { const b = el('button', 'unf', '▾'); b.setAttribute('aria-label', 'What is seen on ' + (d.name || d.host)); b.onclick = () => unfold(d); return b; }
+function open(d, path) {
+	closeLive();
+	if (d.ls || TESTS.includes(d) || d.nano) { try { localStorage.setItem(LAST_KEY, d.host); } catch (e) {} markCurrent(); }
+	if (app) app.open(d.host, path);
+}
 
 /*
 	Live LEDs and state. Each controller that answered streams its LED colors over its WebSocket
@@ -260,7 +321,7 @@ function openLive(host) {
 	};
 	ws.onclose = () => { if (c.ws === ws) c.ws = null; };
 }
-function closeLive() { Object.keys(live).forEach(h => { const ws = live[h].ws; live[h].ws = null; if (ws) { try { ws.close(); } catch (e) {} } }); }
+function closeLive(host) { (host ? [host].filter(h => live[h]) : Object.keys(live)).forEach(h => { const ws = live[h].ws; live[h].ws = null; if (ws) { try { ws.close(); } catch (e) {} } }); }
 // the frame as a row of dots, at most MAX_DOTS (longer strips show every n-th LED)
 function drawStrip(c) {
 	const cv = c.canvas, b = c.frame;
@@ -300,13 +361,12 @@ function sendState(host, obj) {
 	}, SEND_MS);
 }
 const liveHosts = () => devices.filter(d => foundNow.has(idOf(d))).map(d => d.host);
-// the Everything card follows the controllers: on if any is on, brightness of the brightest
+// all lights at once, in More: off when any is on
+const anyOn = () => liveHosts().some(h => live[h] && live[h].on);
 function syncAll() {
-	const hs = liveHosts().filter(h => live[h] && live[h].on != null);
-	$('all').hidden = !liveHosts().length;
-	if (!hs.length) return;
-	if (document.activeElement !== $('allOn')) $('allOn').checked = hs.some(h => live[h].on);
-	if (document.activeElement !== $('allBri')) $('allBri').value = Math.max.apply(null, hs.map(h => live[h].bri || 1));
+	const hs = liveHosts();
+	$('allBtn').disabled = !hs.length;
+	$('allBtn').querySelector('span').textContent = !hs.length || anyOn() ? 'All lights off' : 'All lights on';
 }
 function metaText(d, isLive) {
 	if (!isLive) return scanning ? '' : 'not found';
@@ -405,15 +465,15 @@ window.lsFirmware = s => {
 };
 
 function render() {
-	const list = $('list');
-	list.textContent = '';
+	const list = $('list'), rows = [];
 	const sorted = devices.slice().sort((a, b) => (foundNow.has(idOf(b)) - foundNow.has(idOf(a))) || (b.ls - a.ls) || a.name.localeCompare(b.name));
 	if (!sorted.length) {
-		list.appendChild(el('div', 'empty', scanning ? 'Looking for controllers…' : 'No controllers yet. Tap Scan, or add one by address below.'));
+		rows.push(el('div', 'empty', scanning ? 'Looking for controllers…' : 'No controllers yet. Tap Scan, or add one below.'));
 	}
 	for (const d of sorted) {
 		const isLive = foundNow.has(idOf(d));
-		const row = el('div', 'row' + (isLive || scanning ? '' : ' off'));
+		const row = [...list.children].find(r => r.dataset.h === d.host) || el('div', 'row');
+		row.classList.toggle('off', !(isLive || scanning));
 		row.dataset.h = d.host;
 		const line = el('div', 'line'), go = el('button', 'open');
 		go.appendChild(el('span', 'dot' + (isLive ? ' ok' : '')));
@@ -423,23 +483,24 @@ function render() {
 		const more = el('button', 'more', '⋯');
 		more.setAttribute('aria-label', 'More for ' + (d.name || d.host));
 		more.onclick = () => openSheet(d);
-		line.appendChild(go); line.appendChild(more);
-		row.appendChild(line);
-		const cv = el('canvas', 'strip');
+		line.append(go, unfBtn(d), more);
+		if (row.firstChild) row.replaceChild(line, row.firstChild); else row.append(line, el('canvas', 'strip'));
+		const cv = row.querySelector('.strip');
 		cv.onclick = go.onclick;
-		row.appendChild(cv);
-		list.appendChild(row);
+		rows.push(row);
 		if (isLive) {
 			const c = live[d.host] || (live[d.host] = {});
 			c.canvas = cv;
-			openLive(d.host);
+			if (!row.eye) openLive(d.host);
 			drawStrip(c);
 		}
 	}
+	[...list.children].filter(r => !rows.includes(r)).forEach(r => r.remove());
+	rows.forEach((r, i) => { if (list.children[i] !== r) list.insertBefore(r, list.children[i] || null); });
 	$('status').textContent = scanning ? 'scanning…' : foundNow.size ? foundNow.size + ' online' : '';
 	$('scan').classList.toggle('busy', scanning);
 	$('scan').querySelector('span').textContent = scanning ? 'Scanning' : 'Scan';
-	syncAll();
+	syncAll(); markCurrent();
 }
 
 // Called by the app for every controller that answered (or, for a typed address, with error:true).
@@ -469,6 +530,7 @@ const TESTS = [
 ];
 function addRow(t, to) {
 	const row = el('div', 'row'), line = el('div', 'line'), go = el('button', 'open'), more = el('button', 'more', '⋯'), box = el('div');
+	row.dataset.h = t.host;
 	go.append(el('span', 'dot ok'), el('span', 'nm', t.name), el('span', 'meta', t.nano ? t.n + ' panels' : 'in the app'));
 	more.setAttribute('aria-label', 'More for the ' + t.name);
 	t.frame = el('iframe', 'strip');
@@ -476,7 +538,7 @@ function addRow(t, to) {
 	t.frame.title = 'Live LEDs of the ' + t.name;
 	go.onclick = box.onclick = () => open(t, '/ls');
 	more.onclick = () => openTest(t);
-	line.append(go, more); box.appendChild(t.frame); row.append(line, box);
+	line.append(go, unfBtn(t), more); box.appendChild(t.frame); row.append(line, box);
 	$(to).appendChild(row);
 }
 TESTS.forEach(t => addRow(t, 'tests'));
@@ -509,6 +571,7 @@ function drawNano() {
 	$('nano').textContent = '';
 	try { nanos = JSON.parse(app && app.nanoList ? app.nanoList() : '[]').map(q => Object.assign(q, { nano: true })); } catch (e) { nanos = []; }
 	nanos.forEach(t => addRow(t, 'nano'));
+	markCurrent();
 	$('nanoBox').hidden = !(app && app.nanoList);
 	tellApp();
 }
@@ -534,10 +597,12 @@ function addNano() {
 }
 window.lsNano = m => { if (nanoSay) nanoSay(m); };
 addEventListener('message', e => {
-	const t = TESTS.concat(nanos).find(x => x.frame.contentWindow === e.source);
+	const row = [...document.querySelectorAll('.row')].find(r => r.eye && r.eye.contentWindow === e.source), t = row ? byHost(row.dataset.h) : TESTS.concat(nanos).find(x => x.frame.contentWindow === e.source);
 	if (!t || !e.data) return;
+	if (row && e.data.type === 'ls-size') { row.eye.style.height = Math.max(40, Math.min(4000, +e.data.h || 0)) + 'px'; return; }
+	if (row && e.data.type === 'ls-on') { if (devices.includes(t)) { const c = live[t.host] || (live[t.host] = {}); c.on = !!e.data.on; c.bri = e.data.bri; syncAll(); syncRow(t.host); } return; }
 	const mine = lookGet();
-	if (e.data.type === 'ls-ready') t.frame.contentWindow.postMessage({ type: 'ls-look', look: mine }, '*');
+	if (e.data.type === 'ls-ready') e.source.postMessage({ type: 'ls-look', look: mine }, '*');
 	else if (e.data.type === 'ls-look' && e.data.look && (!mine || (mine.at || 0) < (e.data.look.at || 0))) {
 		localStorage.setItem(LOOK_KEY, JSON.stringify(e.data.look));
 		applyLook(e.data.look);
@@ -574,11 +639,13 @@ $('look').onclick = () => {
 	const d = devices.find(o => o.ls && foundNow.has(idOf(o))); // none here: the Test Ring's settings
 	open(d || TESTS[0], '/ls#settings');
 };
-$('allOn').onchange = e => liveHosts().forEach(h => { if (live[h]) live[h].on = e.target.checked; sendState(h, { on: e.target.checked }); syncRow(h); });
-$('allBri').oninput = e => liveHosts().forEach(h => sendState(h, { on: true, bri: +e.target.value }));
-$('addBtn').onclick = () => { $('addBox').hidden = !$('addBox').hidden; if (!$('addBox').hidden) $('addr').focus(); };
+document.querySelectorAll('nav [data-go], #menu [data-go]').forEach(b => { b.onclick = () => { $('menu').hidden = true; open(current(), b.dataset.go); }; });
+$('moreBtn').onclick = () => { syncAll(); $('menu').hidden = !$('menu').hidden; };
+$('allBtn').onclick = () => { const on = !anyOn(); $('menu').hidden = true; liveHosts().forEach(h => { if (live[h]) live[h].on = on; sendState(h, { on }); syncRow(h); }); };
+document.addEventListener('pointerdown', e => { if (!$('menu').hidden && !$('menu').contains(e.target) && !$('moreBtn').contains(e.target)) $('menu').hidden = true; });
+$('addBtn').onclick = () => { $('addBox').hidden = !$('addBox').hidden; $('addBtn').setAttribute('aria-expanded', !$('addBox').hidden); if (!$('addBox').hidden) $('addr').focus(); };
 $('sheet').onclick = e => { if (e.target === $('sheet') && !(flash && flash.busy)) { $('sheet').hidden = true; flash = null; } };
-document.addEventListener('visibilitychange', () => { if (document.hidden) closeLive(); else liveHosts().forEach(openLive); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) closeLive(); else liveHosts().forEach(h => { const r = document.querySelector('.row[data-h="' + h + '"]'); if (!r || !r.eye) openLive(h); }); });
 $('updBtn').onclick = () => { if ($('updBtn').dataset.ok) $('upd').hidden = true; else if (app) app.installUpdate(); };
 $('add').onsubmit = ev => {
 	ev.preventDefault();

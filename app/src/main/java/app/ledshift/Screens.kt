@@ -108,7 +108,7 @@ class Screens(private val dir: File, private val key: PublicKey, private val app
 		private val PARTS = listOf("ls.htm", "perform.htm", "nodes.htm", "map.htm", "index.htm", "strip.htm", "common.js", "lsui.js", "testring.js")
 
 		private const val TEST_TAG = "<script src=\"/testring.js\"></script>"
-		private val PAGES = mapOf("/ls" to "ls.htm", "/perform" to "perform.htm", "/nodes" to "nodes.htm", "/map" to "map.htm")
+		private val PAGES = mapOf("/ls" to "ls.htm", "/perform" to "perform.htm", "/nodes" to "nodes.htm", "/map" to "map.htm", "/eye" to "eye.htm")
 		private val SCRIPT = Regex("^/ls[a-z]{2,20}\\.js$")
 
 		/** Which file stands in for [path] of a real controller; null: the controller answers itself. */

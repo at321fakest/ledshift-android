@@ -134,7 +134,7 @@ body.editing #btnUndo { display: block; }
 body.editing #btnSet, body.editing #btnLay, body.editing #nav { display: none; }
 #nav { flex-shrink: 0; display: flex; border-top: 1px solid var(--s2); background: var(--bar); }
 #nav button { flex: 1; min-width: 0; height: 56px; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--mut); font-size: 12px; font-weight: 400; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
-#nav button svg { width: 22px; height: 22px; } #nav button.on { color: var(--acc); }
+#nav button svg { width: 22px; height: 22px; } #nav button.on { color: var(--acc); } #nav button[hidden] { display: none; }
 /* pages of the board: a swipe here, or where there is no control, turns the page */
 #pages { flex-shrink: 0; display: flex; justify-content: center; gap: 6px; padding: 0 12px 10px; margin-top: -4px; touch-action: none; }
 #pages[hidden] { display: none; }
@@ -263,12 +263,12 @@ body.editing #dock { display: flex; }
 <div id="dock"></div>
 <div id="tl" hidden></div>
 <nav id="nav">
+	<button data-go="home" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 11l8-7 8 7v8a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 19z"/><path d="M9.500 20.500v-6h5v6"/></svg>Home</button>
 	<button data-go="/ls"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5"/></svg>Layers</button>
-	<button data-go="/nodes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="7" height="6" rx="2"/><rect x="14" y="14" width="7" height="6" rx="2"/><path d="M10 7h3a3 3 0 0 1 3 3v4"/></svg>Nodes</button>
-	<button data-go="/ls#schedule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Schedule</button>
 	<button data-go="/ls#sequence"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="5" height="5" rx="1.5"/><rect x="9.500" y="9.500" width="5" height="5" rx="1.5"/><rect x="16" y="16" width="5" height="5" rx="1.5"/></svg>Sequence</button>
 	<button data-go="play" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="14" cy="10" r="2.5"/><path d="M14 3v18M3 10h18" opacity=".4"/></svg>Play</button>
 	<button data-go="time"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4.5" width="9" height="4" rx="1.5"/><rect x="8" y="10" width="11" height="4" rx="1.5"/><rect x="5" y="15.5" width="7" height="4" rx="1.5"/></svg>Timeline</button>
+	<button data-more aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="5" cy="12" r="1.300" fill="currentColor"/><circle cx="12" cy="12" r="1.300" fill="currentColor"/><circle cx="19" cy="12" r="1.300" fill="currentColor"/></svg>More</button>
 </nav>
 <div id="wsheet" class="sheet">
 	<div class="card" id="wform"></div>
@@ -760,7 +760,7 @@ async function goTo(to) {
 	tlStop();
 	await putBack();
 	leaving = true;
-	location.href = to;
+	if (to === 'home') LSApp.home(); else location.href = to;
 }
 
 // ---------- what a control is connected to ----------
@@ -5090,6 +5090,7 @@ function bindUi() {
 	gId('sheet').onclick = e => { if (e.target.id === 'sheet') gId('btnDone').onclick(); };
 	gId('btnLay').onclick = layOpen;
 	gId('nav').onclick = e => { const b = e.target.closest('[data-go]'); if (b) goTo(b.dataset.go); };
+	LSUI.navMore(gId('nav'), [['Nodes', LSUI.NAV_NODES, () => goTo('/nodes')], ['Schedule', LSUI.NAV_SCHED, () => goTo('/ls#schedule')]]);
 	const stay = gId('stay');
 	stay.value = stays() ? 1 : 0;
 	stay.onchange = async () => { try { localStorage.setItem(STAY_KEY, stay.value); } catch (e) {} if (stays()) await keepIt(); };

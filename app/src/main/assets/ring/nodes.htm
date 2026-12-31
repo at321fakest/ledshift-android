@@ -193,12 +193,12 @@ body.lent #tabs { display: none; }
 	</aside>
 </main>
 <nav id="tabs">
+	<button data-go="home" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 11l8-7 8 7v8a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 19z"/><path d="M9.500 20.500v-6h5v6"/></svg>Home</button>
 	<button data-go="/ls"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5"/></svg>Layers</button>
-	<button class="on" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="7" height="6" rx="2"/><rect x="14" y="14" width="7" height="6" rx="2"/><path d="M10 7h3a3 3 0 0 1 3 3v4"/></svg>Nodes</button>
-	<button data-go="/ls#schedule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Schedule</button>
 	<button data-go="/ls#sequence"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="5" height="5" rx="1.5"/><rect x="9.500" y="9.500" width="5" height="5" rx="1.5"/><rect x="16" y="16" width="5" height="5" rx="1.5"/></svg>Sequence</button>
 	<button data-go="/perform"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="14" cy="10" r="2.5"/><path d="M14 3v18M3 10h18" opacity=".4"/></svg>Play</button>
 	<button data-go="/perform#time"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4.5" width="9" height="4" rx="1.5"/><rect x="8" y="10" width="11" height="4" rx="1.5"/><rect x="5" y="15.5" width="7" height="4" rx="1.5"/></svg>Timeline</button>
+	<button data-more aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="5" cy="12" r="1.300" fill="currentColor"/><circle cx="12" cy="12" r="1.300" fill="currentColor"/><circle cx="19" cy="12" r="1.300" fill="currentColor"/></svg>More</button>
 </nav>
 <button id="addBtn" class="pri">+ Node</button>
 <div id="menuShade" hidden></div>
@@ -1068,7 +1068,8 @@ function bindUi() {
 		addNode(b.dataset.add, m.at, m.wire);
 	};
 	gId('menuShade').onclick = () => { if (!calm()) closeMenu(); };
-	gId('tabs').onclick = e => { const b = e.target.closest('[data-go]'); if (b) location.href = b.dataset.go; };
+	gId('tabs').onclick = e => { const b = e.target.closest('[data-go]'); if (b) { if (b.dataset.go === 'home') LSApp.home(); else location.href = b.dataset.go; } };
+	LSUI.navMore(gId('tabs'), [['Nodes', LSUI.NAV_NODES, () => {}, true], ['Schedule', LSUI.NAV_SCHED, () => { location.href = '/ls#schedule'; }]]);
 	gId('sideBar').onclick = () => gId('side').classList.toggle('open');
 	gId('sim').oninput = e => {
 		const k = e.target.dataset.sim;
