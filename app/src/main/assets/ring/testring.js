@@ -1537,7 +1537,7 @@ self.NANO_SEED = Object.assign({"v":1,"files":{"lsg31.json":"{\"v\":1,\"n\":\"Pa
 		if (r.ok) kept[base] = text;
 	}
 
-	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, sweep, glow, BURST, MAX_BURST, burst, burstMs, HIT, hitBytes, noiseBits, noiseOf, mark, unmark, hit, gain, tap, join, over, moved, cropped, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
+	return { MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, read, write, fit, isEmpty, same, sweep, glow, BURST, MAX_BURST, burst, burstMs, HIT, hitBytes, noiseBits, uneven, noiseOf, mark, unmark, hit, gain, tap, join, over, moved, cropped, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
 });
 // AI: end
 
@@ -1860,6 +1860,7 @@ function start(HOST, KEY, SEED) {
 			});
 		}
 		ptPhase = ptOf().cy > 0 ? (ptPhase + ptOf().cy * dt) % 2 : 0;
+		paint.forEach((v, i) => { const { at, vt } = ptOf(); paintUp[i] = !v ? 0 : at > 0 ? Math.min(1, (paintUp[i] || 0) + dt / (at * (1 - vt * 0.85 * (paintRise[i] == null ? 0.5 : paintRise[i])))) : 1; }); // as raisePaint()
 		if (paint.some(v => v)) { // as movePaint() and drawPaint() in ledshift.cpp
 			if (ptOf().fa > 0) {
 				const amount = ptOf().sp * ptOf().sp * 60 * dt, passes = Math.min(Math.ceil(amount * 4), 8), k = passes ? Math.min(amount / passes, 0.25) : 0;
@@ -1873,6 +1874,7 @@ function start(HOST, KEY, SEED) {
 				const bend = ptOf().de * 6, even = bend > 0.05 ? bend / (Math.exp(bend) - 1) : 1;
 				paint.forEach((v, i) => {
 					if (paintRate[i] == null) paintRate[i] = Math.random();
+					if (paintUp[i] < 1) return; // it fades when it is up
 					const part = Math.min(1, dt / ptOf().fa * Math.pow(2, ptOf().va * (4 * paintRate[i] - 2)));
 					paint[i] = Math.max(0, v * Math.exp(-bend * part) - part * even);
 				});
@@ -1882,7 +1884,7 @@ function start(HOST, KEY, SEED) {
 			const lut = ptOf().pa >= 0 && lutOf(ptOf().pa), rest = 1 / (Math.exp(3) - 1);
 			leds.forEach((c, i) => {
 				if (!paint[i]) return;
-				const old = Math.max(0, Math.min(1, -Math.log((paint[i] + rest) / (1 + rest)) / 3)), to = lut ? paintColor(lut, old) : [255, 255, 255], a = lut ? 1 - old * old : paint[i];
+				const old = Math.max(0, Math.min(1, -Math.log((paint[i] + rest) / (1 + rest)) / 3)), to = lut ? paintColor(lut, old) : [255, 255, 255], a = (lut ? 1 - old * old : paint[i]) * paintUp[i];
 				const lit = 1 - ptOf().vb * (((paintRate[i] || 0) * 977) % 1); // each LED its own share of the brightness
 				leds[i] = c.map((v, k) => v + (to[k] * lit - v) * a);
 			});
@@ -1900,7 +1902,7 @@ function start(HOST, KEY, SEED) {
 		[leds].concat(Object.values(parts)).forEach(l => { if (!S.on) l.forEach(c => c.fill(0)); });
 		return leds;
 	}
-	const ptOf = () => Object.assign({ fa: 2, sp: 0.3, lp: 1, pa: -1, rv: 0, de: 0.5, va: 0, vb: 0, wh: 0, wf: 0.5, cy: 0.25, rp: 0, rn: 3, rs: 0.8, rr: 1 }, S.pt); // how the paint fades
+	const ptOf = () => Object.assign({ fa: 2, sp: 0.3, lp: 1, pa: -1, rv: 0, de: 0.5, va: 0, vb: 0, wh: 0, wf: 0.5, cy: 0.25, at: 0, vt: 0, ns: 1, nc: 1, rp: 0, rn: 3, rs: 0.8, rr: 1 }, S.pt); // how the paint fades
 	let ptPhase = 0; // where the gradient of the paint is, 0 to 2 (there and back)
 	// paint of that age (0 fresh, 1 gone): white first, then the moving gradient
 	function paintColor(lut, old) {
@@ -1909,6 +1911,15 @@ function start(HOST, KEY, SEED) {
 		let at = ((wh < 1 ? clip((old - wh) / (1 - wh)) : 0) + ptPhase) % 2;
 		if (at > 1) at = 2 - at;
 		return lut[Math.floor((rv ? at : 1 - at) * 255)].map(v => v + (255 - v) * w);
+	}
+	// LED i gets that much paint and comes up from what is seen of it, as lay() and paintSeen() in ledshift.cpp
+	const paintUp = [], paintRise = []; // how far each has come up, 0 to 1, and its place in the noise of the attack
+	let stroke = 1, strokeAt = -1e9;
+	function paintSeen(v) { const rest = 1 / (Math.exp(3) - 1), old = Math.max(0, Math.min(1, -Math.log((v + rest) / (1 + rest)) / 3)); return ptOf().pa >= 0 ? 1 - old * old : v; }
+	function lay(i, v) {
+		const was = paint[i] || 0, { ns, nc } = ptOf(), at = j => Math.min(15, Math.floor(self.LSSeq.uneven(i, j, ns, nc) * 16)) / 15;
+		paintUp[i] = Math.min(1, (paintUp[i] || 0) * paintSeen(was) / paintSeen(v));
+		paint[i] = v; paintRate[i] = at(stroke); paintRise[i] = at(stroke + 50021);
 	}
 	const paintRate = []; // how fast each LED fades, 0 to 1, drawn anew whenever it is painted
 	const paint = []; // how white each LED is painted, 0 to 1
@@ -2010,13 +2021,14 @@ function start(HOST, KEY, SEED) {
 			}
 			if (o.ls.pt) {
 				S.pt = Object.assign({}, ptOf());
-				[['fa', 10], ['sp', 1], ['de', 1], ['va', 1], ['vb', 1], ['rn', 8], ['rs', 3], ['rr', 1], ['wh', 1], ['wf', 1], ['cy', 2]].forEach(([k, hi]) => { if (isFinite(o.ls.pt[k])) S.pt[k] = Math.max(0, Math.min(hi, +o.ls.pt[k])); });
+				[['fa', 10], ['sp', 1], ['de', 1], ['va', 1], ['vb', 1], ['at', 5], ['vt', 1], ['ns', 100], ['nc', 6], ['rn', 8], ['rs', 3], ['rr', 1], ['wh', 1], ['wf', 1], ['cy', 2]].forEach(([k, hi]) => { if (isFinite(o.ls.pt[k])) S.pt[k] = Math.max(0, Math.min(hi, +o.ls.pt[k])); });
 				['lp', 'rv', 'rp'].forEach(k => { if (o.ls.pt[k] != null) S.pt[k] = o.ls.pt[k] ? 1 : 0; });
 				if (o.ls.pt.pa != null) S.pt.pa = Math.max(-1, Math.min(255, o.ls.pt.pa | 0));
 				if (o.ls.pt.clr) paint.length = 0;
-				['off', 'on'].forEach(k => { const r = o.ls.pt[k] || []; for (let j = 0; j + 1 < r.length; j += 2) for (let i = r[j]; i < Math.min(ledCount(), r[j] + r[j + 1]); i++) { paint[i] = k === 'on' ? 1 : 0; if (paint[i]) paintRate[i] = Math.random(); } });
+				if (o.ls.pt.on || o.ls.pt.to) { if (performance.now() - strokeAt > 400) stroke++; strokeAt = performance.now(); }
+				['off', 'on'].forEach(k => { const r = o.ls.pt[k] || []; for (let j = 0; j + 1 < r.length; j += 2) for (let i = r[j]; i < Math.min(ledCount(), r[j] + r[j + 1]); i++) { if (k === 'on') lay(i, 1); else paint[i] = 0; } });
 				const to = o.ls.pt.to || [];
-				for (let j = 0; j + 2 < to.length; j += 3) for (let i = to[j]; i < Math.min(ledCount(), to[j] + to[j + 1]); i++) if (!(paint[i] >= to[j + 2] / 100)) { paint[i] = to[j + 2] / 100; paintRate[i] = Math.random(); }
+				for (let j = 0; j + 2 < to.length; j += 3) for (let i = to[j]; i < Math.min(ledCount(), to[j] + to[j + 1]); i++) if (!(paint[i] >= to[j + 2] / 100)) lay(i, to[j + 2] / 100);
 				for (let i = 0; i < paint.length; i++) paint[i] = paint[i] || 0; // no holes
 			}
 			if (o.ls.reload) Object.keys(programs).forEach(k => delete programs[k]);

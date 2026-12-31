@@ -2767,7 +2767,7 @@ function pickItems(w, place, at) {
 		g = 'Sequence settings';
 		if (hosts.some(x => conns[x] && !LSSeq.isEmpty(seqOf(conns[x])))) Object.keys(A).filter(a => A[a].sq && (btn || !A[a].sw)).forEach(a => line(LSPlay.mapAim(h, '*', a)));
 		g = 'Paint';
-		if (hosts.some(x => st(x) && st(x).pt)) ['ptfa', 'ptde', 'ptva', 'ptvb', 'ptsp', 'ptcy', 'ptwh', 'ptwf', 'ptrn', 'ptrs', 'ptrr'].forEach(a => line(LSPlay.mapAim(h, '*', a)));
+		if (hosts.some(x => st(x) && st(x).pt)) ['ptfa', 'ptde', 'ptva', 'ptvb'].concat(hosts.some(x => st(x) && st(x).pt && st(x).pt.at != null) ? ['ptat', 'ptvt', 'ptns', 'ptnc'] : [], [ 'ptsp', 'ptcy', 'ptwh', 'ptwf', 'ptrn', 'ptrs', 'ptrr']).forEach(a => line(LSPlay.mapAim(h, '*', a)));
 		g = 'More';
 		if (btn && at === 0) Object.keys(ACTIONS).filter(k => !out.some(x => x.act === k) && (!w.auto || k !== 'seqtap')).forEach(k => act(k));
 		return out;

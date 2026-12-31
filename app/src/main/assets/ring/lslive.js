@@ -383,8 +383,8 @@
 		c.wet = all; c.sent = [];
 		if (!c.timer) c.timer = setTimeout(() => { c.timer = 0; sendPaint(c); }, PAINT_MS);
 	}
-	// is fresh paint full white with these settings (state.ls.pt)? With vb only the controller knows how bright each LED is
-	function whitePaint(pt) { return !(pt.vb > 0) && (!(pt.pa >= 0) || pt.wh > 0); }
+	// is fresh paint full white with these settings (state.ls.pt)? With vb or an attack only the controller knows how bright each LED is
+	function whitePaint(pt) { return !(pt.vb > 0) && !(pt.at > 0) && (!(pt.pa >= 0) || pt.wh > 0); }
 	/*
 		An explosion from the point at (px) of the preview sub: a front runs outward, fast at first, and
 		paints (on) or erases the LEDs it passes; the paint's own fade makes the trail. Past half way
