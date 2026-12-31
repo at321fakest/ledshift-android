@@ -4729,6 +4729,12 @@ function drawSeqFade(box) {
 	if (as || boom) { const [lo, hi] = LSSeq.RANGE.sf; box.appendChild(valueRow({ label: 'To color s', lo, hi, unit: 1, digits: 2, bend: 2 }, () => seq.sf, v => { seq.sf = v; seqSend(['sf']); })); }
 	row('Gradients', [[0, 'Along the light'], [1, 'Through the fade']], seq.fg, v => { seq.fg = v; seqSend(['fg'].concat(v ? longer() : [])); drawSeqVals(); });
 	if (seq.fg) box.appendChild(el('div', 'mut', 'An LED starts at the beginning of the gradient and goes through it as it fades. Pick a gradient for a Solid, Strobe or Wipe block.'));
+	if (seq.fg || boom) {
+		const [lo, hi] = LSSeq.RANGE.gs;
+		box.appendChild(valueRow({ label: 'Gradient speed', lo, hi, unit: 1, digits: 2, bend: 2 }, () => seq.gs, v => { seq.gs = v; seqSend(['gs']); }));
+		row('Gradient ends', [[0, 'Hold'], [1, 'Repeat'], [2, 'Mirror']], seq.ge, v => { seq.ge = v; seqSend(['ge']); drawSeqVals(); });
+		box.appendChild(el('div', 'mut', 'Speed 4 runs through all the colors in the first quarter of the decay. Then Hold keeps the last color, Repeat starts over and Mirror goes back and forth.'));
+	}
 }
 let seqOwnStart = false; // white that was picked under Own color
 // what keeps the sequence from showing: {off: controllers that are off or very dim, low: [host, layer, percent] of layers that are}

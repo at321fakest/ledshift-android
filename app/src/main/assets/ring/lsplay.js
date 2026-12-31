@@ -33,6 +33,7 @@
 		sqde: { n: 'Sequence decay', lo: 0, hi: 3, unit: 1, digits: 2, all: true, sq: 'de' },
 		sqva: { n: 'Sequence var. decay', lo: 0, hi: 1, unit: 100, digits: 0, all: true, sq: 'va' },
 		sqvt: { n: 'Sequence var. attack', lo: 0, hi: 1, unit: 100, digits: 0, all: true, sq: 'vt' },
+		sqgs: { n: 'Sequence gradient speed', lo: 0.25, hi: 8, unit: 1, digits: 2, all: true, sq: 'gs' },
 		sqtl: { n: 'Sequence tail', lo: 0.05, hi: 1, unit: 100, digits: 0, all: true, sq: 'tl' },
 		sqks: { n: 'Sparkle speed', lo: 0.2, hi: 10, unit: 1, digits: 1, all: true, sq: 'ks' },
 		sqbz: { n: 'Explosion size', lo: 0.02, hi: 1, unit: 100, digits: 0, all: true, sq: 'bz' },
@@ -216,7 +217,7 @@
 		if (!button) maps = maps.map(m => m.a === 'on' ? mapAim(m.h, m.l, 'opacity') : m.a === 'power' ? mapAim(m.h, m.l, 'bri') : m).filter(m => !isSwitch(m));
 		const my = w.type === 'pad' ? w.my : [];
 		if (w.action) w.label = '';
-		['maps', 'mx', 'my', 'mode', 'in', 'out', 'action', 'spring', 'value', 'color', 'hz', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'pal', 'look', 'size', 'num', 'sf', 'momentary', 'target', 'part', 'host'].forEach(k => delete w[k]);
+		['maps', 'mx', 'my', 'mode', 'in', 'out', 'action', 'spring', 'value', 'color', 'hz', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'pal', 'look', 'size', 'num', 'sf', 'gs', 'ge', 'momentary', 'target', 'part', 'host'].forEach(k => delete w[k]);
 		w.type = button ? 'button' : kind;
 		if (kind === 'pad') { w.mx = maps; w.my = my; } else w.maps = maps;
 		if (button) { w.mode = kind; w.in = 0; w.out = kind === 'key' && maps.some(m => !isSwitch(m)) ? 0.3 : 0; }

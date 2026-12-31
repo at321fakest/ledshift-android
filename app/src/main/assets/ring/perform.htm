@@ -1416,13 +1416,13 @@ function sweepDown(w) {
 	w.out, unevenly by w.va, through the gradient w.pal or as the color. w.head: color they start with, '' = none, for w.sf seconds. w.from: place of the first, else
 	at random. Every hit runs to its end by itself, as a comet does. A controller without the effect lights up as with Solid color.
 */
-const BURST = { size: 0.2, num: 3, run: 0.15, out: 0.8, va: 0.6, sf: 0.25 };
-const boomOf = (w, thru, seed) => { const v = k => w[k] == null || w[k] === '' ? BURST[k] : +w[k]; return { size: v('size'), num: Math.round(v('num')), at: w.from == null || w.from === '' ? null : +w.from, spread: v('run'), out: v('out') || 0.05, va: v('va'), sf: w.head === '' ? 0 : v('sf'), thru, seed }; };
+const BURST = { size: 0.2, num: 3, run: 0.15, out: 0.8, va: 0.6, sf: 0.25, gs: 1 }; // gs, ge: how fast it goes through the gradient, see LSSeq
+const boomOf = (w, thru, seed) => { const v = k => w[k] == null || w[k] === '' ? BURST[k] : +w[k]; return { size: v('size'), num: Math.round(v('num')), at: w.from == null || w.from === '' ? null : +w.from, spread: v('run'), out: v('out') || 0.05, va: v('va'), sf: w.head === '' ? 0 : v('sf'), gs: v('gs'), ge: +w.ge || 0, thru, seed }; };
 function burstDown(w) {
 	const q = boomOf(w, false, 0), v = Object.assign({}, w, { id: w.id + '~' + (++sweepNo), in: 0, out: 0 }), byte = x => Math.round(clamp(x, 0, 1) * 255), secs = x => byte(Math.sqrt(clamp(x, 0, 5) / 5));
 	const fx = c => {
 		const id = (c.fxNames || []).indexOf('LEDshift Burst'), pal = tintPal(c, w), rgb = hexRgb(w.color);
-		return id < 0 ? {} : { fx: id, sx: byte(q.size), ix: q.num + (q.at == null ? 0 : 128), c1: secs(q.spread), c2: byte(q.at || 0), c3: Math.round(q.va * 31), col: [q.sf ? hexRgb(w.head || '#ffffff') : rgb, rgb.concat(secs(q.sf)), [secs(q.out), 0, 0]], o1: q.sf > 0, o2: pal != null, pal: pal == null ? 0 : pal, bm: 8 };
+		return id < 0 ? {} : { fx: id, sx: byte(q.size), ix: q.num + (q.at == null ? 0 : 128), c1: secs(q.spread), c2: byte(q.at || 0), c3: Math.round(q.va * 31), col: [q.sf ? hexRgb(w.head || '#ffffff') : rgb, rgb.concat(secs(q.sf)), [secs(q.out), Math.round(q.gs * 8), q.ge]], o1: q.sf > 0, o2: pal != null, pal: pal == null ? 0 : pal, bm: 8 };
 	};
 	const old = sweepsOf(w.id);
 	old.slice(0, Math.max(0, old.length - SWEEPS + 1)).forEach(id => holdEnd(holds[id], { id }));
@@ -2342,8 +2342,8 @@ function tintPick(o, say, before, after, hit) {
 */
 const HIT_MODES = { Color: { k: 'c', m: [['ramp', 'Ramp'], ['noise', 'Noise'], ['solid', 'Solid'], ['bright', 'Level'], ['fade', 'Fade']] }, Brightness: { k: 'b', m: [['solid', 'Solid'], ['ramp', 'Ramp'], ['noise', 'Noise']] }, Fade: { k: 'f', m: [] } };
 // key: name, lowest, highest, bend (more of the slider for low values), as % of
-const HIT_KEYS = { val: ['Value %', 0, 1, 1, 100], rep: ['Repeat', 0.25, 16, 2, 1], sc: ['Scale', 0.5, 20, 2, 1], ph: ['Phase', 0, 1, 1, 1], step: ['Phase per hit', 0, 1, 1, 1], spd: ['Speed', -2, 2, 1, 1], k: ['Contrast', 0, 6, 2, 1], off: ['Offset', -1, 1, 1, 1], t: ['Fade in s', 0.02, 5, 2, 1], out: ['Decay s', 0, FADE_MAX, 2, 1], in: ['Attack s', 0, FADE_MAX, 2, 1], vt: ['Var. attack %', 0, 1, 1, 100], va: ['Var. decay %', 0, 1, 1, 100] };
-const HIT_SAY = { ramp: 'The gradient lies along the light', noise: 'Soft blobs of the gradient', solid: 'One color for all; each hit moves on by Phase per hit', fade: 'Each LED goes through the gradient as it fades', bright: 'Dark parts take the start of the gradient, bright ones its end' };
+const HIT_KEYS = { gs: ['Gradient speed', 0.25, 8, 2, 1], val: ['Value %', 0, 1, 1, 100], rep: ['Repeat', 0.25, 16, 2, 1], sc: ['Scale', 0.5, 20, 2, 1], ph: ['Phase', 0, 1, 1, 1], step: ['Phase per hit', 0, 1, 1, 1], spd: ['Speed', -2, 2, 1, 1], k: ['Contrast', 0, 6, 2, 1], off: ['Offset', -1, 1, 1, 1], t: ['Fade in s', 0.02, 5, 2, 1], out: ['Decay s', 0, FADE_MAX, 2, 1], in: ['Attack s', 0, FADE_MAX, 2, 1], vt: ['Var. attack %', 0, 1, 1, 100], va: ['Var. decay %', 0, 1, 1, 100] };
+const HIT_SAY = { ramp: 'The gradient lies along the light', noise: 'Soft blobs of the gradient', solid: 'One color for all; each hit moves on by Phase per hit', fade: 'Each LED goes through the gradient as it fades. Speed 4 runs through all the colors in the first quarter of the decay; then Hold keeps the last one, Repeat starts over and Mirror goes back and forth', bright: 'Dark parts take the start of the gradient, bright ones its end' };
 let hitTab = 'Color';
 function hitPick(o, say, before, after) {
 	const s = gId('tintSheet'), f = gId('tintForm'), shut = () => { s.classList.remove('open'); f.innerHTML = ''; }, head = mk('div', 'hithead'), body = mk('div', 'hitbody'), cv = mk('canvas'), ok = mk('button', '', 'Done'), top = mk('div', 'top');
@@ -2357,7 +2357,7 @@ function hitPick(o, say, before, after) {
 		let fresh = true;
 		i.type = 'number'; i.step = 'any'; i.min = lo * unit; i.max = hi * unit; i.setAttribute('aria-label', n);
 		r.type = 'range'; r.min = 0; r.max = 1; r.step = 0.005; r.value = of(q[key]); r.setAttribute('aria-label', n);
-		const set = v => { v = clamp(v, lo, hi); q[key] = key === 'out' || key === 'in' || key === 't' ? +v.toFixed(2) : key === 'rep' ? Math.round(v * 4) / 4 : Math.abs(v) < 0.02 && lo < 0 ? 0 : +v.toFixed(3); if (key !== 'out' && key !== 'in') put(k, q); tell(); };
+		const set = v => { v = clamp(v, lo, hi); q[key] = key === 'out' || key === 'in' || key === 't' ? +v.toFixed(2) : key === 'rep' || key === 'gs' ? Math.round(v * 4) / 4 : Math.abs(v) < 0.02 && lo < 0 ? 0 : +v.toFixed(3); if (key !== 'out' && key !== 'in') put(k, q); tell(); };
 		r.oninput = () => { if (fresh) before(); fresh = false; set(to(+r.value)); };
 		r.onchange = () => { fresh = true; after(); };
 		i.onchange = () => { const v = parseFloat(i.value); if (isNaN(v)) { tell(); return; } before(); set(v / unit); r.value = of(q[key]); after(); };
@@ -2380,6 +2380,10 @@ function hitPick(o, say, before, after) {
 				if ((to === 'fade') === thru) return;
 				before(); if (to === 'fade') longer(); put('c', Object.assign({ m: to }, LSSeq.HIT.c[to])); after(); draw();
 			}));
+			if (thru) {
+				const full = Object.assign({}, LSSeq.HIT.c.fade, c), g = body.appendChild(mk('div', 'fades'));
+				g.append(slider('c', full, 'gs'), pickOne('c', full, 'ge', 'Ends', ['Hold', 'Repeat', 'Mirror']));
+			}
 		}
 		body.appendChild(mk('p', '', q.c ? `Every hit starts in this color and fades into the ${o.pal ? 'gradient' : 'color'}.` : 'Every hit has its color from the start.'));
 		const g = body.appendChild(mk('div', 'fades'));
@@ -2412,6 +2416,7 @@ function hitPick(o, say, before, after) {
 			const g = body.appendChild(mk('div', 'fades')), full = Object.assign({}, LSSeq.HIT[k][now[0]], q);
 			Object.keys(HIT_KEYS).filter(x => x in LSSeq.HIT[k][now[0]]).forEach(x => g.appendChild(slider(k, full, x)));
 			if ('mir' in LSSeq.HIT[k][now[0]]) g.appendChild(pickOne(k, full, 'mir', 'Ends', ['Repeat', 'Mirror']));
+			if (now[0] === 'fade') g.appendChild(pickOne(k, full, 'ge', 'Ends', ['Hold', 'Repeat', 'Mirror']));
 			if ('det' in LSSeq.HIT[k][now[0]]) g.appendChild(pickOne(k, full, 'det', 'Detail', ['Smooth', 'Soft', 'Rough', 'Gritty']));
 			if (!color && now[0] !== 'solid') { const l = body.appendChild(mk('label', 'tick')), c = mk('input'); c.type = 'checkbox'; c.checked = q.see !== 0; c.onchange = () => { before(); if (c.checked) delete full.see; else full.see = 0; put(k, full); after(); }; l.append(c, 'Show the layer below in the dark parts'); }
 		}
@@ -2450,7 +2455,7 @@ function fadeRow(w, edit, tinted) {
 	const glow = w.action && ACTIONS[w.action].glow && GLOW[w.action], pct = def => ({ lo: 0, hi: 1, def, unit: 100, to: x => x, of: v => v });
 	const sec = (def, hi) => ({ lo: 0, hi, def, unit: 1, to: x => x * x * hi, of: v => Math.sqrt(v / hi) });
 	(w.action === 'burst' ? [['size', 'Size %', { lo: 0.02, hi: 1, def: BURST.size, unit: 100, to: x => 0.02 + 0.98 * x * x, of: v => Math.sqrt((v - 0.02) / 0.98) }], ['num', 'How many', { lo: 1, hi: LSSeq.MAX_BURST, def: BURST.num, unit: 1, to: x => 1 + Math.round(x * (LSSeq.MAX_BURST - 1)), of: v => (v - 1) / (LSSeq.MAX_BURST - 1) }],
-		['run', 'Spread s', sec(BURST.run, 2)], ['out', 'Decay s', sec(BURST.out, FADE_MAX)], ['va', 'Var. decay %', pct(BURST.va)], w.head === '' ? null : ['sf', w.pal ? 'To gradient s' : 'To color s', sec(BURST.sf, 2)], w.from == null || w.from === '' ? null : ['from', 'Place %', pct(0)]].filter(Boolean) : sweep ? [['run', 'Time s', run], ...(w.action === 'comet' ? [['tail', 'Tail %', tail], ['va', 'Var. decay %', { lo: 0, hi: 1, def: 0, unit: 100, to: x => x, of: v => v }], ['dim', 'Head fade %', { lo: 0, hi: 1, def: 0, unit: 100, to: x => x, of: v => v }]] : [['out', 'Decay s', time]]), ['from', 'Start %', { lo: 0, hi: 1, def: fromOf(w), unit: 100, to: x => x, of: v => v }]] : [['in', 'Attack s', time], ['out', 'Decay s', time]]).concat(glow ? [['hz', w.bpm ? 'BPM' : 'Speed Hz', { lo: 0, hi: glow.hi, def: w.auto && w.action === 'breathe' ? 0 : glow.hz, unit: w.bpm ? 60 : 1, to: x => x * x * glow.hi, of: v => Math.sqrt(v / glow.hi) }], w.action === 'breathe' ? ['dim', 'Depth %', pct(1)] : ['duty', 'Amount %', pct(glow.much)]] : strobe ? [['hz', w.bpm ? 'BPM' : 'Speed Hz', rate], ['duty', 'Lit %', lit]] : []).forEach(([k, n, q]) => {
+		['run', 'Spread s', sec(BURST.run, 2)], ['out', 'Decay s', sec(BURST.out, FADE_MAX)], ['va', 'Var. decay %', pct(BURST.va)], w.pal ? ['gs', 'Gradient speed', { lo: 0.25, hi: 8, def: BURST.gs, unit: 1, to: x => 0.25 + 7.75 * x * x, of: v => Math.sqrt((v - 0.25) / 7.75) }] : null, w.head === '' ? null : ['sf', w.pal ? 'To gradient s' : 'To color s', sec(BURST.sf, 2)], w.from == null || w.from === '' ? null : ['from', 'Place %', pct(0)]].filter(Boolean) : sweep ? [['run', 'Time s', run], ...(w.action === 'comet' ? [['tail', 'Tail %', tail], ['va', 'Var. decay %', { lo: 0, hi: 1, def: 0, unit: 100, to: x => x, of: v => v }], ['dim', 'Head fade %', { lo: 0, hi: 1, def: 0, unit: 100, to: x => x, of: v => v }]] : [['out', 'Decay s', time]]), ['from', 'Start %', { lo: 0, hi: 1, def: fromOf(w), unit: 100, to: x => x, of: v => v }]] : [['in', 'Attack s', time], ['out', 'Decay s', time]]).concat(glow ? [['hz', w.bpm ? 'BPM' : 'Speed Hz', { lo: 0, hi: glow.hi, def: w.auto && w.action === 'breathe' ? 0 : glow.hz, unit: w.bpm ? 60 : 1, to: x => x * x * glow.hi, of: v => Math.sqrt(v / glow.hi) }], w.action === 'breathe' ? ['dim', 'Depth %', pct(1)] : ['duty', 'Amount %', pct(glow.much)]] : strobe ? [['hz', w.bpm ? 'BPM' : 'Speed Hz', rate], ['duty', 'Lit %', lit]] : []).forEach(([k, n, q]) => {
 		if (k === 'hz') {
 			const u = d.appendChild(mk('button', 'unit', w.bpm ? 'BPM' : 'Hz'));
 			u.setAttribute('aria-label', 'Speed in Hz or BPM');
@@ -2646,6 +2651,7 @@ function openWidget(w) {
 			if (k === 'own') { const c = inp(w.head, v => { w.head = v; }, 'color'); c.setAttribute('aria-label', 'Color it starts with'); hs.push(c); }
 			row('Starts as', hs, hs.length > 1 ? 'frow2 headrow' : 'frow');
 			row('Where', sel({ r: 'Random places', f: 'Always the same' }, w.from == null || w.from === '' ? 'r' : 'f', v => { if (v === 'r') delete w.from; else w.from = 0.5; }));
+			if (w.pal) row('Gradient ends', sel({ 0: 'Hold', 1: 'Repeat', 2: 'Mirror' }, +w.ge || 0, v => { if (+v) w.ge = +v; else delete w.ge; }));
 		}
 		if (a.sweep) {
 			row('Way', sel(Object.assign({}, WAY_NAMES), w.way || 0, v => { w.way = +v; }));
@@ -2806,7 +2812,7 @@ function pickTake(w, key, at, x) {
 		return;
 	}
 	const was = w.action ? { n: ACTIONS[w.action].n } : now;
-	if (w.action) { w.mode = (ACTIONS[w.action] || {}).held ? 'key' : 'toggle'; ['action', 'part', 'host', 'color', 'hz', 'rise', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'pal', 'look', 'size', 'num', 'sf'].forEach(k => delete w[k]); w.in = w.out = 0; }
+	if (w.action) { w.mode = (ACTIONS[w.action] || {}).held ? 'key' : 'toggle'; ['action', 'part', 'host', 'color', 'hz', 'rise', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'pal', 'look', 'size', 'num', 'sf', 'gs', 'ge'].forEach(k => delete w[k]); w.in = w.out = 0; }
 	const list = w[key] || (w[key] = []);
 	list[at] = x.m;
 	if (key === 'maps' && at === 0) LSPlay.relabel(w, was);
@@ -4808,7 +4814,7 @@ function replaceForm(q, v, k, vs) {
 		const x = items.find(i => i.k === what), w = blank();
 		pickTake(w, 'maps', 0, x);
 		if (!w.action) w.mode = 'key'; else if (ACTIONS[w.action].color) { tintTo(w, tint); w.out = w.action === 'flash' && tint.out != null ? tint.out : w.action === 'burst' && was.action !== 'burst' ? BURST.out : /^(comet|breathe)$/.test(w.action) ? 0 : was.action === w.action || (ACTIONS[was.action] || {}).color ? +was.out || 0.2 : 0.2; }
-		if (w.action === was.action) ['run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'size', 'num', 'sf', 'hz', 'rise', 'duty', 'bpm', 'through', 'in', 'out', 'value', 'target'].forEach(i => { if (was[i] !== undefined && !(w.action === 'flash' && (i === 'in' || i === 'out'))) w[i] = was[i]; });
+		if (w.action === was.action) ['run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'size', 'num', 'sf', 'gs', 'ge', 'hz', 'rise', 'duty', 'bpm', 'through', 'in', 'out', 'value', 'target'].forEach(i => { if (was[i] !== undefined && !(w.action === 'flash' && (i === 'in' || i === 'out'))) w[i] = was[i]; });
 		tlRelease();
 		const into = blocks => {
 			const same = y => !y.w.by && y.w.action === w.action && (y.w.host || '') === (w.host || '') && JSON.stringify([y.w.part, y.w.color, y.w.pal || '', y.w.look || 0, (y.w.maps || []).map(mapKey)]) === JSON.stringify([w.part, w.color, w.pal || '', w.look || 0, (w.maps || []).map(mapKey)]);
