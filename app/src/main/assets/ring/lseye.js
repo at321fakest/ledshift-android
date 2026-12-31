@@ -39,7 +39,7 @@
 	function note(v) { if (v === seen) return; seen = v; try { localStorage.setItem(KEY, v); } catch (e) {} }
 	const CSS = `.lseye { position: fixed; z-index: 30; left: 12px; right: 12px; top: calc(58px + env(safe-area-inset-top)); max-width: 440px; margin-left: auto; max-height: 72vh; overflow-y: auto; padding: 4px 12px 10px; border: 1px solid var(--mut); border-radius: 16px; background: var(--bar); box-shadow: 0 14px 34px #000c; font-size: 15px; }
 .lseye.in { position: static; max-width: none; max-height: none; overflow: visible; padding: 0; border: 0; background: none; box-shadow: none; } .lseye.in .part:not(.drag) .r { background: none; }
-.lseye .r { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto 34px; gap: 10px; align-items: center; min-height: 54px; border-bottom: 1px solid var(--line); background: var(--bar); } .lseye .part:last-of-type > .r { border-bottom: 0; }
+.lseye .own { width: 84px; display: grid; gap: 3px; } .lseye .r { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto auto auto 34px; gap: 10px; align-items: center; min-height: 54px; border-bottom: 1px solid var(--line); background: var(--bar); } .lseye .part:last-of-type > .r { border-bottom: 0; }
 .lseye .sub .r { grid-template-columns: minmax(0, 1fr) 84px auto auto; min-height: 44px; padding-left: 32px; font-size: 14px; } .lseye .sub .r.two { grid-template-columns: minmax(0, 1fr) auto; }
 .lseye svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: block; } .lseye canvas { width: 84px; height: 14px; display: block; }
 .lseye button { border: 0; background: none; padding: 0; min-height: 40px; color: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; font-weight: inherit; } .lseye .nm small { display: block; font-size: 12px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; }
@@ -78,6 +78,7 @@
 			box._live.push(LSLive.attach(cv, h.host, { mode: 'strip', len: h.len, stripH: 22 }));
 		});
 	}
+	const OWN_MAX = 3; // strips in a row of the menu
 	const bars = new Set();
 	const BAR_PAD = 8; // the space of a strip at its sides (lslive.js)
 	const mk = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
@@ -185,7 +186,9 @@
 				un.onclick = () => { if (!more) return; open1[k] = !open1[k]; draw(); };
 				un.disabled = !more; un.setAttribute('aria-label', (open1[k] ? 'Fold ' : 'Unfold ') + PARTS[k]);
 				grab.hidden = !can; grab.setAttribute('aria-label', 'Drag ' + PARTS[k] + ' up or down');
-				r.append(svg(k), nm, un, sw(on, PARTS[k], v => { before = null; offTo(flip(offNow(), k, v)); }), grab);
+				const own = mk('span', 'own'), seen = typeof LSLive === 'undefined' ? [] : list.filter(h => h.neu).slice(0, OWN_MAX); // what this part makes by itself, a strip for each controller
+				seen.forEach(h => { const cv = own.appendChild(mk('canvas')), tall = seen.length > 1 ? 9 : 14; cv.style.height = tall + 'px'; me.live.push(LSLive.attach(cv, h.host, { mode: 'strip', len: h.leds, stripH: tall, part: k })); });
+				r.append(svg(k), nm, own, un, sw(on, PARTS[k], v => { before = null; offTo(flip(offNow(), k, v)); }), grab);
 				if (more && open1[k]) part.appendChild(sub(k));
 				let y0 = 0, to = i;
 				grab.onpointerdown = e => { try { grab.setPointerCapture(e.pointerId); } catch (err) {} drag = true; y0 = e.clientY; to = i; part.classList.add('drag'); e.preventDefault(); };
