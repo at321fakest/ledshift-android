@@ -4726,7 +4726,10 @@ function drawSeqFade(box) {
 	}
 	const boom = seqBrush.k === LSSeq.BURST || seq.rows.some(r => r.b.some(q => q.k === LSSeq.BURST));
 	if (boom && !as) box.appendChild(el('div', 'mut', 'An Explosion starts white, or as the color picked here.'));
-	if (as || boom) { const [lo, hi] = LSSeq.RANGE.sf; box.appendChild(valueRow({ label: 'To color s', lo, hi, unit: 1, digits: 2, bend: 2 }, () => seq.sf, v => { seq.sf = v; seqSend(['sf']); })); }
+	if (as || boom) {
+		[['sh', 'Start hold s'], ['sf', 'Start fade s']].forEach(([k, label]) => { const [lo, hi] = LSSeq.RANGE[k]; box.appendChild(valueRow({ label, lo, hi, unit: 1, digits: 2, bend: 2 }, () => seq[k], v => { seq[k] = v; seqSend([k]); })); });
+		box.appendChild(el('div', 'mut', 'Start hold: how long it stays the start color, which makes the whole block last that much longer (a Strobe still ends with its square). Start fade: how long it then takes to change into its own color.'));
+	}
 	row('Gradients', [[0, 'Along the light'], [1, 'Through the fade']], seq.fg, v => { seq.fg = v; seqSend(['fg'].concat(v ? longer() : [])); drawSeqVals(); });
 	if (seq.fg) box.appendChild(el('div', 'mut', 'An LED starts at the beginning of the gradient and goes through it as it fades. Pick a gradient for a Solid, Strobe or Wipe block.'));
 	if (seq.fg || boom) {

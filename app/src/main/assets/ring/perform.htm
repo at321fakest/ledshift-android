@@ -1345,10 +1345,12 @@ function fadesOwn(l, pal) { return !!l && ((!!l.f && l.f.va > 0) || (!!pal && !!
 const risesItself = w => w.action === 'flash' && !!w.look && !!w.look.f && w.look.f.vt > 0 && +w.in > 0 && (w.host ? [w.host] : hosts).every(h => !conns[h] || (conns[h].fxNames || []).includes('LEDshift Hit'));
 // does the controller let the LEDs of hold h fade, each at its own speed (LEDshift Hit)? Else the page fades the segment
 const fadesItself = (h, w) => w.action === 'flash' && fadesOwn(w.look, w.pal) && +w.out > 0 && h.list.length > 0 && h.list.every(x => (conns[x.host].fxNames || []).includes('LEDshift Hit'));
+// ms a hit stays the color it starts with; its decay begins that much later
+const startHold = w => w.action === 'flash' && w.look && w.look.f && w.look.f.c ? (+w.look.f.h || 0) * 1000 : 0;
 function flashDown(w) { const n = hitCount[w.id] = (hitCount[w.id] || 0) + 1; holdDown(w, hexRgb(w.color), c => flashFx(c, w, n - 1)); }
 function flashFx(c, w, count) {
 	const id = (c.fxNames || []).indexOf('LEDshift Ramp'), hit = (c.fxNames || []).indexOf('LEDshift Hit'), pal = tintPal(c, w);
-	if (w.look && hit >= 0) { const q = LSSeq.hitBytes(w.look, count, pal != null, +w.out || 0, risesItself(w) ? +w.in : 0), start = w.look.f && w.look.f.c, own = hexRgb(w.color), [sx, ix, c1, c3] = start && pal == null ? [...own, 5] : [q.sx, q.ix, q.c1, q.c3]; return { fx: hit, sx, ix, c1, c2: q.c2, c3, o1: !!start, o2: false, col: [(start ? hexRgb(start) : own).concat(q.a), q.b, q.d], pal: pal == null ? 0 : pal, bm: seeBelow(w.look, w.pal) ? 8 : 0 }; }
+	if (w.look && hit >= 0) { const q = LSSeq.hitBytes(w.look, count, pal != null, +w.out || 0, risesItself(w) ? +w.in : 0), start = w.look.f && w.look.f.c, own = hexRgb(w.color), [sx, ix, c1, c3] = start && pal == null ? [...own, 5] : [q.sx, q.ix, q.c1, q.c3]; return { fx: hit, sx, ix, c1, c2: q.c2, c3, o1: !!start, o2: false, col: [(start ? LSSeq.mark(hexRgb(start), q.h) : own).concat(q.a), q.b, q.d], pal: pal == null ? 0 : pal, bm: seeBelow(w.look, w.pal) ? 8 : 0 }; }
 	return id < 0 || pal == null ? {} : { fx: id, sx: 0, ix: 0, c1: 0, c2: 128, c3: 16, o1: false, o2: false, pal };
 }
 const HZ = { lo: 0.1, hi: 15, def: 8 }, DUTY = { lo: 0.05, hi: 0.95, def: 0.5 };
@@ -1416,13 +1418,13 @@ function sweepDown(w) {
 	w.out, unevenly by w.va, through the gradient w.pal or as the color. w.head: color they start with, '' = none, for w.sf seconds. w.from: place of the first, else
 	at random. Every hit runs to its end by itself, as a comet does. A controller without the effect lights up as with Solid color.
 */
-const BURST = { size: 0.2, num: 3, run: 0.15, out: 0.8, va: 0.6, sf: 0.25, gs: 1 }; // gs, ge: how fast it goes through the gradient, see LSSeq
-const boomOf = (w, thru, seed) => { const v = k => w[k] == null || w[k] === '' ? BURST[k] : +w[k]; return { size: v('size'), num: Math.round(v('num')), at: w.from == null || w.from === '' ? null : +w.from, spread: v('run'), out: v('out') || 0.05, va: v('va'), sf: w.head === '' ? 0 : v('sf'), gs: v('gs'), ge: +w.ge || 0, thru, seed }; };
+const BURST = { size: 0.2, num: 3, run: 0.15, out: 0.8, va: 0.6, sf: 0.25, sh: 0, gs: 1 }; // gs, ge: how fast it goes through the gradient, see LSSeq
+const boomOf = (w, thru, seed) => { const v = k => w[k] == null || w[k] === '' ? BURST[k] : +w[k]; return { size: v('size'), num: Math.round(v('num')), at: w.from == null || w.from === '' ? null : +w.from, spread: v('run'), out: v('out') || 0.05, va: v('va'), sf: w.head === '' ? 0 : v('sf'), sh: w.head === '' ? 0 : v('sh'), gs: v('gs'), ge: +w.ge || 0, thru, seed }; };
 function burstDown(w) {
 	const q = boomOf(w, false, 0), v = Object.assign({}, w, { id: w.id + '~' + (++sweepNo), in: 0, out: 0 }), byte = x => Math.round(clamp(x, 0, 1) * 255), secs = x => byte(Math.sqrt(clamp(x, 0, 5) / 5));
 	const fx = c => {
 		const id = (c.fxNames || []).indexOf('LEDshift Burst'), pal = tintPal(c, w), rgb = hexRgb(w.color);
-		return id < 0 ? {} : { fx: id, sx: byte(q.size), ix: q.num + (q.at == null ? 0 : 128), c1: secs(q.spread), c2: byte(q.at || 0), c3: Math.round(q.va * 31), col: [q.sf ? hexRgb(w.head || '#ffffff') : rgb, rgb.concat(secs(q.sf)), [secs(q.out), Math.round(q.gs * 8), q.ge]], o1: q.sf > 0, o2: pal != null, pal: pal == null ? 0 : pal, bm: 8 };
+		return id < 0 ? {} : { fx: id, sx: byte(q.size), ix: q.num + (q.at == null ? 0 : 128), c1: secs(q.spread), c2: byte(q.at || 0), c3: Math.round(q.va * 31), col: [q.sf ? hexRgb(w.head || '#ffffff') : rgb, rgb.concat(secs(q.sf)), [secs(q.out), Math.round(q.gs * 8), q.ge, secs(q.sh)]], o1: q.sf > 0, o2: pal != null, pal: pal == null ? 0 : pal, bm: 8 };
 	};
 	const old = sweepsOf(w.id);
 	old.slice(0, Math.max(0, old.length - SWEEPS + 1)).forEach(id => holdEnd(holds[id], { id }));
@@ -1472,15 +1474,17 @@ function holdUp(w) {
 	if (!h.run) holdFall(h, w);
 }
 function holdFall(h, w) {
+	const no = h.no = (h.no || 0) + 1, stay = startHold(w); // no: let go again since, that one counts
 	const fall = () => {
-		if (holds[w.id] !== h || !h.up) return;
+		if (holds[w.id] !== h || !h.up || h.no !== no) return;
 		if (!fadesItself(h, w)) { holdRamp(h, w, 0, +w.out || 0, () => holdEnd(h, w)); return; }
 		const run = h.run = {}; // hit again before the end: h.run is another one
 		h.list.forEach(x => send({ tt: 0, seg: holdIds(x).map(id => ({ id, o2: true })) }, x.host));
 		level[w.id] = 0; drawW(w);
 		setTimeout(() => { if (holds[w.id] === h && h.run === run && h.up) holdEnd(h, w); }, w.out * 1000 + 80);
 	};
-	const wait = Math.max(HOLD_MIN, h.least) - (Date.now() - h.at);
+	// a block of the timeline gets longer by the time of the start color; a key that was held longer than that anyway goes at once
+	const wait = Math.max(0, Math.max(HOLD_MIN, h.least, h.auto ? 0 : stay) - (Date.now() - h.at)) + (h.auto ? stay : 0);
 	if (wait <= 0) fall(); else setTimeout(fall, wait);
 }
 const PARK_MS = 1500;
@@ -2342,7 +2346,7 @@ function tintPick(o, say, before, after, hit) {
 */
 const HIT_MODES = { Color: { k: 'c', m: [['ramp', 'Ramp'], ['noise', 'Noise'], ['solid', 'Solid'], ['bright', 'Level'], ['fade', 'Fade']] }, Brightness: { k: 'b', m: [['solid', 'Solid'], ['ramp', 'Ramp'], ['noise', 'Noise']] }, Fade: { k: 'f', m: [] } };
 // key: name, lowest, highest, bend (more of the slider for low values), as % of
-const HIT_KEYS = { gs: ['Gradient speed', 0.25, 8, 2, 1], val: ['Value %', 0, 1, 1, 100], rep: ['Repeat', 0.25, 16, 2, 1], sc: ['Scale', 0.5, 20, 2, 1], ph: ['Phase', 0, 1, 1, 1], step: ['Phase per hit', 0, 1, 1, 1], spd: ['Speed', -2, 2, 1, 1], k: ['Contrast', 0, 6, 2, 1], off: ['Offset', -1, 1, 1, 1], t: ['Fade in s', 0.02, 5, 2, 1], out: ['Decay s', 0, FADE_MAX, 2, 1], in: ['Attack s', 0, FADE_MAX, 2, 1], vt: ['Var. attack %', 0, 1, 1, 100], va: ['Var. decay %', 0, 1, 1, 100] };
+const HIT_KEYS = { gs: ['Gradient speed', 0.25, 8, 2, 1], val: ['Value %', 0, 1, 1, 100], rep: ['Repeat', 0.25, 16, 2, 1], sc: ['Scale', 0.5, 20, 2, 1], ph: ['Phase', 0, 1, 1, 1], step: ['Phase per hit', 0, 1, 1, 1], spd: ['Speed', -2, 2, 1, 1], k: ['Contrast', 0, 6, 2, 1], off: ['Offset', -1, 1, 1, 1], h: ['Start hold s', 0, 3, 2, 1], t: ['Start fade s', 0.02, 5, 2, 1], out: ['Decay s', 0, FADE_MAX, 2, 1], in: ['Attack s', 0, FADE_MAX, 2, 1], vt: ['Var. attack %', 0, 1, 1, 100], va: ['Var. decay %', 0, 1, 1, 100] };
 const HIT_SAY = { ramp: 'The gradient lies along the light', noise: 'Soft blobs of the gradient', solid: 'One color for all; each hit moves on by Phase per hit', fade: 'Each LED goes through the gradient as it fades. Speed 4 runs through all the colors in the first quarter of the decay; then Hold keeps the last one, Repeat starts over and Mirror goes back and forth', bright: 'Dark parts take the start of the gradient, bright ones its end' };
 let hitTab = 'Color';
 function hitPick(o, say, before, after) {
@@ -2357,7 +2361,7 @@ function hitPick(o, say, before, after) {
 		let fresh = true;
 		i.type = 'number'; i.step = 'any'; i.min = lo * unit; i.max = hi * unit; i.setAttribute('aria-label', n);
 		r.type = 'range'; r.min = 0; r.max = 1; r.step = 0.005; r.value = of(q[key]); r.setAttribute('aria-label', n);
-		const set = v => { v = clamp(v, lo, hi); q[key] = key === 'out' || key === 'in' || key === 't' ? +v.toFixed(2) : key === 'rep' || key === 'gs' ? Math.round(v * 4) / 4 : Math.abs(v) < 0.02 && lo < 0 ? 0 : +v.toFixed(3); if (key !== 'out' && key !== 'in') put(k, q); tell(); };
+		const set = v => { v = clamp(v, lo, hi); q[key] = key === 'out' || key === 'in' || key === 't' || key === 'h' ? +v.toFixed(2) : key === 'rep' || key === 'gs' ? Math.round(v * 4) / 4 : Math.abs(v) < 0.02 && lo < 0 ? 0 : +v.toFixed(3); if (key !== 'out' && key !== 'in') put(k, q); tell(); };
 		r.oninput = () => { if (fresh) before(); fresh = false; set(to(+r.value)); };
 		r.onchange = () => { fresh = true; after(); };
 		i.onchange = () => { const v = parseFloat(i.value); if (isNaN(v)) { tell(); return; } before(); set(v / unit); r.value = of(q[key]); after(); };
@@ -2368,7 +2372,7 @@ function hitPick(o, say, before, after) {
 	let startOwn = false; // white that was picked under Own color
 	const longer = () => { if (!(o.out >= 0.3)) o.out = 0.5; }; // too short a decay to see it
 	const fadeTab = () => {
-		const q = Object.assign({ t: 0.25, va: 0, vt: 0 }, o.look && o.look.f), as = !q.c ? 'Off' : q.c === '#ffffff' && !startOwn ? 'White' : 'Own color', pick = c => { before(); if (c) { if (!q.c) longer(); q.c = c; } else delete q.c; put('f', q); after(); draw(); };
+		const q = Object.assign({ h: 0, t: 0.25, va: 0, vt: 0 }, o.look && o.look.f), as = !q.c ? 'Off' : q.c === '#ffffff' && !startOwn ? 'White' : 'Own color', pick = c => { before(); if (c) { if (!q.c) longer(); q.c = c; } else delete q.c; put('f', q); after(); draw(); };
 		body.append(mk('h2', '', 'Starts as'), kindBar(['Off', 'White', 'Own color'], as, x => { startOwn = x === 'Own color'; pick(x === 'Off' ? '' : x === 'White' ? '#ffffff' : q.c && q.c !== '#ffffff' ? q.c : '#ffd9a0'); }));
 		if (as === 'Own color') {
 			body.appendChild(tintSet(q.c, o.pal, 'Starts as', (c, live, first) => { if (first) before(); q.c = c; put('f', q); if (!live) { after(); draw(); } }));
@@ -2385,14 +2389,14 @@ function hitPick(o, say, before, after) {
 				g.append(slider('c', full, 'gs'), pickOne('c', full, 'ge', 'Ends', ['Hold', 'Repeat', 'Mirror']));
 			}
 		}
-		body.appendChild(mk('p', '', q.c ? `Every hit starts in this color and fades into the ${o.pal ? 'gradient' : 'color'}.` : 'Every hit has its color from the start.'));
+		body.appendChild(mk('p', '', q.c ? `Every hit stays this color for Start hold, then changes into the ${o.pal ? 'gradient' : 'color'} within Start fade. The hold makes the whole hit longer.` : 'Every hit has its color from the start.'));
 		const g = body.appendChild(mk('div', 'fades'));
 		if (o.out == null) o.out = 0.2;
 		if (o.in == null) o.in = 0;
 		g.appendChild(slider('f', o, 'in'));
 		const a = g.appendChild(slider('f', q, 'vt')), ar = a.querySelector('input[type=range]'), ad = ar.onchange;
 		ar.onchange = () => { if (q.vt > 0 && o.in < 0.1) { o.in = 0.3; ad(); draw(); } else ad(); }; // without an attack there is nothing to vary
-		if (q.c) { const x = g.appendChild(slider('f', q, 't')); x.querySelector('.cap span').textContent = o.pal ? 'To gradient s' : 'To color s'; }
+		if (q.c) g.append(slider('f', q, 'h'), slider('f', q, 't'));
 		g.appendChild(slider('f', o, 'out'));
 		const v = g.appendChild(slider('f', q, 'va')), r = v.querySelector('input[type=range]'), done = r.onchange;
 		r.onchange = () => { if (q.va > 0 && !(o.out >= 0.3)) { longer(); done(); draw(); } else done(); };
@@ -2437,7 +2441,7 @@ function hitPick(o, say, before, after) {
 	(function frame() {
 		if (!cv.isConnected || !s.classList.contains('open')) return;
 		requestAnimationFrame(frame);
-		const W = cv.clientWidth, H = cv.clientHeight, x = sheetOf(cv, W, H), t = performance.now(), song1 = tlOpen && nowSong(), ms = 60000 / ((song1 && song1.bpm) || clock.bpm || 120), n = 36, out = (o.out == null ? 0.2 : +o.out) * 1000, every = Math.max(1, Math.ceil(0.5 + out / ms - 0.01)), b = t / ms / every, age = (b % 1) * every * ms, since = age > ms / 2 ? age - ms / 2 : null, own = fadesOwn(o.look, o.pal), all = hitTab === 'Fade' || (!!o.pal && !!o.look && !!o.look.c && o.look.c.m === 'fade');
+		const W = cv.clientWidth, H = cv.clientHeight, x = sheetOf(cv, W, H), t = performance.now(), song1 = tlOpen && nowSong(), ms = 60000 / ((song1 && song1.bpm) || clock.bpm || 120), n = 36, out = (o.out == null ? 0.2 : +o.out) * 1000, stay = o.look && o.look.f && o.look.f.c ? (o.look.f.h || 0) * 1000 : 0, end = ms / 2 + stay, every = Math.max(1, Math.ceil((end + out) / ms - 0.01)), b = t / ms / every, age = (b % 1) * every * ms, since = age > end ? age - end : null, own = fadesOwn(o.look, o.pal), all = hitTab === 'Fade' || (!!o.pal && !!o.look && !!o.look.c && o.look.c.m === 'fade');
 		const lut = o.pal ? palLut(palNames.indexOf(o.pal)) : null, at = LSSeq.hit(LSSeq.hitBytes(o.look, Math.floor(b), !!lut, out / 1000, +o.in || 0), Math.round(t), n, LSGraph.noise3, age, all ? since : null, Math.floor(b)), lev = since == null || (own && all) ? 1 : Math.max(all ? 0 : 0.25, 1 - since / Math.max(1, out)), start = hexRgb((o.look && o.look.f && o.look.f.c) || '#ffffff'), r = Math.min(W / n * 0.38, H / 3);
 		for (let i = 0; i < n; i++) { const [m, p, s] = at(i), c = (p == null ? hexRgb(o.color || '#ffffff') : lut(p)).map((v, k) => v + (start[k] - v) * s); x.fillStyle = rgbHex(c.map(v => 18 + v * m * lev * 0.93)); x.beginPath(); x.arc((i + 0.5) * W / n, H / 2, r, 0, 7); x.fill(); }
 	})();
@@ -2455,7 +2459,7 @@ function fadeRow(w, edit, tinted) {
 	const glow = w.action && ACTIONS[w.action].glow && GLOW[w.action], pct = def => ({ lo: 0, hi: 1, def, unit: 100, to: x => x, of: v => v });
 	const sec = (def, hi) => ({ lo: 0, hi, def, unit: 1, to: x => x * x * hi, of: v => Math.sqrt(v / hi) });
 	(w.action === 'burst' ? [['size', 'Size %', { lo: 0.02, hi: 1, def: BURST.size, unit: 100, to: x => 0.02 + 0.98 * x * x, of: v => Math.sqrt((v - 0.02) / 0.98) }], ['num', 'How many', { lo: 1, hi: LSSeq.MAX_BURST, def: BURST.num, unit: 1, to: x => 1 + Math.round(x * (LSSeq.MAX_BURST - 1)), of: v => (v - 1) / (LSSeq.MAX_BURST - 1) }],
-		['run', 'Spread s', sec(BURST.run, 2)], ['out', 'Decay s', sec(BURST.out, FADE_MAX)], ['va', 'Var. decay %', pct(BURST.va)], w.pal ? ['gs', 'Gradient speed', { lo: 0.25, hi: 8, def: BURST.gs, unit: 1, to: x => 0.25 + 7.75 * x * x, of: v => Math.sqrt((v - 0.25) / 7.75) }] : null, w.head === '' ? null : ['sf', w.pal ? 'To gradient s' : 'To color s', sec(BURST.sf, 2)], w.from == null || w.from === '' ? null : ['from', 'Place %', pct(0)]].filter(Boolean) : sweep ? [['run', 'Time s', run], ...(w.action === 'comet' ? [['tail', 'Tail %', tail], ['va', 'Var. decay %', { lo: 0, hi: 1, def: 0, unit: 100, to: x => x, of: v => v }], ['dim', 'Head fade %', { lo: 0, hi: 1, def: 0, unit: 100, to: x => x, of: v => v }]] : [['out', 'Decay s', time]]), ['from', 'Start %', { lo: 0, hi: 1, def: fromOf(w), unit: 100, to: x => x, of: v => v }]] : [['in', 'Attack s', time], ['out', 'Decay s', time]]).concat(glow ? [['hz', w.bpm ? 'BPM' : 'Speed Hz', { lo: 0, hi: glow.hi, def: w.auto && w.action === 'breathe' ? 0 : glow.hz, unit: w.bpm ? 60 : 1, to: x => x * x * glow.hi, of: v => Math.sqrt(v / glow.hi) }], w.action === 'breathe' ? ['dim', 'Depth %', pct(1)] : ['duty', 'Amount %', pct(glow.much)]] : strobe ? [['hz', w.bpm ? 'BPM' : 'Speed Hz', rate], ['duty', 'Lit %', lit]] : []).forEach(([k, n, q]) => {
+		['run', 'Spread s', sec(BURST.run, 2)], ['out', 'Decay s', sec(BURST.out, FADE_MAX)], ['va', 'Var. decay %', pct(BURST.va)], w.pal ? ['gs', 'Gradient speed', { lo: 0.25, hi: 8, def: BURST.gs, unit: 1, to: x => 0.25 + 7.75 * x * x, of: v => Math.sqrt((v - 0.25) / 7.75) }] : null, w.head === '' ? null : ['sh', 'Start hold s', sec(BURST.sh, 2)], w.head === '' ? null : ['sf', 'Start fade s', sec(BURST.sf, 2)], w.from == null || w.from === '' ? null : ['from', 'Place %', pct(0)]].filter(Boolean) : sweep ? [['run', 'Time s', run], ...(w.action === 'comet' ? [['tail', 'Tail %', tail], ['va', 'Var. decay %', { lo: 0, hi: 1, def: 0, unit: 100, to: x => x, of: v => v }], ['dim', 'Head fade %', { lo: 0, hi: 1, def: 0, unit: 100, to: x => x, of: v => v }]] : [['out', 'Decay s', time]]), ['from', 'Start %', { lo: 0, hi: 1, def: fromOf(w), unit: 100, to: x => x, of: v => v }]] : [['in', 'Attack s', time], ['out', 'Decay s', time]]).concat(glow ? [['hz', w.bpm ? 'BPM' : 'Speed Hz', { lo: 0, hi: glow.hi, def: w.auto && w.action === 'breathe' ? 0 : glow.hz, unit: w.bpm ? 60 : 1, to: x => x * x * glow.hi, of: v => Math.sqrt(v / glow.hi) }], w.action === 'breathe' ? ['dim', 'Depth %', pct(1)] : ['duty', 'Amount %', pct(glow.much)]] : strobe ? [['hz', w.bpm ? 'BPM' : 'Speed Hz', rate], ['duty', 'Lit %', lit]] : []).forEach(([k, n, q]) => {
 		if (k === 'hz') {
 			const u = d.appendChild(mk('button', 'unit', w.bpm ? 'BPM' : 'Hz'));
 			u.setAttribute('aria-label', 'Speed in Hz or BPM');
@@ -2812,7 +2816,7 @@ function pickTake(w, key, at, x) {
 		return;
 	}
 	const was = w.action ? { n: ACTIONS[w.action].n } : now;
-	if (w.action) { w.mode = (ACTIONS[w.action] || {}).held ? 'key' : 'toggle'; ['action', 'part', 'host', 'color', 'hz', 'rise', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'pal', 'look', 'size', 'num', 'sf', 'gs', 'ge'].forEach(k => delete w[k]); w.in = w.out = 0; }
+	if (w.action) { w.mode = (ACTIONS[w.action] || {}).held ? 'key' : 'toggle'; ['action', 'part', 'host', 'color', 'hz', 'rise', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'pal', 'look', 'size', 'num', 'sf', 'sh', 'gs', 'ge'].forEach(k => delete w[k]); w.in = w.out = 0; }
 	const list = w[key] || (w[key] = []);
 	list[at] = x.m;
 	if (key === 'maps' && at === 0) LSPlay.relabel(w, was);
@@ -2892,7 +2896,7 @@ function pickView(body, get) {
 		requestAnimationFrame(frame);
 		const t = performance.now(), { rep, len, lines } = get(), s = tlOpen && nowSong(), bpm = s && s.bpm || clock.bpm || 120, on = s && s.bpm ? songBeat(t) : null;
 		const beat = on != null && (isFree() ? free.on : songSt.on) ? on : t / 60000 * bpm, ms = 60000 / bpm, l = len || 1;
-		const upAt = o => { const at = mod(beat - o / ms, rep || LSSong.BAR); return at < l ? 1 : clamp(1 - (at - l) * ms / 200, 0, 1); };
+		const upAt = (o, l1 = l) => { const at = mod(beat - o / ms, rep || LSSong.BAR); return at < l1 ? 1 : clamp(1 - (at - l1) * ms / 200, 0, 1); };
 		now = {};
 		lines.forEach(q => {
 			if (!q.act || !!HITS.includes(q.act)) return;
@@ -2914,8 +2918,9 @@ function pickView(body, get) {
 					return;
 				}
 				const lut = q.pal && ACTIONS[q.act].color ? palLut(palNames.indexOf(q.pal)) : null, n = g.stop - g.start;
-				const look = q.act === 'flash' && q.look ? LSSeq.hit(LSSeq.hitBytes(q.look, Math.floor((beat - (q.o || 0) / ms) / every), !!lut, q.out, q.w && +q.w.in || 0), Math.round(t), n, LSGraph.noise3, age * ms, age > l ? (age - l) * ms : null, Math.floor(beat / every)) : null;
-				list.push({ at: look || (lut && (i => [1, i / n, 0])), head: look && q.look.f && q.look.f.c ? hexRgb(q.look.f.c) : null, light: !!look && seeBelow(q.look, q.pal), lut, from: g.start, to: g.stop, color: q.act === 'blackout' ? [0, 0, 0] : hexRgb(q.color || '#ffffff'), level: q.act === 'strobe' && t % 125 > 62 ? 0 : look && fadesOwn(q.look, q.pal) ? 1 : upAt(q.o || 0) });
+				const lit = l + (q.act === 'flash' && q.look && q.look.f && q.look.f.c ? (+q.look.f.h || 0) * 1000 / ms : 0); // with the time of the start color
+				const look = q.act === 'flash' && q.look ? LSSeq.hit(LSSeq.hitBytes(q.look, Math.floor((beat - (q.o || 0) / ms) / every), !!lut, q.out, q.w && +q.w.in || 0), Math.round(t), n, LSGraph.noise3, age * ms, age > lit ? (age - lit) * ms : null, Math.floor(beat / every)) : null;
+				list.push({ at: look || (lut && (i => [1, i / n, 0])), head: look && q.look.f && q.look.f.c ? hexRgb(q.look.f.c) : null, light: !!look && seeBelow(q.look, q.pal), lut, from: g.start, to: g.stop, color: q.act === 'blackout' ? [0, 0, 0] : hexRgb(q.color || '#ffffff'), level: q.act === 'strobe' && t % 125 > 62 ? 0 : look && fadesOwn(q.look, q.pal) ? 1 : upAt(q.o || 0, lit) });
 			}));
 		});
 		v.say(); LSLive.redraw();
@@ -4814,7 +4819,7 @@ function replaceForm(q, v, k, vs) {
 		const x = items.find(i => i.k === what), w = blank();
 		pickTake(w, 'maps', 0, x);
 		if (!w.action) w.mode = 'key'; else if (ACTIONS[w.action].color) { tintTo(w, tint); w.out = w.action === 'flash' && tint.out != null ? tint.out : w.action === 'burst' && was.action !== 'burst' ? BURST.out : /^(comet|breathe)$/.test(w.action) ? 0 : was.action === w.action || (ACTIONS[was.action] || {}).color ? +was.out || 0.2 : 0.2; }
-		if (w.action === was.action) ['run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'size', 'num', 'sf', 'gs', 'ge', 'hz', 'rise', 'duty', 'bpm', 'through', 'in', 'out', 'value', 'target'].forEach(i => { if (was[i] !== undefined && !(w.action === 'flash' && (i === 'in' || i === 'out'))) w[i] = was[i]; });
+		if (w.action === was.action) ['run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'size', 'num', 'sf', 'sh', 'gs', 'ge', 'hz', 'rise', 'duty', 'bpm', 'through', 'in', 'out', 'value', 'target'].forEach(i => { if (was[i] !== undefined && !(w.action === 'flash' && (i === 'in' || i === 'out'))) w[i] = was[i]; });
 		tlRelease();
 		const into = blocks => {
 			const same = y => !y.w.by && y.w.action === w.action && (y.w.host || '') === (w.host || '') && JSON.stringify([y.w.part, y.w.color, y.w.pal || '', y.w.look || 0, (y.w.maps || []).map(mapKey)]) === JSON.stringify([w.part, w.color, w.pal || '', w.look || 0, (w.maps || []).map(mapKey)]);

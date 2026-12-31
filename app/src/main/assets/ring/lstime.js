@@ -20,7 +20,7 @@
 	'use strict';
 	const MAX_ROWS = 24, MAX_BLOCKS = 80, MAX_OFF = 2000, MAX_LEFT = 400, TINY = 1 / 16, FAR = 1e5, EPS = 1e-6;
 	const CHANGES = ['col', 'act', 'light'], NEW_MAX = 32; // beats without anything new after which it changes all the same
-	const W_KEYS = ['id', 'by', 'label', 'mode', 'action', 'maps', 'part', 'host', 'color', 'in', 'out', 'hz', 'rise', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'pal', 'look', 'size', 'num', 'sf', 'gs', 'ge', 'value', 'target', 'momentary'];
+	const W_KEYS = ['id', 'by', 'label', 'mode', 'action', 'maps', 'part', 'host', 'color', 'in', 'out', 'hz', 'rise', 'duty', 'bpm', 'through', 'run', 'tail', 'va', 'dim', 'from', 'way', 'head', 'pal', 'look', 'size', 'num', 'sf', 'sh', 'gs', 'ge', 'value', 'target', 'momentary'];
 	const num = (v, lo, hi, def) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
 	const fine = v => Math.round(v * 768) / 768; // halves and thirds of 1/16 and up are exact
 	function block(e) {
