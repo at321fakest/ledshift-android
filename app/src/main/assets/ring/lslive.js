@@ -568,28 +568,28 @@
 
 	/*
 		The previz behind the page: the lights as they are now, large and faint, on every screen that
-		calls this with its controller. Settings bg = how strong (0 = off) and bgView = how three pieces
+		calls this with its controller, when LSUI.viz() is 'back'. Settings bg = how strong and bgView = how three pieces
 		are drawn without a map (LSMap.RING_VIEWS). pieces = [[first LED, end], ...], len = LED count.
 	*/
-	// all: every linked controller as for scene(), for when they were placed
+	// all: every linked controller as for scene(), for when they were placed; part: only that part of the picture; into: a sheet that covers the page
 	let back = null;
 	const backLevel = v => v * 0.3; // the setting goes to 1; more than this would drown the text on it
-	function background(host, pieces, len, all) {
-		const s = ui(), on = +s.bg > 0 && liveOn() && len > 0, de = document.documentElement;
+	function background(host, pieces, len, all, part, into) {
+		const s = ui(), on = !!root.LSUI && LSUI.viz() === 'back' && liveOn() && len > 0, de = document.documentElement;
 		de.classList.toggle('ls-bg', on);
-		const key = on ? JSON.stringify([placed && all ? all : [host, pieces, len], s.bgView]) : '';
-		if (back && back.key !== key) { back.stop(); back.canvas.remove(); back = null; }
+		const key = on ? JSON.stringify([placed && all ? all : [host, pieces, len], s.bgView, part, into && into.id]) : '';
+		if (back && (back.key !== key || !back.canvas.isConnected)) { back.stop(); back.canvas.remove(); back = null; }
 		if (!on) return;
 		if (!back) {
 			const cv = document.createElement(placed && all ? 'div' : 'canvas');
 			cv.className = 'ls-back';
 			cv.setAttribute('aria-hidden', 'true');
-			document.body.appendChild(cv);
-			if (placed && all) { back = scene(cv, all, { maxH: Math.max(200, innerHeight * 0.7), view: s.bgView }); back.canvas = cv; }
-			else back = attach(cv, host, { len, maxH: Math.max(200, innerHeight * 0.7), rings: pieces.length ? pieces : [[0, len]], view: s.bgView });
+			(into || document.body).appendChild(cv);
+			if (placed && all) { back = scene(cv, all, { maxH: Math.max(200, innerHeight * 0.7), view: s.bgView, part }); back.canvas = cv; }
+			else back = attach(cv, host, { len, maxH: Math.max(200, innerHeight * 0.7), rings: pieces.length ? pieces : [[0, len]], view: s.bgView, part });
 			back.key = key;
 		}
-		back.canvas.style.opacity = backLevel(s.bg);
+		back.canvas.style.opacity = backLevel(+s.bg > 0 ? +s.bg : 0.7);
 	}
 
 	function setMap(m) { map = m; subs.forEach(s => { s.lay = layout(s); }); schedule(); }

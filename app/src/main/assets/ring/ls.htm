@@ -362,7 +362,7 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 /* the preview stays in sight while the settings under it scroll */
 .eyehid { padding: 10px 12px; border: 1px solid var(--acc); border-radius: 14px; font-size: 14px; } .eyehid button { flex: none; min-height: 40px; }
 #seqMix { position: sticky; top: 0; z-index: 4; flex-shrink: 0; margin: 0 -4px; box-shadow: 0 0 0 4px var(--bg); }
-#seqView { position: sticky; top: 58px; z-index: 3; margin: 0 -16px; padding: 4px 16px 8px; background: var(--bg); border-bottom: 1px solid var(--cb); }
+#seqView { position: sticky; top: 58px; z-index: 3; margin: 0 -16px; padding: 0 16px 8px; background: var(--bg); } #viz { margin-top: 10px; }
 #seqPats { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 16px; }
 #seqPats button { flex: none; min-height: 40px; border-radius: 20px; padding: 0 14px; font-size: 13px; }
 #seqGrid { display: grid; gap: 6px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
@@ -480,6 +480,7 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 		<div id="paintRow" hidden><button data-p="draw">Paint</button><button data-p="erase">Erase</button><button data-p="clear">Clear all</button></div>
 		<div id="paintVals" hidden></div>
 	</div>
+	<div id="viz" hidden></div>
 	<div id="lookBar"></div>
 </div>
 <div id="stage"><div id="stageIn"></div><button class="icon ghost" id="stageEdit" aria-label="Edit the layout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M9.500 5.500L12 3l2.500 2.500M9.500 18.500L12 21l2.500-2.500M5.500 9.500L3 12l2.500 2.500M18.500 9.500L21 12l-2.500 2.500"/></svg></button><button class="icon ghost" id="stageBrush" aria-label="Brush settings" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4c-5 2-9 6-11 9l2 2c3-2 7-6 9-11z"/><path d="M8 14c-3 0-3 3-5 5 3 1 7 0 7-3z"/></svg></button></div>
@@ -822,6 +823,7 @@ function updPin() {
 	pin.classList.toggle('off', !show);
 	if (!show) { updBack(); LSUI.groupButton(gId('btnGrp'), []); }
 	updStage();
+	LSEye.small(gId('viz'), show && !painting && tab === 'tLayers' && !lightsOn() ? vizList(hosts) : [], 'l');
 	if (!show) { if (pinLive) { pinLive.stop(); pinLive = null; } pinRest([]); return; }
 	const can = canPaint(c);
 	if (!can || (pinLive && pinLive.host !== cur)) painting = '';
@@ -1234,12 +1236,18 @@ function bindDrawer() {
 		else if (e.type === 'pointerup') { setFull(!was); updRows(); if (!was) updLayers(); }
 	};
 }
-// the previz behind the page, of the selected controller; not while the large preview for painting shows the same
+// controllers for LSEye.small()
+const vizList = list => list.filter(h => ctl[h] && ctl[h].ok && ctl[h].state && ledCount(ctl[h]) > 0).map(h => {
+	const c = ctl[h], seen = new Set(), segs = LSUI.noTemp(c.state).seg, p = stripPieces(c).map(g => [g.start, g.stop, segName(g)]), spots = !!(window.LSSpots && LSSpots[h]);
+	return { host: h, len: ledCount(c), spots, rings: !spots && p.length > 1 && p.length < 5 ? p : null, pieces: p.length ? p : [[0, ledCount(c), '']], layers: segs.filter(g => g.stop > g.start && !LSUI.isMask(g, segs) && !seen.has(segName(g)) && seen.add(segName(g))).map(g => [g.start, g.stop, segName(g)]) };
+});
+// the rings behind the page (LSUI.viz), of the selected controller, with what the page itself makes; not while the large preview for painting shows the same
 function updBack() {
-	const c = ctl[cur];
-	if (!c || !c.ok || !c.state || (painting && !gId('pin').classList.contains('off')) || lightsOn()) { LSLive.background('', [], 0); return; }
-	LSLive.background(cur, stripPieces(c).map(g => [g.start, g.stop]), ledCount(c), placeList());
+	const c = ctl[cur], sheet = gId('seqSheet').hidden ? null : gId('seqSheet');
+	if (!c || !c.ok || !c.state || (!sheet && ((painting && !gId('pin').classList.contains('off')) || lightsOn()))) { LSLive.background('', [], 0); return; }
+	LSLive.background(cur, stripPieces(c).map(g => [g.start, g.stop]), ledCount(c), placeList(), sheet ? 's' : tab === 'tLayers' ? 'l' : undefined, sheet);
 }
+addEventListener('ls-viz', () => { updPin(); updBack(); if (!gId('seqSheet').hidden) seqViz(); if (tab === 'tSet') updSettings(); });
 
 // ---------- groups ----------
 // Group chips select segments by name; the controls of the other tabs then work on those (lsui.js).
@@ -4294,7 +4302,7 @@ function openSeq(i) {
 function closeSeq() {
 	gId('seqSheet').hidden = true;
 	if (seqLive) { seqLive.forEach(l => l.stop()); seqLive = null; }
-	LSEye.close(); navOn(tab);
+	LSEye.close(); navOn(tab); updBack();
 	if (tab === 'tLayers') updLayers();
 	lookSoon();
 }
@@ -4328,16 +4336,16 @@ function seqKindBg(q, l) {
 		default: return c;
 	}
 }
+const seqViz = () => LSEye.small(gId('seqView'), vizList(seqWide ? seqHosts() : [cur]), 's');
 function drawSeq() {
 	const c = ctl[cur], box = gId('seqIn'), rings = seqRings(c), all = seqHosts(), shown = seqWide ? all : [cur];
 	if (seqLive) { seqLive.forEach(l => l.stop()); seqLive = null; }
 	box.innerHTML = `<div class="top">
 		<div><input id="seqName" maxlength="32" aria-label="Name of the sequence" value="${esc(seqTitle(seqAll, seqI))}"><div class="mut" id="seqHint"></div></div><button class="icon" data-a="eye" data-lay aria-label="What is seen on the lights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="width:22px;height:22px"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button><button data-a="play"></button></div>
-		<div id="seqMix"></div><div id="seqHid"></div>
+		<div id="seqMix"></div><div id="seqView"></div><div id="seqHid"></div>
 		<div id="seqSaved"></div>
 		<div id="seqAllBox"></div>
 		${all.length > 1 ? `<div class="modes" id="seqWho"><button data-w="0">${esc(hostName(cur))}</button><button data-w="1">All controllers</button></div>` : ''}
-		<div id="seqView">${shown.map(() => '<canvas class="live"></canvas>').join('')}</div>
 		${seqWide && all.some(h => ctl[h].info.ls.seq < 2) ? `<div class="mut">${esc(all.filter(h => ctl[h].info.ls.seq < 2).map(hostName).join(', '))} needs the new LEDshift firmware to stay on the beat with the others.</div>` : ''}
 		<div id="seqDark" role="status" hidden><span class="grow"></span><button class="pri" data-a="light">Turn up</button></div>
 		<div id="seqTempo"><button data-a="slow" aria-label="1 BPM slower">−</button><button id="seqTap" aria-label="Tap tempo"><b></b><span>Tap to the beat</span></button><button data-a="fast" aria-label="1 BPM faster">+</button></div>
@@ -4354,13 +4362,11 @@ function drawSeq() {
 		<div class="pairbtns away"><button data-a="clear">Clear</button>${seqAll.x.length ? '<button data-a="drop">Remove</button>' : ''}</div>`;
 	gId('seqName').onchange = e => { seq.nm = e.target.value.trim().slice(0, 32); e.target.value = seqTitle(seqAll, seqI); seqSend(['nm']); };
 	gId('seqName').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
-	const cvs = box.querySelectorAll('#seqView canvas'), tall = Math.max(120, Math.min(210, innerHeight * 0.24));
-	if (LSLive.isPlaced()) { const v = gId('seqView'); v.innerHTML = '<div></div>'; seqLive = [LSLive.scene(v.firstChild, placeList(shown), { maxH: tall, view: LSUI.get().bgView, part: 's' })]; }
-	else seqLive = shown.map((h, i) => LSLive.attach(cvs[i], h, { len: ledCount(ctl[h]), maxH: shown.length > 1 ? tall * 0.7 : tall, stripH: 34, rings: seqRings(ctl[h]) && seqRings(ctl[h]).length > 2 ? seqRings(ctl[h]) : h === cur ? rings : null, view: LSUI.get().bgView, part: 's' }));
 	const hid = eyeHides('s');
 	if (hid) gId('seqHid').appendChild(hid); else gId('seqHid').remove();
 	LSEye.bar(gId('seqMix'), shown.map(h => ({ host: h, name: hostName(h), len: ledCount(ctl[h]), pieces: stripPieces(ctl[h]).map(g => [g.start, g.stop, segName(g)]) })));
-	seqLive.push({ stop: ((b) => () => LSEye.bar(b, []))(gId('seqMix')) });
+	seqLive = [{ stop: ((b, v) => () => { LSEye.bar(b, []); LSEye.small(v, []); })(gId('seqMix'), gId('seqView')) }];
+	seqViz(); updBack();
 	if (gId('seqWho')) gId('seqWho').querySelectorAll('button').forEach(b => { b.classList.toggle('on', !!+b.dataset.w === seqWide); b.onclick = () => setSeqWide(!!+b.dataset.w); });
 	const act = (a, fn) => { box.querySelector(`[data-a=${a}]`).onclick = fn; };
 	act('eye', eyeOpen);
@@ -5404,18 +5410,17 @@ function updSettings() {
 	pc.appendChild(chipRow([['dot', 'Dots'], ['line', 'Line'], ['square', 'Squares']], ui.pix, v => keep({ pix: v })));
 	pc.appendChild(el('div', 'mut', 'Glow'));
 	pc.appendChild(chipRow([[0, 'Off'], [0.5, 'Soft'], [1, 'Normal'], [1.6, 'Strong']], +ui.glow, v => keep({ glow: v })));
-	const bg = el('div', 'line', `<div class="grow">Previz behind the page<div class="mut">Your lights, large and faint, behind Layers and Play.</div></div><label class="sw"><input type="checkbox"${ui.bg > 0 ? ' checked' : ''}><span></span></label>`);
-	bg.querySelector('input').onchange = e => keep({ bg: e.target.checked ? 0.7 : 0 });
-	pc.appendChild(bg);
-	if (ui.bg > 0) {
+	pc.appendChild(el('div', 'mut', 'Ring preview'));
+	pc.appendChild(chipRow(Object.keys(LSUI.VIZ).map(k => [k, LSUI.VIZ[k]]), LSUI.viz(), v => keep({ viz: v })));
+	if (LSUI.viz() === 'back') {
 		// while the slider moves only this page changes; it is kept when it is let go
 		const row = el('div', 'slider', '<span>Strength (%)</span><input type="range" min="5" max="100">'), inp = row.querySelector('input');
-		inp.value = Math.round(ui.bg * 100);
+		inp.value = Math.round((ui.bg > 0 ? ui.bg : 0.7) * 100);
 		inp.oninput = () => { const q = document.querySelector('.ls-back'); if (q) q.style.opacity = LSLive.backLevel(inp.value / 100); };
 		inp.onchange = () => keep({ bg: inp.value / 100 });
 		pc.appendChild(row);
-		if (cl && cl.state && !lsMap && stripPieces(cl).length === 3) pc.appendChild(chipRow(['flat', 'depth', 'gyro', 'orbit', 'side', 'top'].map(k => [k, LSMap.RING_VIEWS[k]]), ui.bgView, v => keep({ bgView: v })));
 	}
+	if (LSUI.viz() !== 'off' && cl && cl.state && !lsMap && stripPieces(cl).length === 3) pc.appendChild(chipRow(['flat', 'depth', 'gyro', 'orbit', 'side', 'top'].map(k => [k, LSMap.RING_VIEWS[k]]), ui.bgView, v => keep({ bgView: v })));
 	const lv = el('div', 'line', `<div class="grow">Live previews<div class="mut">Off saves the controllers' live stream for other apps.</div></div><label class="sw"><input type="checkbox"${ui.live ? ' checked' : ''}><span></span></label>`);
 	lv.querySelector('input').onchange = e => { keep({ live: e.target.checked }); setTimeout(() => location.reload(), 800); }; // let the uploads finish
 	pc.appendChild(lv);

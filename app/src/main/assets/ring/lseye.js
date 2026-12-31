@@ -7,6 +7,7 @@
 	left out. The order is kept in /lsmix.json for the next start. A controller with older firmware sends no mix: there layers and sequences are
 	switched off themselves, and the order stays as it is.
 	LSEye.bar(box, list): the preview at the top of a page, with everything that is on the lights; what is below it shows only what the page itself makes.
+	LSEye.small(box, list, part, only): under it the same lights as rings, with a strip for each layer, showing part alone; hidden unless LSUI.viz() is 'small'.
 	LSEye.off(k): is part k off, for the page that would play it; kept in this phone, as it is asked for every hit.
 */
 (function (root, factory) {
@@ -49,7 +50,12 @@
 .lseye p { margin: 8px 0 0; font-size: 12px; color: var(--mut); } .lseye h4 { margin: 8px 0 0 32px; font-size: 12px; font-weight: 600; color: var(--mut); }
 .lseye .pin { width: 34px; display: grid; place-items: center; color: var(--mut); } .lseye .pin[aria-pressed=true] { color: var(--acc); } .lseye .pin[aria-pressed=true] svg { fill: currentColor; }
 .lsall { display: flex; gap: 10px; box-sizing: border-box; height: 58px; padding: 7px 8px; border: 1px solid var(--s2); border-radius: 16px; background: var(--s1); } .lsall[hidden] { display: none; } .lsall > div { flex: 1 1 0; min-width: 84px; } .lsall canvas { display: block; width: 100%; height: 22px; background: none; }
-.lsall .names { position: relative; height: 18px; } .lsall .names span { position: absolute; top: 2px; box-sizing: border-box; padding: 0 3px; border: solid color-mix(in srgb, var(--tx) 45%, transparent); border-width: 2px 1px 0; border-image: linear-gradient(color-mix(in srgb, var(--tx) 45%, transparent) 6px, transparent 6px) 1; color: var(--mut); font-size: 10px; line-height: 15px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }`;
+.lsall .names { position: relative; height: 18px; } .lsall .names span { position: absolute; top: 2px; box-sizing: border-box; padding: 0 3px; border: solid color-mix(in srgb, var(--tx) 45%, transparent); border-width: 2px 1px 0; border-image: linear-gradient(color-mix(in srgb, var(--tx) 45%, transparent) 6px, transparent 6px) 1; color: var(--mut); font-size: 10px; line-height: 15px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lv[hidden] { display: none !important; } .lv canvas { background: none; }
+.lv { display: flex; gap: 10px; align-items: center; } .lv .art { flex: 0 0 auto; width: 34%; display: flex; gap: 6px; } .lv .art canvas { flex: 1 1 0; min-width: 0; width: 100%; display: block; } .lv .art:not(.ls-scene) canvas { height: var(--h); }
+.lv .strips { flex: 1 1 0; min-width: 0; position: relative; max-height: var(--h); overflow-y: auto; scrollbar-width: none; } .lv .strips::-webkit-scrollbar { display: none; } .lv .strips > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 6px; align-items: center; height: 20px; } .lv .strips span { font-size: 11px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lv .strips canvas { display: block; width: 100%; height: 14px; }
+.lv .ls-scene { position: relative; height: var(--h); } .lv .ls-scene canvas { position: absolute; inset: 0; margin: auto 0; }
+.lseye .viz { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); } .lseye .viz > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; } .lseye .viz button { text-align: center; font-size: 13px; color: var(--mut); } .lseye .viz button.on { background: var(--s2); color: var(--tx); font-weight: 600; }`;
 	const css = () => { if (!document.getElementById('lseyeCss')) { const s = mk('style'); s.id = 'lseyeCss'; s.textContent = CSS; document.head.appendChild(s); } };
 	/*
 		list: [{host, name, len, pieces: [[first LED, end, name], ...]}], a strip for each controller next to each other. Under a single one are the
@@ -77,6 +83,49 @@
 			});
 			box._live.push(LSLive.attach(cv, h.host, { mode: 'strip', len: h.len, stripH: 22 }));
 		});
+	}
+	/*
+		The lights as rings (or where they were placed) and a strip for every layer. list: [{host, len, pieces, rings: pieces that are drawn as rings or
+		null, spots: its LEDs have places of their own, layers: [[first LED, end, name], ...]}, ...]. part: only that part of the picture (LSLive); over(host, LED,
+		color) can give LEDs another color; mark(host, layer): the color of a layer that is meant, or ''; only: keys (host, tab, layer) of the only layers with a strip.
+	*/
+	function view(box, list, { over, mark, part, only, tall = 104 } = {}) {
+		const live = [], names = [], bg = LSUI.get().bgView;
+		css();
+		box.classList.add('lv'); box.innerHTML = ''; box.style.setProperty('--h', tall + 'px');
+		const art = mk('div', 'art'), rows = mk('div', 'strips');
+		if (LSLive.isPlaced()) {
+			box.append(art);
+			const sc = LSLive.scene(art, list.map(c => ({ host: c.host, len: c.len, pieces: c.pieces })), { maxH: tall, view: bg, part });
+			live.push(sc, ...sc.subs.map(s => Object.assign(s, { over: over && ((i, col) => over(s.host, i, col)) }))); // the scene stops its own; twice does no harm
+		} else list.forEach(c => {
+			if (!c.spots && (!c.rings || (list.length > 1 && c.rings.length < 3))) return; // two pieces next to other fixtures are strips
+			if (!art.isConnected) box.append(art);
+			live.push(LSLive.attach(art.appendChild(mk('canvas')), c.host, { len: c.len, rings: c.rings, maxH: tall, view: bg, part }));
+		});
+		box.append(rows);
+		const all = [].concat(...list.map(c => c.layers.map(g => [c, g]))), some = all.filter(([c, g]) => (only || []).includes(c.host + '\t' + g[2]));
+		(some.length ? some : all).forEach(([c, [from, to, name]]) => {
+			const d = rows.appendChild(mk('div')), n = d.appendChild(mk('span', '', name)), cv = d.appendChild(mk('canvas'));
+			live.push(LSLive.attach(cv, c.host, { mode: 'strip', len: c.len, from, to, stripH: 14, part }));
+			names.push([n, c.host, name]);
+		});
+		live.forEach(s => { if (over && s.canvas) s.over = (i, col) => over(s.host, i, col); });
+		return { say: () => {
+			const lit = names.filter(([n, h, l]) => (n.style.color = mark ? mark(h, l) : '')), k = lit.map(x => x[2]).join(), last = lit[lit.length - 1];
+			if (k !== rows.k) { rows.k = k; if (last) rows.scrollTop = last[0].parentNode.offsetTop - 42; } // what was picked is in sight
+		}, stop: () => { live.forEach(s => s.stop()); live.length = 0; } };
+	}
+	const smalls = new Set(), SMALL = 76; // px high
+	// that view at the top of a page; the same list again does nothing
+	function small(box, list, part, only) {
+		const show = list.length > 0 && LSUI.viz() === 'small', key = show ? JSON.stringify([list, part, only, LSLive.isPlaced(), LSUI.get().bgView]) : '';
+		if (box._small === key) return;
+		smalls.forEach(b => { if (b === box || !b.isConnected) { if (b._view) b._view.stop(); b._view = null; smalls.delete(b); } });
+		box._small = key; box.hidden = !show;
+		if (!show) { box.innerHTML = ''; return; }
+		box._view = view(box, list, { part, only, tall: SMALL });
+		smalls.add(box);
 	}
 	const OWN_MAX = 3; // strips in a row of the menu
 	const bars = new Set();
@@ -209,8 +258,20 @@
 			const old = list.filter(h => !h.neu);
 			el.appendChild(mk('p', '', (can ? 'The top one lies over the others: drag to change that. ' : '') + 'Hold a name to see only that one.'));
 			if (old.length) el.appendChild(mk('p', '', old.map(h => h.name).join(', ') + (old.length > 1 ? ' need' : ' needs') + ' the new LEDshift firmware for the order. There a sequence goes dark with its layer.'));
+			if (!o.into) el.appendChild(vizRow());
 			el.scrollTop = top;
 			if (o.drawn) o.drawn();
+		}
+		// where the pages show the rings, for all of them; kept with the look of the app
+		function vizRow() {
+			const r = mk('div', 'viz'), d = mk('div'), now = LSUI.viz();
+			r.append(mk('span', '', 'Ring preview'), d);
+			Object.keys(LSUI.VIZ).forEach(k => {
+				const b = d.appendChild(mk('button', k === now ? 'on' : '', LSUI.VIZ[k]));
+				b.setAttribute('aria-pressed', k === now);
+				b.onclick = () => { const s = LSUI.set({ viz: k }); list.forEach(h => LSUI.upload('http://' + h.host, s)); dispatchEvent(new Event('ls-viz')); draw(); };
+			});
+			return r;
 		}
 		const look = async () => {
 			if (drag || document.hidden || performance.now() - sentAt < LOOK_MS) return;
@@ -229,6 +290,6 @@
 		if (pop === me && !list.length) { el.appendChild(mk('p', '', 'No controller answers.')); if (o.drawn) o.drawn(); }
 		me.t = setInterval(look, LOOK_MS);
 	}
-	return { read, flip, only, moved, PLAIN, off, note: m => { if (m) note(read(m).off); }, toggle, close, bar, isOpen: () => !!pop };
+	return { read, flip, only, moved, PLAIN, off, note: m => { if (m) note(read(m).off); }, toggle, close, bar, view, small, isOpen: () => !!pop };
 });
 // AI: end
