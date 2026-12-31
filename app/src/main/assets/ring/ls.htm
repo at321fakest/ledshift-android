@@ -405,6 +405,9 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 .sqitem.drag { z-index: 2; background: var(--bg); box-shadow: 0 4px 16px #000c; }
 .sqitem.off .sqopen { opacity: .45; }
 .grab { width: 32px; margin-left: -8px; min-height: 56px; display: grid; place-items: center; color: var(--mut); font-size: 18px; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.sqdots { width: 38px; min-height: 44px; padding: 0; border: 0; background: none; font-size: 20px; color: var(--mut); flex: none; }
+.pmenu { position: fixed; z-index: 40; min-width: 190px; max-width: 280px; padding: 6px 0; border: 1px solid var(--mut); border-radius: 14px; background: var(--bar); box-shadow: 0 14px 34px #000c; }
+.pmenu > button { display: block; width: 100%; min-height: 44px; padding: 4px 16px; border: 0; border-radius: 0; background: none; text-align: left; font-size: 15px; } .pmenu > button:active { background: var(--s2); } .pmenu .bad { color: #ff7d74; } .pmenu .mut { display: block; font-size: 12px; } .pmenu > .mut { padding: 6px 16px; }
 .sqopen { flex: 1; min-width: 0; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; text-align: left; }
 .sqopen .grow { min-width: 0; } .sqopen .grow > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sqmini { width: 84px; flex: none; display: grid; gap: 3px; }
@@ -434,11 +437,11 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 .sgpart { display: flex; align-items: center; gap: 10px; min-height: 48px; width: 100%; padding: 0 12px; text-align: left; }
 .sgpart i { width: 6px; height: 26px; border-radius: 3px; flex: none; } .sgpart .grow { min-width: 0; flex: 1; }
 .sgpart.now { border-color: var(--tx); }
-#seqTempo { display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; gap: 8px; }
-#seqTempo button { padding: 0; height: 60px; font-size: 22px; touch-action: manipulation; }
-#seqTap { display: flex; flex-direction: column; align-items: center; justify-content: center; }
-#seqTap b { font-size: 20px; line-height: 1.2; font-variant-numeric: tabular-nums; }
-#seqTap span { font-size: 12px; color: var(--mut); }
+#seqTempo { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px 104px; gap: 6px; }
+#seqTempo button { padding: 0; height: 44px; font-size: 20px; touch-action: manipulation; }
+#seqTempo label { display: flex; align-items: center; justify-content: center; gap: 5px; height: 44px; border: 1px solid var(--line); border-radius: 12px; background: var(--s1); font-size: 12px; color: var(--mut); }
+#seqTempo input { width: 58px; min-height: 0; padding: 0; border: 0; background: none; text-align: right; font-size: 19px; font-weight: 700; color: var(--tx); font-variant-numeric: tabular-nums; }
+#seqTempo #seqTap { font-size: 14px; font-weight: 600; }
 #seqTap.beat { border-color: var(--acc); }
 #seqTap:active { background: var(--s2); }
 #seqUnits { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) 62px; gap: 6px; flex-grow: 1; }
@@ -823,7 +826,7 @@ function updPin() {
 	pin.classList.toggle('off', !show);
 	if (!show) { updBack(); LSUI.groupButton(gId('btnGrp'), []); }
 	updStage();
-	LSEye.small(gId('viz'), show && !painting && tab === 'tLayers' && !lightsOn() ? vizList(hosts) : [], 'l');
+	LSEye.small(gId('viz'), show && !painting && tab === 'tLayers' && !lightsOn() ? vizList(hosts) : [], 'l', null, pin.querySelector('.row'));
 	if (!show) { if (pinLive) { pinLive.stop(); pinLive = null; } pinRest([]); return; }
 	const can = canPaint(c);
 	if (!can || (pinLive && pinLive.host !== cur)) painting = '';
@@ -1664,6 +1667,9 @@ function drawSeqSaved() {
 	b.onclick = list;
 	box.appendChild(b);
 	if (!same) { const s = el('button', 'pri', 'Save'); s.onclick = () => id ? seqKeep(id, presets[id].n) : list(); box.appendChild(s); }
+	const plus = box.appendChild(el('button', 'icon', '+'));
+	plus.style.fontSize = '20px'; plus.setAttribute('aria-label', 'Add a sequence or start a new one');
+	plus.onclick = () => seqPlus(plus);
 }
 
 // ---------- partial presets ----------
@@ -4169,7 +4175,7 @@ function seqSend(patch, at) { // patch: only these settings of the one that is e
 	if (!patch || patch.includes('r')) { seqRows(); seqNote(); }
 	if (patch && patch.includes('r')) patch = patch.concat('u'); // the unit its times are in
 	const out = seqOut(), old = seqRaw(cur), p = at != null ? at : seq.on && old && old.on ? seqPos(ctl[cur]) : 0;
-	clearTimeout(seqSaveT); seqSaveT = setTimeout(drawSeqSaved, 150);
+	clearTimeout(seqSaveT); seqSaveT = setTimeout(() => { drawSeqSaved(); if (!rowDrag && !gId('seqSheet').hidden) drawSeqList(); }, 150);
 	Object.keys(out).forEach(h => {
 		const c = ctl[h], full = out[h], part = seqI ? full.x[seqI - 1] : full, msg = patch ? {} : full;
 		(patch || []).forEach(k => {
@@ -4203,9 +4209,10 @@ function seqMini(e, keys) {
 	const all = e.n * LSSeq.TICKS;
 	return '<span class="sqmini">' + keys.map(l => `<i style="--n:${e.n}">${((e.rows.find(r => r.l === l) || {}).b || []).map(q => `<b style="left:${q.s / all * 100}%;width:calc(${q.len / all * 100}% - 1px);background:${seqKindBg(q, l)}"></b>`).join('')}</i>`).join('') + '</span>';
 }
-function seqItem(s, i, keys, several) {
-	const e = LSSeq.all(s)[i], r = el('div', 'sqitem' + (e.mu ? ' off' : ''), `${several ? '<span class="grab" aria-label="Drag to move">⠿</span>' : ''}<button class="sqopen">${seqMini(e, keys)}<span class="grow"><b>${esc(seqTitle(s, i))}</b><span class="mut">${e.n} beats · ${LSSeq.BLENDS[e.bl]}${e.bl ? ' ' + Math.round(e.bs * 100) + '%' : ''}</span></span></button>${several ? `<label class="sw" title="On or off"><input type="checkbox"${e.mu ? '' : ' checked'} aria-label="${esc(seqTitle(s, i))}"><span></span></label>` : ''}`);
+function seqItem(s, i, keys, several, menu) { // menu: with ⋯
+	const e = LSSeq.all(s)[i], r = el('div', 'sqitem' + (e.mu ? ' off' : ''), `${several ? '<span class="grab" aria-label="Drag to move">⠿</span>' : ''}<button class="sqopen">${seqMini(e, keys)}<span class="grow"><b>${esc(seqTitle(s, i))}</b><span class="mut">${e.n} beats · ${LSSeq.BLENDS[e.bl]}${e.bl ? ' ' + Math.round(e.bs * 100) + '%' : ''}</span></span></button>${menu ? `<button class="sqdots" aria-label="${esc(seqTitle(s, i))}: more">⋯</button>` : ''}${several ? `<label class="sw" title="On or off"><input type="checkbox"${e.mu ? '' : ' checked'} aria-label="${esc(seqTitle(s, i))}"><span></span></label>` : ''}`);
 	r.querySelector('.sqopen').onclick = () => openSeq(i);
+	if (menu) r.querySelector('.sqdots').onclick = e => seqMenu(e.currentTarget, i);
 	const sw = r.querySelector('.sw input');
 	if (sw) sw.onchange = () => { seqLoad(i); seq.mu = sw.checked ? 0 : 1; seqSend(['mu']); r.classList.toggle('off', !sw.checked); };
 	return r;
@@ -4244,39 +4251,104 @@ function dragRows(box, done) {
 		grab.onpointercancel = () => end(false);
 	});
 }
-function seqAdd() {
-	seqLoad();
+// one more on top of seqAll, empty or a copy of number like; false: there can be none
+function seqPile(like = -1) {
 	const old = seqMany(), n = seqAll.x.length + 1;
-	if (old.length) { toast(old.map(hostName).join(', ') + ' needs the new LEDshift firmware for more than one sequence', true); return; }
-	if (n >= LSSeq.MAX_SEQS) return;
+	if (old.length) { toast(old.map(hostName).join(', ') + ' needs the new LEDshift firmware for more than one sequence', true); return false; }
+	if (n >= LSSeq.MAX_SEQS) return false;
 	const names = LSSeq.all(seqAll).map(e => e.nm), name = () => { let k = 1; while (names.includes('Sequence ' + k)) k++; names.push('Sequence ' + k); return 'Sequence ' + k; };
 	LSSeq.all(seqAll).forEach(e => { if (!e.nm) e.nm = name(); }); // so that they keep it when they move
 	const q = LSSeq.write(seqAll);
-	seqTake(LSSeq.read(Object.assign(q, { x: (q.x || []).concat({ nm: name(), n: seqAll.n, bl: 1, bs: 1 }) })), n);
-	seqSend();
-	openSeq(n);
+	const top = like >= 0 ? Object.assign({}, like ? q.x[like - 1] : q, { nm: LSSeq.all(seqAll)[like].nm.replace(/ copy$/, '').slice(0, 27) + ' copy' }) : { nm: name(), n: seqAll.n, bl: 1, bs: 1 };
+	['on', 'bpm', 'ld', 'x', 'od'].forEach(k => { delete top[k]; });
+	seqTake(LSSeq.read(Object.assign({}, q, { x: (q.x || []).concat(top) })), n);
+	return true;
 }
-function seqDrop() {
-	if (!confirm(`Remove "${seqTitle(seqAll, seqI)}"?`)) return;
-	seqTake(LSSeq.restack(seqAll, LSSeq.all(seqAll).map((e, i) => i).filter(i => i !== seqI)), 0);
+function seqAdd() {
+	seqLoad();
+	if (!seqPile()) return;
+	seqSend();
+	openSeq(seqI);
+}
+// a small menu at button b: [[name, what it does, class, a line under it], ...]; an entry without a function is only text
+let pmenu = null;
+function menuClose() { if (pmenu) { pmenu.remove(); pmenu = null; } }
+document.addEventListener('pointerdown', e => { if (pmenu && !pmenu.contains(e.target)) { const b = pmenu.from; menuClose(); if (b.contains(e.target)) b.shut = performance.now(); } }, true);
+document.addEventListener('scroll', menuClose, true);
+function menuAt(b, list) {
+	if (performance.now() - (b.shut || -1e9) < 700) { b.shut = 0; return; } // this tap closed it
+	menuClose();
+	const at = b.getBoundingClientRect(), m = pmenu = document.body.appendChild(el('div', 'pmenu'));
+	m.from = b; m.setAttribute('role', 'menu');
+	list.forEach(([n, fn, cls, more]) => {
+		const x = m.appendChild(el(fn ? 'button' : 'div', fn ? cls || '' : 'mut', esc(n) + (more ? `<span class="mut">${esc(more)}</span>` : '')));
+		if (fn) { x.setAttribute('role', 'menuitem'); x.onclick = () => { menuClose(); fn(); }; }
+	});
+	const h = m.offsetHeight, low = at.bottom + 4 + h > innerHeight - 8;
+	m.style.right = Math.max(8, innerWidth - at.right) + 'px';
+	m.style.top = Math.max(8, low ? at.top - 4 - h : at.bottom + 4) + 'px';
+}
+// ⋯ on a sequence
+function seqMenu(b, i) {
+	const go = () => { if (i !== seqI) openSeq(i); };
+	menuAt(b, [
+		['Rename', () => { go(); gId('seqName').focus(); gId('seqName').select(); }],
+		['Duplicate', () => seqCopy(i)],
+		['Clear', () => { go(); try { localStorage.setItem(SEQ_EMPTY, '1'); } catch (e) {} seq.rows = []; seqPat = ''; seqSend(); drawSeq(); }],
+		['Delete', () => seqDrop(i), 'bad']]);
+}
+// puts a copy of sequence i right over it
+function seqCopy(i) {
+	seqLoad();
+	const n = seqAll.x.length + 1, was = LSSeq.all(seqAll)[i];
+	if (n >= LSSeq.MAX_SEQS) { toast(`${LSSeq.MAX_SEQS} sequences at most`, true); return; }
+	const blocks = e => e.rows.reduce((a, r) => a + r.b.length, 0);
+	if (LSSeq.all(seqAll).reduce((a, e) => a + blocks(e), blocks(was)) > LSSeq.MAX_BLOCKS) { toast(`All sequences together hold ${LSSeq.MAX_BLOCKS} blocks`, true); return; }
+	if (!seqPile(i)) return;
+	const order = LSSeq.all(seqAll).map((e, k) => k).filter(k => k !== n);
+	order.splice(i + 1, 0, n);
+	seqTake(LSSeq.restack(seqAll, order), i + 1);
+	seqSend();
+	openSeq(i + 1);
+}
+function seqDrop(i) {
+	if (!confirm(`Delete "${seqTitle(seqAll, i)}"?`)) return;
+	seqLoad();
+	if (!seqAll.x.length) { seqFresh(); return; }
+	seqTake(LSSeq.restack(seqAll, LSSeq.all(seqAll).map((e, k) => k).filter(k => k !== i)), 0);
 	seqSend();
 	openSeq(0);
 }
-// the sequences on top of each other, when there are several; one alone has only the button for another
+// one sequence without blocks instead of all there are; the saved ones stay
+const SEQ_EMPTY = 'lsSeqEmpty'; // this phone started an empty one: from then on an empty page gets no example
+function seqFresh() {
+	try { localStorage.setItem(SEQ_EMPTY, '1'); } catch (e) {}
+	seqTake(LSSeq.read({ on: 1, bpm: seq.bpm }), 0);
+	seq.on = true; seqSaved[cur] = 0; seqPat = ''; seqPage = 0; seqMerge = false; seqPick = null; seqHist.key = '';
+	seqSend(null, 0);
+	seqFit(); drawSeq();
+}
+// + next to Save
+function seqPlus(b) {
+	const empty = LSSeq.isEmpty(LSSeq.write(seqAll)), kept = empty || savedList('seq').some(seqLike), id = savedList('seq').includes(seqSaved[cur]) ? seqSaved[cur] : 0;
+	const save = () => {
+		const then = k => { if (k) seqFresh(); return k; };
+		if (id) Promise.resolve(seqKeep(id, presets[id].n)).then(then); else openSaved('seq', 'Sequences', 0, seqUse, (i, n) => Promise.resolve(seqKeep(i, n)).then(then));
+	};
+	const list = [];
+	if (!empty && seqAll.x.length + 1 < LSSeq.MAX_SEQS) list.push(['Add on top', seqAdd, '', 'Plays over the ones here']);
+	list.push(['Start new', kept ? seqFresh : () => menuAt(b, [['These changes are not saved', null], ['Save, then start new', save], ['Start without saving', seqFresh, 'bad']]), '', 'An empty one in place of ' + (seqAll.x.length ? 'these' : 'this')]);
+	menuAt(b, list);
+}
+// the sequences on top of each other, the top one first
 function drawSeqList() {
 	const box = gId('seqAllBox');
 	if (!box) return;
 	box.innerHTML = '';
-	if (LSSeq.isEmpty(seqRaw(cur))) return;
 	const list = LSSeq.all(seqAll), keys = seqKeys(), down = list.map((e, i) => i).reverse();
-	if (list.length > 1) {
-		const rows = box.appendChild(el('div', 'sqlist'));
-		down.forEach(i => { const r = rows.appendChild(seqItem(seqAll, i, keys, true)); if (i === seqI) r.style.borderColor = 'var(--acc)'; });
-		dragRows(rows, o => { const at = LSSeq.all(seqAll)[seqI].nm; seqLoad(); seqTake(LSSeq.restack(seqAll, o.map(j => down[j]).reverse()), 0); seqSend(); openSeq(Math.max(0, LSSeq.all(seqAll).findIndex(e => e.nm && e.nm === at))); });
-	}
-	const add = box.appendChild(el('button', 'addstep', '+ Add a sequence on top'));
-	add.disabled = list.length >= LSSeq.MAX_SEQS;
-	add.onclick = seqAdd;
+	const rows = box.appendChild(el('div', 'sqlist'));
+	down.forEach(i => { const r = rows.appendChild(seqItem(seqAll, i, keys, list.length > 1, true)); if (i === seqI && list.length > 1) r.style.borderColor = 'var(--acc)'; });
+	if (list.length > 1) dragRows(rows, o => { const at = LSSeq.all(seqAll)[seqI].nm; seqLoad(); seqTake(LSSeq.restack(seqAll, o.map(j => down[j]).reverse()), 0); seqSend(); openSeq(Math.max(0, LSSeq.all(seqAll).findIndex(e => e.nm && e.nm === at))); });
 }
 function seqFill(kind) {
 	const p = LSSeq.pattern(kind, seqKeys(), seqBrush, seq.n, seqUnit);
@@ -4292,7 +4364,7 @@ function openSeq(i) {
 	seqPat = ''; seqPage = 0; seqMerge = false; seqPick = null; seqHist.key = '';
 	seqFit();
 	seqNote();
-	if (!seqAll.x.length && !seq.rows.length) { seqFill('down'); seq.on = true; seqSend(); }
+	if (!seqAll.x.length && !seq.rows.length && !localStorage.getItem(SEQ_EMPTY)) { seqFill('down'); seq.on = true; seqSend(); }
 	if (!(history.state && history.state.fx)) history.pushState({ fx: 1 }, '');
 	gId('seqSheet').hidden = false;
 	navOn('tSeq');
@@ -4300,6 +4372,7 @@ function openSeq(i) {
 	requestAnimationFrame(seqTick);
 }
 function closeSeq() {
+	menuClose();
 	gId('seqSheet').hidden = true;
 	if (seqLive) { seqLive.forEach(l => l.stop()); seqLive = null; }
 	LSEye.close(); navOn(tab); updBack();
@@ -4336,7 +4409,7 @@ function seqKindBg(q, l) {
 		default: return c;
 	}
 }
-const seqViz = () => LSEye.small(gId('seqView'), vizList(seqWide ? seqHosts() : [cur]), 's');
+const seqViz = () => LSEye.small(gId('seqView'), vizList(seqWide ? seqHosts() : [cur]), 's', null, gId('seqMix'));
 function drawSeq() {
 	const c = ctl[cur], box = gId('seqIn'), rings = seqRings(c), all = seqHosts(), shown = seqWide ? all : [cur];
 	if (seqLive) { seqLive.forEach(l => l.stop()); seqLive = null; }
@@ -4348,7 +4421,7 @@ function drawSeq() {
 		${all.length > 1 ? `<div class="modes" id="seqWho"><button data-w="0">${esc(hostName(cur))}</button><button data-w="1">All controllers</button></div>` : ''}
 		${seqWide && all.some(h => ctl[h].info.ls.seq < 2) ? `<div class="mut">${esc(all.filter(h => ctl[h].info.ls.seq < 2).map(hostName).join(', '))} needs the new LEDshift firmware to stay on the beat with the others.</div>` : ''}
 		<div id="seqDark" role="status" hidden><span class="grow"></span><button class="pri" data-a="light">Turn up</button></div>
-		<div id="seqTempo"><button data-a="slow" aria-label="1 BPM slower">−</button><button id="seqTap" aria-label="Tap tempo"><b></b><span>Tap to the beat</span></button><button data-a="fast" aria-label="1 BPM faster">+</button></div>
+		<div id="seqTempo"><button data-a="slow" aria-label="1 BPM slower">−</button><label><input id="seqBpm" inputmode="decimal" autocomplete="off" aria-label="Tempo">BPM</label><button data-a="fast" aria-label="1 BPM faster">+</button><button id="seqTap" aria-label="Tap tempo"><span>Tap</span></button></div>
 		<div class="chips" id="seqPats"></div>
 		<div class="line"><span class="mut" style="width:34px">Grid</span><div id="seqUnits"></div></div><div id="seqGrid"></div>
 		<div id="seqNav"><button data-a="prev" aria-label="Earlier">‹</button><div id="seqMap" role="img" aria-label="The whole loop"></div><button data-a="next" aria-label="Later">›</button><button class="undo" data-a="undo" aria-label="Undo">↶</button></div>
@@ -4358,8 +4431,7 @@ function drawSeq() {
 		<label class="line away" id="seqNrRow"><span class="grow">No repeats<span class="mut" style="display:block">Every layer plays once before one comes again</span></span><span class="sw"><input type="checkbox" id="seqNr"><span></span></span></label>
 		<div class="line away"><span class="mut grow">Beats in the loop</span><button data-a="less" aria-label="One beat less" style="width:48px;padding:0;font-size:20px">−</button><b id="seqN" style="min-width:22px;text-align:center"></b><button data-a="more" aria-label="One beat more" style="width:48px;padding:0;font-size:20px">+</button></div>
 		<div class="mut away">${seqAll.x.length ? 'Blend with what lies below' : 'Blend with layers'}<span id="seqBlNote" style="display:block"></span></div><div class="modes away" id="seqBl"></div><div id="seqBs" class="away"></div>
-		<div class="sqkinds"></div><label class="line" id="seqFireRow"><span class="grow">Fire<span class="mut" style="display:block">White-hot head, flickering tail, sparks left behind</span></span><span class="sw"><input type="checkbox" id="seqFire"><span></span></span></label><div class="sqways"></div><div class="sqcols"></div><div id="seqShadeRow"><input type="range" id="seqShade" min="0" max="255" aria-label="Color from the gradient"></div><div id="seqVals" style="display:grid;gap:4px"></div>
-		<div class="pairbtns away"><button data-a="clear">Clear</button>${seqAll.x.length ? '<button data-a="drop">Remove</button>' : ''}</div>`;
+		<div class="sqkinds"></div><label class="line" id="seqFireRow"><span class="grow">Fire<span class="mut" style="display:block">White-hot head, flickering tail, sparks left behind</span></span><span class="sw"><input type="checkbox" id="seqFire"><span></span></span></label><div class="sqways"></div><div class="sqcols"></div><div id="seqShadeRow"><input type="range" id="seqShade" min="0" max="255" aria-label="Color from the gradient"></div><div id="seqVals" style="display:grid;gap:4px"></div>`;
 	gId('seqName').onchange = e => { seq.nm = e.target.value.trim().slice(0, 32); e.target.value = seqTitle(seqAll, seqI); seqSend(['nm']); };
 	gId('seqName').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 	const hid = eyeHides('s');
@@ -4388,15 +4460,16 @@ function drawSeq() {
 	const jump = e => { const r = gId('seqMap').getBoundingClientRect(); seqGo(Math.floor((e.clientX - r.left) / r.width * seqCells() / SEQ_PAGE)); };
 	gId('seqMap').onpointerdown = e => { try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {} jump(e); };
 	gId('seqMap').onpointermove = e => { if (e.buttons) jump(e); };
-	if (seqAll.x.length) act('drop', seqDrop);
-	act('clear', () => { seq.rows = []; seqPat = ''; if (!seqAll.x.length) seq.on = false; seqSend(); drawSeqTop(); drawSeqGrid(); });
-	const tap = LSSeq.tapper(), nudge = d => { seq.bpm = Math.max(LSSeq.RANGE.bpm[0], Math.min(LSSeq.RANGE.bpm[1], Math.round(seq.bpm) + d)); seqSend(['bpm']); drawSeqVals(); };
+	const tap = LSSeq.tapper(), tempo = v => { seq.bpm = Math.max(LSSeq.RANGE.bpm[0], Math.min(LSSeq.RANGE.bpm[1], v)); seqSend(['bpm']); drawSeqVals(); }, nudge = d => tempo(Math.round(seq.bpm) + d), num = gId('seqBpm');
+	num.onfocus = () => num.select();
+	num.onkeydown = e => { if (e.key === 'Enter') num.blur(); };
+	num.onchange = () => { const v = parseFloat(num.value.replace(',', '.')); if (v > 0) tempo(v); num.value = +seq.bpm.toFixed(1); };
 	gId('seqTap').onpointerdown = e => { // when the finger lands, not when it lifts
 		const t = LSSeq.when(e);
 		if (songTap(tap, t)) return;
 		const ago = (performance.now() - t) / 60000, r = tap(t, Math.max(0, seqPos(c) - ago * seq.bpm));
 		if (r) { seq.bpm = r.bpm; seqSend(['bpm'], seq.on ? r.p + ago * r.bpm : null); drawSeqVals(); }
-		gId('seqTap').querySelector('span').textContent = tapSay(tap, 'Tap to the beat') + (r && tap.n < 16 ? ', more make it steadier' : '');
+		gId('seqTap').querySelector('span').textContent = tapSay(tap, 'Tap');
 	};
 	act('slow', () => nudge(-1)); act('fast', () => nudge(1));
 	const pats = gId('seqPats');
@@ -5003,7 +5076,7 @@ function songTap(tap, t) {
 		song = LSSong.tapped(songTapWas, songSec(t) + LSSong.prefs().nudge / 1000 - (r.p - Math.round(r.p)) * 60 / r.bpm, r.bpm);
 		songSoon();
 	}
-	say.textContent = tapSay(tap, 'Tap to the beat') + (r && tap.n < 16 ? ', more make it steadier' : '');
+	say.textContent = tapSay(tap, 'Tap');
 	return true;
 }
 // the tempo was set by hand: it is that of the song
@@ -5112,7 +5185,7 @@ function openPart(p) {
 	sh.hidden = false;
 }
 // AI: end
-function drawSeqBpm() { gId('seqTap').querySelector('b').textContent = +seq.bpm.toFixed(1) + ' BPM'; }
+function drawSeqBpm() { const b = gId('seqBpm'); if (b !== document.activeElement) b.value = +seq.bpm.toFixed(1); }
 function seqTick() {
 	if (gId('seqSheet').hidden) return;
 	drawSeqDark();

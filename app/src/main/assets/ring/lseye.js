@@ -7,7 +7,8 @@
 	left out. The order is kept in /lsmix.json for the next start. A controller with older firmware sends no mix: there layers and sequences are
 	switched off themselves, and the order stays as it is.
 	LSEye.bar(box, list): the preview at the top of a page, with everything that is on the lights; what is below it shows only what the page itself makes.
-	LSEye.small(box, list, part, only): under it the same lights as rings, with a strip for each layer, showing part alone; hidden unless LSUI.viz() is 'small'.
+	LSEye.small(box, list, part, only, top): under it the same lights as rings, with a strip for each layer, showing part alone; hidden unless LSUI.viz() is 'small'.
+		top, the box of the strip above, gets the arrow that folds it.
 	LSEye.off(k): is part k off, for the page that would play it; kept in this phone, as it is asked for every hit.
 */
 (function (root, factory) {
@@ -54,6 +55,7 @@
 .lv[hidden] { display: none !important; } .lv canvas { background: none; }
 .lv { display: flex; gap: 10px; align-items: center; } .lv .art { flex: 0 0 auto; width: 34%; display: flex; gap: 6px; } .lv .art canvas { flex: 1 1 0; min-width: 0; width: 100%; display: block; } .lv .art:not(.ls-scene) canvas { height: var(--h); }
 .lv .strips { flex: 1 1 0; min-width: 0; position: relative; max-height: var(--h); overflow-y: auto; scrollbar-width: none; } .lv .strips::-webkit-scrollbar { display: none; } .lv .strips > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 6px; align-items: center; height: 20px; } .lv .strips span { font-size: 11px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lv .strips canvas { display: block; width: 100%; height: 14px; }
+.lsfold, .lvback { flex: 0 0 auto; width: 34px; min-height: 40px; padding: 0; border: 0; background: none; color: var(--mut); display: grid; place-items: center; } .lsfold svg, .lvback svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; } .lsall .lsfold { margin: 0 -6px 0 -8px; } .lsfold[aria-expanded=true] svg { transform: rotate(180deg); }
 .lv .ls-scene { position: relative; height: var(--h); } .lv .ls-scene canvas { position: absolute; inset: 0; margin: auto 0; }
 .lseye .viz { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); } .lseye .viz > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; } .lseye .viz button { text-align: center; font-size: 13px; color: var(--mut); } .lseye .viz button.on { background: var(--s2); color: var(--tx); font-weight: 600; }`;
 	const css = () => { if (!document.getElementById('lseyeCss')) { const s = mk('style'); s.id = 'lseyeCss'; s.textContent = CSS; document.head.appendChild(s); } };
@@ -117,14 +119,29 @@
 		}, stop: () => { live.forEach(s => s.stop()); live.length = 0; } };
 	}
 	const smalls = new Set(), SMALL = 76; // px high
+	// how the pages show the rings, for all of them; kept with the look of the app
+	function vizTo(k, hosts) { const s = LSUI.set({ viz: k }); hosts.forEach(h => LSUI.upload('http://' + h, s)); dispatchEvent(new Event('ls-viz')); }
+	function fold(top, hosts) {
+		let b = top.querySelector('.lsfold');
+		if (!hosts.length) { if (b) b.remove(); return; }
+		if (!b) { b = top.appendChild(mk('button', 'lsfold')); b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>'; }
+		const open = LSUI.viz() === 'small';
+		b.setAttribute('aria-label', 'Ring preview'); b.setAttribute('aria-expanded', open);
+		b.onclick = e => { e.stopPropagation(); vizTo(open ? 'off' : 'small', hosts); };
+	}
 	// that view at the top of a page; the same list again does nothing
-	function small(box, list, part, only) {
+	function small(box, list, part, only, top) {
+		if (top) fold(top, list.map(h => h.host));
 		const show = list.length > 0 && LSUI.viz() === 'small', key = show ? JSON.stringify([list, part, only, LSLive.isPlaced(), LSUI.get().bgView]) : '';
 		if (box._small === key) return;
 		smalls.forEach(b => { if (b === box || !b.isConnected) { if (b._view) b._view.stop(); b._view = null; smalls.delete(b); } });
 		box._small = key; box.hidden = !show;
 		if (!show) { box.innerHTML = ''; return; }
 		box._view = view(box, list, { part, only, tall: SMALL });
+		const b = box.appendChild(mk('button', 'lvback'));
+		b.innerHTML = '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3" stroke-dasharray="2.500 3"/><circle cx="12" cy="12" r="4.500"/></svg>';
+		b.setAttribute('aria-label', 'Put the rings in the background'); b.title = 'Background';
+		b.onclick = e => { e.stopPropagation(); vizTo('back', list.map(h => h.host)); };
 		smalls.add(box);
 	}
 	const OWN_MAX = 3; // strips in a row of the menu
@@ -262,14 +279,13 @@
 			el.scrollTop = top;
 			if (o.drawn) o.drawn();
 		}
-		// where the pages show the rings, for all of them; kept with the look of the app
 		function vizRow() {
 			const r = mk('div', 'viz'), d = mk('div'), now = LSUI.viz();
 			r.append(mk('span', '', 'Ring preview'), d);
 			Object.keys(LSUI.VIZ).forEach(k => {
 				const b = d.appendChild(mk('button', k === now ? 'on' : '', LSUI.VIZ[k]));
 				b.setAttribute('aria-pressed', k === now);
-				b.onclick = () => { const s = LSUI.set({ viz: k }); list.forEach(h => LSUI.upload('http://' + h.host, s)); dispatchEvent(new Event('ls-viz')); draw(); };
+				b.onclick = () => { vizTo(k, list.map(h => h.host)); draw(); };
 			});
 			return r;
 		}

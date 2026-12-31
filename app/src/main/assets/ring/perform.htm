@@ -174,7 +174,7 @@ body.editing #board { touch-action: pan-y; }
 #tlAll { flex: 1 1 0; min-width: 0; height: 36px; touch-action: none; display: block; }
 #tlFold { flex: none; min-height: 0; height: 20px; padding: 0; margin: -4px 0; border: 0; border-radius: 0; background: none; color: var(--mut); position: relative; } #tlFold svg { width: 22px; height: 16px; } #tlFold::after { content: ""; position: absolute; inset: -6px 0; }
 #tlLate input { width: 64px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--s1); padding: 0 6px; text-align: center; }
-#tl.slim #tlView, #tl.slim #tlPos button, #tl.slim #tlPos .cap { display: none; } #tl.slim #tlPos { padding: 0 12px !important; } #tl.slim #tlAll { height: 16px; } #tl.slim #tlW { height: 32px; }
+#tl.slim #tlView, #tl.slim .lsfold, #tl.slim #tlPos button, #tl.slim #tlPos .cap { display: none; } #tl.slim #tlPos { padding: 0 12px !important; } #tl.slim #tlAll { height: 16px; } #tl.slim #tlW { height: 32px; }
 #tlW { height: 56px; margin-bottom: -8px; flex: none; width: 100%; display: block; touch-action: none; }
 .steps { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; } .steps li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 8px 10px; } .steps li > b { font-size: 18px; } .steps li > button { grid-column: 2; }
 #tlR { height: 44px; flex: none; width: 100%; display: block; touch-action: none; }
@@ -4290,14 +4290,14 @@ const mixList = () => hosts.map(h => conns[h]).filter(c => c && c.segs && c.info
 function mixBar() {
 	const box = gId('mix'), own = gId('viz'), was = box.hidden + '|' + own.hidden;
 	LSEye.bar(box, tlOpen ? [] : mixList());
-	LSEye.small(own, tlOpen ? [] : viewList(), 'p');
+	LSEye.small(own, tlOpen ? [] : viewList(), 'p', null, box);
 	updBack();
 	if (was !== box.hidden + '|' + own.hidden && !tlOpen && board && !editing) renderBoard(); // it takes some of the height
 }
 function tlLights() {
 	const box = gId('tlView');
 	LSEye.bar(gId('tlMix'), mixList());
-	LSEye.small(box, viewList(), 't', pins);
+	LSEye.small(box, viewList(), 't', pins, gId('tlMix'));
 	if (box.onclick) return;
 	box.dataset.lay = ''; box.onclick = layOpen;
 	updBack(); // the page was drawn anew
