@@ -813,7 +813,7 @@ function readMap(m) {
 	if (at) return +c.state.ls[at[0]][at[1]];
 	switch (m.a) {
 		case 'step': return LSPlay.get(t.p);
-		case 'look': return c.state && c.state.ps === m.v ? 1 : 0;
+		case 'look': return lookPlays(c, m.v) ? 1 : 0;
 		case 'seq': return seqPlays(c, savedOf(m)) ? 1 : 0;
 		case 'lfx': return fxPlays(c, m) ? 1 : 0;
 		case 'bri': return c.state ? c.state.bri / 255 : null;
@@ -848,7 +848,7 @@ function writeMap(m, v) {
 			if (at[0] === 'sq') layoutSoon(h);
 			return;
 		}
-		if (m.a === 'look') { if (on) playPreset(c, m.v); return; }
+		if (m.a === 'look') { if (on) playPreset(c, m.v); else stopLook(c, m.v); return; }
 		if (m.a === 'power') { c.state.on = on; if (h === hosts[0]) ui.on = on; sendTo(c, { on }); return; }
 		if (m.a === 'bri') { c.state.bri = Math.max(1, byte); sendTo(c, { bri: c.state.bri }); layoutSoon(h); return; }
 		let seg, ids = [g.id];
@@ -988,11 +988,56 @@ function partsOfPreset(h0, id, every) {
 	}).filter(x => x[1]);
 }
 function playLook(c, id, hasSeq) {
+	clearTimeout(c.lookOff);
+	if (isLookId(c, id)) { lookIs(c, id); c.lookAsk = { id, on: true, t: Date.now() }; }
 	Object.keys(recs).forEach(k => { if (k.startsWith(c.host + ':')) { dirty.delete(k); delete recs[k]; } });
 	c.gp = null;
 	Object.keys(over).forEach(k => { if (k.startsWith(c.host + '\t')) delete over[k]; });
 	keepOver();
 	sendTo(c, { on: true, ps: id, ls: { reload: true, sq: hasSeq ? undefined : { on: 0 } } }); // reload: values moved in memory go back too; a look without a sequence stops it
+	setTimeout(boardSync);
+}
+/*
+	Which look a controller plays. WLED forgets its preset with the first change, also with every hit, so the
+	last one is remembered here (as in Layers, under the same key): it plays as long as its layers are there
+	with their effects and one of them is on.
+*/
+let lookOf = {}; // host -> preset id
+try { lookOf = JSON.parse(localStorage.getItem('ls-look')) || {}; } catch (e) {}
+const LOOK_ECHO_MS = 1500; // the state can still be the one from before that long
+function lookIs(c, id) { if (lookOf[c.host] === id) return; lookOf[c.host] = id; try { localStorage.setItem('ls-look', JSON.stringify(lookOf)); } catch (e) {} }
+const presetOf = (c, id) => ((saved[c.host] && saved[c.host].all[id]) || {}).p;
+function isLookId(c, id) { const p = presetOf(c, id); return !!p && Array.isArray(p.seg) && (!p.lsp || String(p.lsp) === 'look'); }
+const ownSegs = c => (c.segs || []).filter(g => g.stop > g.start && !LSUI.isTemp(g));
+function lookPlays(c, id) {
+	const s = c.state, q = c.lookAsk, p = presetOf(c, id);
+	if (!s) return false;
+	if (q && Date.now() - q.t < LOOK_ECHO_MS) return q.on && q.id === id;
+	if (!p) return s.ps === id;
+	if (s.ps > 0 && isLookId(c, s.ps)) lookIs(c, s.ps);
+	const own = ownSegs(c);
+	return !!s.on && lookOf[c.host] === id && own.some(g => g.on)
+		&& p.seg.every(x => !x || !(x.stop > 0) || own.some(g => g.id === x.id && g.start === x.start && g.stop === x.stop && g.fx === x.fx));
+}
+// a look goes off: its layers go dark, on every controller it plays on, and its own sequence stops. Hits still show
+function stopLook(c0, id, every) {
+	partsOfPreset(c0.host, id, every).forEach(([h, k]) => {
+		const c = conns[h];
+		if (!c || !lookPlays(c, k)) return;
+		const asked = c.lookAsk ? c.lookAsk.t : 0, q = (presetOf(c, k) || {}).ls;
+		c.lookAsk = { id: k, on: false, t: Date.now() };
+		clearTimeout(c.lookOff);
+		c.lookOff = setTimeout(() => {
+			const own = ownSegs(c), msg = { seg: own.map(g => ({ id: g.id, on: false })) };
+			own.forEach(g => { g.on = false; });
+			c.state.ps = -1;
+			if (q && q.sq && seqPlays(c, q.sq)) { c.state.ls.sq = Object.assign({}, seqOf(c), { on: 0 }); msg.ls = { sq: { on: 0 } }; }
+			c.lookAsk.t = Date.now();
+			sendTo(c, msg);
+			layoutSoon(h);
+			boardSync();
+		}, Math.max(0, asked + PS_MS - Date.now()));
+	});
 }
 
 // ---------- saved sequences and layer effects ----------
@@ -1046,7 +1091,8 @@ const piecesNamed = (c, l) => (c.segs || []).filter(g => partOk(c, g) && LSUI.se
 const partsNow = (c, g) => LSPlay.fxOf(g, LSUI.maskOf(g, c.segs));
 const fxSigOf = (c, l) => { const g = piecesNamed(c, l)[0]; return g ? LSPlay.fxSig(partsNow(c, g), c.fx) : ''; };
 function fxPlays(c, m) {
-	const o = over[c.host + '\t' + m.l], parts = savedOf(m), sig = fxSigOf(c, m.l);
+	const o = over[c.host + '\t' + m.l], parts = savedOf(m), sig = fxSigOf(c, m.l), g = piecesNamed(c, m.l)[0];
+	if (g && !g.on) return false; // the layer is dark
 	if (o && (o.sig === sig || Date.now() - o.t < FX_ECHO_MS)) return o.v === m.v;
 	return !!parts && LSPlay.fxSig(parts, c.fx) === sig;
 }
@@ -1071,7 +1117,8 @@ function playFx(m, on) {
 		ids.push(want[1] ? segs[1].id : null);
 		msg.push(...segs);
 	}
-	const first = o ? o.base : list.map(g => partsNow(c, g));
+	const first = o ? o.base : list.map(g => partsNow(c, g)), dark = on ? !list[0].on : !!o.dark; // a dark layer comes on for it, and goes dark again
+	if (dark) msg.forEach(x => { if (x.stop !== 0) x.on = on; });
 	// here at once, without waiting for the controller's answer
 	msg.forEach(x => {
 		const g = c.segs.find(y => y.id === x.id);
@@ -1081,7 +1128,7 @@ function playFx(m, on) {
 	const drop = o ? slots.map(s => c.host + ':' + s).filter(k => dirty.delete(k)) : [];
 	drop.forEach(k => { delete recs[k]; });
 	sendTo(c, Object.assign({ tt: 0, seg: msg }, drop.length ? { ls: { reload: true } } : null));
-	if (on) over[key] = { v: m.v, sig: fxSigOf(c, m.l), t: Date.now(), ids, base: first }; else delete over[key];
+	if (on) over[key] = { v: m.v, sig: fxSigOf(c, m.l), t: Date.now(), ids, base: first, dark: dark || undefined }; else delete over[key];
 	keepOver();
 	readSteps(c);
 	layoutSoon(c.host);
@@ -1138,7 +1185,7 @@ const ACTIONS = {
 		if (w.part) { const g = partSegs(conns[w.host || hosts[0]], w.part)[0]; sendW(w, { on: !(g && g.on) }); return; }
 		ui.on = !ui.on; send({ on: ui.on }, w.host); boardSync();
 	} },
-	preset: { n: 'Play preset', val: 'Preset #', down: w => playPreset(conns[w.host || hosts[0]], +w.value || 1, !w.host) },
+	preset: { n: 'Play preset', val: 'Preset #', down: w => { const c = conns[w.host || hosts[0]], id = +w.value || 1; if (!w.auto && lookPlays(c, id) && isLookId(c, id)) stopLook(c, id, !w.host); else playPreset(c, id, !w.host); } },
 	graph: { n: 'Play graph', val: 'Graph slot', down: w => sendW(w, c => c.fx < 0 ? {} : { on: true, seg: { fx: c.fx, c3: +w.value || 0, o1: false, o2: false } }) },
 	nextps: { n: 'Next preset', down: w => psIds.length ? playPreset(conns[hosts[0]], psIds[(psIds.indexOf(lastState ? lastState.ps : -1) + 1) % psIds.length], true) : toast('No presets saved', true) },
 	nextfx: { n: 'Next effect', down: w => stepFx(w, 1) },
@@ -1892,7 +1939,7 @@ function drawW(w) {
 	const all = mapsOf(w), m = (w.maps || [])[0];
 	el.classList.toggle('off', all.length > 0 && !all.some(x => targets(x).length)); // what it moves is not playing now
 	if (w.type === 'button') {
-		const on = w.action ? (w.action === 'power' ? ui.on : w.action === 'preset' ? lastState && lastState.ps === +w.value : !!runs[w.id]) : w.mode !== 'key' && lit[w.id];
+		const on = w.action ? (w.action === 'power' ? ui.on : w.action === 'preset' ? conns[w.host || hosts[0]] && lookPlays(conns[w.host || hosts[0]], +w.value || 1) : !!runs[w.id]) : w.mode !== 'key' && lit[w.id];
 		el.classList.toggle('on', !!on);
 		const act = ACTIONS[w.action], tint = act && act.color ? w.color || '#ffffff' : '';
 		el.style.setProperty('--l', !w.action || act && act.held ? level[w.id] || 0 : 0);
@@ -1966,7 +2013,7 @@ function buttonDown(w, el, e) {
 			if (w.ord && w.action) ordToggle(w);
 			else if (w.action) (ACTIONS[w.action] || ACTIONS.power).down(w, e);
 			else if (w.mode === 'key') fadeTo(w, 1);
-			else { lit[w.id] = !lit[w.id] || w.maps.every(m => m.a === 'look'); fadeTo(w, lit[w.id] ? 1 : 0); }
+			else { lit[w.id] = !lit[w.id]; fadeTo(w, lit[w.id] ? 1 : 0); }
 		}, up, Math.max(t, performance.now() - 1.5 * SWIPE_WAIT));
 	};
 	el._live = el._played = false;
@@ -2051,7 +2098,7 @@ function fadeTo(w, to) {
 	const from = level[w.id] || 0, secs = to ? +w.in || 0 : +w.out || 0, t0 = performance.now(), run = anim[w.id] = {}, dur = secs * 1000 * Math.abs(to - from);
 	const isSw = m => specOf(m).sw, soft = w.maps.filter(m => !isSw(m));
 	const put = (m, v) => { quiet = !!w.auto; try { writeMap(m, v); } finally { quiet = false; } };
-	w.maps.filter(isSw).forEach(m => { if (to || m.a !== 'look') put(m, at(m, to)); });
+	w.maps.filter(isSw).forEach(m => { if (to || m.a !== 'look' || (!w.auto && w.mode !== 'key')) put(m, at(m, to)); });
 	const step = now => {
 		if (anim[w.id] !== run) return;
 		const k = dur > 0 && soft.length ? clamp((now - t0) / dur, 0, 1) : 1;
