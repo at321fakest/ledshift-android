@@ -141,16 +141,14 @@ canvas.live { display: block; width: 100%; height: 30px; background: #07080A; bo
 #pinRuler .rp.on::before, #pinRuler .rp.on::after { background: var(--acc); }
 #pin .bar .row { display: flex; align-items: center; gap: 8px; }
 #pin .bar .row > div { flex: 1; min-width: 0; }
-#btnPaint { flex-shrink: 0; width: 44px; min-height: 44px; margin: -7px -4px -7px 0; }
 .ptcols { display: grid; grid-template-columns: 3fr 1fr; gap: 6px; }
 #tPaint .pick select { height: 44px; } #tPaint .slider > span:first-child { width: 128px; }
 .ptcols button { min-height: 44px; font-size: 13px; }
 .ptcols button.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--acc); }
 .ptgrad span { color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 #pin.painting { max-height: calc(100vh - 140px); overflow-y: auto; }
-#pin.painting #lookBar { display: none; }
-#btnPaint[hidden], #paintRow[hidden] { display: none; }
-#btnPaint.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
+#pin.painting #lookBar, #pin:not(.painting) .bar { display: none; }
+#paintRow[hidden] { display: none; }
 #pinCv.paint, #pinBox .more { touch-action: none; cursor: crosshair; }
 #pinBox { display: flex; flex-direction: column; }
 #pinBox > * { flex: none; }
@@ -475,9 +473,10 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 	<label class="sw" title="All lights"><input type="checkbox" id="allOn"><span></span></label>
 </header>
 <div id="pin" class="off">
+	<div id="pinMix" hidden></div>
 	<div class="bar">
 		<div class="row"><div id="pinBox"><canvas class="live" id="pinCv"></canvas><div id="pinRuler" hidden></div></div>
-			<button class="icon ghost" id="btnPaint" aria-label="Paint on the lights" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4c-5 2-9 6-11 9l2 2c3-2 7-6 9-11z"/><path d="M8 14c-3 0-3 3-5 5 3 1 7 0 7-3z"/></svg></button></div>
+			</div>
 		<div id="paintRow" hidden><button data-p="draw">Paint</button><button data-p="erase">Erase</button><button data-p="clear">Clear all</button></div>
 	</div>
 	<div id="viz" hidden></div>
@@ -826,8 +825,11 @@ function updPin() {
 	if (!show) { updBack(); LSUI.groupButton(gId('btnGrp'), []); }
 	updStage();
 	painting = tab === 'tPaint' && canPaint(c) ? painting || 'draw' : '';
-	LSEye.small(gId('viz'), show && !painting && tab === 'tLayers' && !lightsOn() ? vizList(hosts) : [], 'l', null, pin.querySelector('.row'));
-	if (!show) { if (pinLive) { pinLive.stop(); pinLive = null; } pinRest([]); return; }
+	LSEye.small(gId('viz'), show && !painting && tab === 'tLayers' && !lightsOn() ? vizList() : [], 'l', gId('pinMix'));
+	pin.classList.toggle('painting', !!painting);
+	if (!show || !painting) { if (pinLive) { pinLive.stop(); pinLive = null; } pinRest([]); gId('paintRow').hidden = true; }
+	if (!show) return;
+	if (!painting) { if (tab === 'tPaint' && gId('tPaint').dataset.of !== cur + '|' + canPaint(c)) updPaint(); updGroups(); updLook(); return; }
 	const can = canPaint(c);
 	// while painting it is large, and the pieces are rings when the sequence shows them so
 	const placed = !!painting && LSLive.isPlaced(), more = placed ? [] : painting ? hosts.filter(h => h !== cur && ctl[h].ok && canPaint(ctl[h])).map(h => [h, ledCount(ctl[h]), ringsBeside(ctl[h])]) : [];
@@ -840,11 +842,9 @@ function updPin() {
 		pinRest(more, placed);
 	}
 	pinLive.setLen(ledCount(c));
-	gId('btnPaint').hidden = !can || tab === 'tPaint';
 	gId('pinCv').classList.toggle('paint', can);
 	gId('paintRow').hidden = !painting;
 	if (tab === 'tPaint' && gId('tPaint').dataset.of !== cur + '|' + can) updPaint(); // another controller
-	pin.classList.toggle('painting', !!painting);
 	gId('paintRow').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.p === painting));
 	updGroups();
 	updLook();
@@ -1242,16 +1242,25 @@ function bindDrawer() {
 		else if (e.type === 'pointerup') { setFull(!was); updRows(); if (!was) updLayers(); }
 	};
 }
-// controllers for LSEye.small()
-const vizList = list => list.filter(h => ctl[h] && ctl[h].ok && ctl[h].state && ledCount(ctl[h]) > 0).map(h => {
+// every linked controller, for the previews (LSEye.bar(), LSEye.small()): the same list as on Play and the Timeline
+const vizList = () => hosts.filter(h => ctl[h] && ctl[h].ok && ctl[h].state && ledCount(ctl[h]) > 0).map(h => {
 	const c = ctl[h], seen = new Set(), segs = LSUI.noTemp(c.state).seg, p = stripPieces(c).map(g => [g.start, g.stop, segName(g)]), spots = !!(window.LSSpots && LSSpots[h]);
-	return { host: h, len: ledCount(c), spots, rings: !spots && p.length > 1 && p.length < 5 ? p : null, pieces: p.length ? p : [[0, ledCount(c), '']], layers: segs.filter(g => g.stop > g.start && !LSUI.isMask(g, segs) && !seen.has(segName(g)) && seen.add(segName(g))).map(g => [g.start, g.stop, segName(g)]) };
+	return { host: h, name: hostName(h), len: ledCount(c), spots, rings: !spots && p.length > 1 && p.length < 5 ? p : null, pieces: p.length ? p : [[0, ledCount(c), '']], layers: segs.filter(g => g.stop > g.start && !LSUI.isMask(g, segs) && !seen.has(segName(g)) && seen.add(segName(g))).map(g => [g.start, g.stop, segName(g)]) };
 });
-// the rings behind the page (LSUI.viz), of the selected controller, with what the page itself makes; not while the large preview for painting shows the same
+// the strip at the top of a tab; a tap on a name picks that layer, or that controller
+function pinBar() {
+	const c = ctl[cur], on = !gId('pin').classList.contains('off') && !painting && !lightsOn(), picked = on && c && c.state ? LSUI.pickedGroups(c.state.seg) : [];
+	LSEye.bar(gId('pinMix'), on ? vizList() : [], {
+		tap: async (h, l) => { if (h !== cur) await selectHost(h); if (l != null) { const p = LSUI.pickedGroups(ctl[cur].state.seg); pickGroup(p.length === 1 && p[0] === l ? [] : [l]); } },
+		on: (h, l) => h === cur && picked.length ? picked.includes(l) : null
+	});
+}
+// the rings behind the page (LSUI.viz), of the first controller in the previews, with what the page itself makes; not while the large preview for painting shows the same
 function updBack() {
 	const c = ctl[cur], sheet = gId('seqSheet').hidden ? null : gId('seqSheet');
 	if (!c || !c.ok || !c.state || (!sheet && ((painting && !gId('pin').classList.contains('off')) || lightsOn()))) { LSLive.background('', [], 0); return; }
-	LSLive.background(cur, stripPieces(c).map(g => [g.start, g.stop]), ledCount(c), placeList(), sheet ? 's' : tab === 'tLayers' ? 'l' : undefined, sheet);
+	const all = LSEye.shown(vizList()), x = all[0];
+	LSLive.background(x.host, x.marked || x.pieces, x.len, all, sheet ? 's' : tab === 'tLayers' ? 'l' : undefined, sheet);
 }
 addEventListener('ls-viz', () => { updPin(); updBack(); if (!gId('seqSheet').hidden) seqViz(); if (tab === 'tSet') updSettings(); });
 
@@ -1263,6 +1272,7 @@ function updGroups() {
 	updBack();
 	LSUI.groupButton(gId('btnGrp'), LSUI.groupsOf(segs), LSUI.pickedGroups(segs), pickGroup);
 	updRuler();
+	pinBar();
 }
 // Names of the pieces under the pinned strip, lined up with their LEDs. Overlapping pieces take
 // another row. Only for a strip preview (a map shows fixtures in place). A tap chooses the group.
@@ -4412,7 +4422,7 @@ function seqKindBg(q, l) {
 		default: return c;
 	}
 }
-const seqViz = () => LSEye.small(gId('seqView'), vizList(seqWide ? seqHosts() : [cur]), 's', null, gId('seqMix'));
+const seqViz = () => { LSEye.bar(gId('seqMix'), vizList()); LSEye.small(gId('seqView'), vizList(), 's', gId('seqMix')); };
 function drawSeq() {
 	const c = ctl[cur], box = gId('seqIn'), rings = seqRings(c), all = seqHosts(), shown = seqWide ? all : [cur];
 	if (seqLive) { seqLive.forEach(l => l.stop()); seqLive = null; }
@@ -4439,7 +4449,6 @@ function drawSeq() {
 	gId('seqName').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 	const hid = eyeHides('s');
 	if (hid) gId('seqHid').appendChild(hid); else gId('seqHid').remove();
-	LSEye.bar(gId('seqMix'), shown.map(h => ({ host: h, name: hostName(h), len: ledCount(ctl[h]), pieces: stripPieces(ctl[h]).map(g => [g.start, g.stop, segName(g)]) })));
 	seqLive = [{ stop: ((b, v) => () => { LSEye.bar(b, []); LSEye.small(v, []); })(gId('seqMix'), gId('seqView')) }];
 	seqViz(); updBack();
 	if (gId('seqWho')) gId('seqWho').querySelectorAll('button').forEach(b => { b.classList.toggle('on', !!+b.dataset.w === seqWide); b.onclick = () => setSeqWide(!!+b.dataset.w); });
@@ -5579,6 +5588,7 @@ function eyeOpen() {
 		send, changed: () => { setTimeout(() => { if (tab === 'tLayers' && gId('seqSheet').hidden) hosts.forEach(h => refresh(h).then(() => { if (h === cur && gId('seqSheet').hidden) updLayers(); }).catch(() => {})); }, 700); }
 	});
 }
+addEventListener('ls-eye', eyeOpen);
 function navOn(id) {
 	document.querySelectorAll('nav [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === id));
 	LSUI.navMore(document.querySelector('nav'), [['Nodes', LSUI.NAV_NODES, () => { location.href = '/nodes'; }], ['Schedule', LSUI.NAV_SCHED, () => showTab('tSched'), id === 'tSched']]);
@@ -5650,7 +5660,6 @@ function bindUi() {
 	gId('stageEdit').onclick = () => editPlace();
 	gId('stageBrush').onclick = () => showTab('tPaint');
 	bindDrawer();
-	gId('btnPaint').onclick = () => showTab('tPaint');
 	gId('paintRow').onclick = e => {
 		const p = e.target.dataset.p;
 		if (p === 'clear') { paintOn().forEach(h => LSLive.clearPaint(h)); painting = 'draw'; } else if (p) painting = p;

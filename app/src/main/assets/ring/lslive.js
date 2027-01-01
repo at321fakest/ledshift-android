@@ -166,7 +166,8 @@
 		}
 		if (sub.rings && L) { // the pieces as rings, one inside the other
 			const pts = [], n = sub.rings.length, all = n === 3 && L.RING_VIEWS[sub.view];
-			sub.rings.forEach(([a, b], k) => {
+			sub.rings.forEach(([a, b, , gone], k) => {
+				if (gone) return; // its place stays free
 				const cnt = b - a, r = 1 - 0.6 * k / Math.max(3, n);
 				const line = all ? L.ringLampPoints({ view: sub.view, r: 1 }, k, cnt) : L.ringLampPoints({ view: 'flat', r }, 0, cnt);
 				L.samplePolyline(line, cnt).forEach((q, i) => pts.push({ x: q[0], y: q[1], ph: a + i, pitch: 2 * Math.PI * r / cnt, f: 'r' + k }));
@@ -192,7 +193,9 @@
 		frame [x0, y0, x1, y1] when one is set.
 	*/
 	function scene(box, list, opts = {}) {
-		const S = { box, frame: null, items: root.LSPlace.arrange(list, placed, opts.view) };
+		// list.full (LSEye.shown): all of them, when some are left out. They keep their places, so the others do too
+		const gone = i => { const h = list.find(x => x.host === i.h); return !h || (h.marked || []).some(p => p[3] && p[2] === i.n.replace(/#\d+$/, '')); };
+		const S = { box, frame: null, items: root.LSPlace.arrange(list.full || list, placed, opts.view).filter(i => !list.full || !gone(i)) };
 		S.lay = host => { const h = list.find(x => x.host === host); return { pts: placePts(S.items.filter(i => i.h === host)), len: h ? h.len : 0, kind: 'map', frame: S.frame || S.all }; };
 		S.redo = () => { S.all = root.LSPlace.bounds(S.items); (S.subs || []).forEach(s => { s.lay = layout(s); }); schedule(); };
 		S.redo();

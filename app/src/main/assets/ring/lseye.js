@@ -6,9 +6,10 @@
 	are left out, lay: names of layers that are left out}}}. Left out is not stopped: a sequence stays on its beat, and it follows the brightness of a layer that is
 	left out. The order is kept in /lsmix.json for the next start. A controller with older firmware sends no mix: there layers and sequences are
 	switched off themselves, and the order stays as it is.
-	LSEye.bar(box, list): the preview at the top of a page, with everything that is on the lights; what is below it shows only what the page itself makes.
-	LSEye.small(box, list, part, only, top): under it the same lights as rings, with a strip for each layer, showing part alone; hidden unless LSUI.viz() is 'small'.
-		top, the box of the strip above, gets the arrow that folds it.
+	LSEye.bar(box, list, {tap(host, layer or null), on(host, layer): true, false or null}): the preview at the top of a page, with everything that is on the lights; what is below it shows only what the page itself makes.
+	LSEye.small(box, list, part, top): under it the same lights as rings, with a strip for each layer, showing part alone; hidden unless LSUI.viz() is 'small'.
+		top, the box of the strip above, gets the arrow that folds it. A tap on it asks the page for the menu (event ls-eye).
+	All pages give both the same list, every linked controller with its layers; the menu chooses which of those fixtures are in it (shown(), "hid" in the look of the app).
 	LSEye.off(k): is part k off, for the page that would play it; kept in this phone, as it is asked for every hit.
 */
 (function (root, factory) {
@@ -49,7 +50,9 @@
 .lseye .no > .r:first-child > *:not(.t):not(.grab), .lseye .r.no > *:not(.t) { opacity: .45; } .lseye .part.drag { position: relative; z-index: 2; box-shadow: 0 6px 20px #000; }
 .lseye .t { position: relative; width: 46px; min-height: 26px; height: 26px; border-radius: 13px; background: var(--s2); border: 1px solid var(--line); } .lseye .t::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--mut); transition: left .15s; } .lseye .t[aria-checked=true] { background: var(--acc); border-color: var(--acc); } .lseye .t[aria-checked=true]::after { left: 23px; background: var(--on-acc); }
 .lseye p { margin: 8px 0 0; font-size: 12px; color: var(--mut); } .lseye h4 { margin: 8px 0 0 32px; font-size: 12px; font-weight: 600; color: var(--mut); }
-.lseye .pin { width: 34px; display: grid; place-items: center; color: var(--mut); } .lseye .pin[aria-pressed=true] { color: var(--acc); } .lseye .pin[aria-pressed=true] svg { fill: currentColor; }
+.lseye .fixh { display: flex; width: 100%; align-items: center; min-height: 48px; margin-top: 4px; } .lseye .fixh span { flex: 1; } .lseye .fixh i { font-style: normal; color: var(--mut); font-size: 13px; } .lseye .fixh b { width: 34px; text-align: center; color: var(--mut); font-weight: 400; }
+.lseye .fix { display: flex; align-items: center; gap: 10px; min-height: 40px; padding-left: 14px; font-size: 14px; cursor: pointer; } .lseye .fix.ctl { padding-left: 0; font-weight: 600; } .lseye .fix .ck { flex: none; } .lseye .ck svg { width: 18px; height: 18px; stroke: var(--on-acc); stroke-width: 3; }
+.lsall.many > div { min-width: 0; } .lsall .names span[role=button] { cursor: pointer; } .lsall .names span.on { color: var(--acc); } .lsall .names span.dim { opacity: .5; }
 .lsall { display: flex; gap: 10px; box-sizing: border-box; height: 58px; padding: 7px 8px; border: 1px solid var(--s2); border-radius: 16px; background: var(--s1); } .lsall[hidden] { display: none; } .lsall > div { flex: 1 1 0; min-width: 84px; } .lsall canvas { display: block; width: 100%; height: 22px; background: none; }
 .lsall .names { position: relative; height: 18px; } .lsall .names span { position: absolute; top: 2px; box-sizing: border-box; padding: 0 3px; border: solid color-mix(in srgb, var(--tx) 45%, transparent); border-width: 2px 1px 0; border-image: linear-gradient(color-mix(in srgb, var(--tx) 45%, transparent) 6px, transparent 6px) 1; color: var(--mut); font-size: 10px; line-height: 15px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lv[hidden] { display: none !important; } .lv canvas { background: none; }
@@ -63,10 +66,13 @@
 	const css = () => { if (!document.getElementById('lseyeCss')) { const s = mk('style'); s.id = 'lseyeCss'; s.textContent = CSS; document.head.appendChild(s); } };
 	/*
 		list: [{host, name, len, pieces: [[first LED, end, name], ...]}], a strip for each controller next to each other. Under a single one are the
-		names of its layers, under several those of the controllers. The same list again does nothing; an empty one ends it.
+		names of its layers, under several those of the controllers unless there are few layers. The same list again does nothing; an empty one ends it.
 	*/
-	function bar(box, list) {
-		const key = JSON.stringify(list);
+	const NAMED = 4; // so many layers still have room for their names
+	function bar(box, list, { tap, on } = {}) {
+		list = shown(list);
+		const all = [].concat(...list.map(h => h.pieces.filter(p => p[2]))), few = list.length < 2 || all.length <= NAMED;
+		const key = JSON.stringify([list, on && all.map((p, i) => on(list.find(h => h.pieces.includes(p)).host, p[2]))]);
 		if (box._key === key) return;
 		css();
 		bars.add(box);
@@ -74,34 +80,44 @@
 		box._key = key; box.innerHTML = '';
 		box.classList.add('lsall');
 		box.hidden = !list.length;
-		list.forEach(h => {
-			const d = box.appendChild(mk('div')), cv = d.appendChild(mk('canvas')), names = d.appendChild(mk('div', 'names')), at = i => `calc(${BAR_PAD}px + (100% - ${2 * BAR_PAD}px) * ${i / h.len})`;
-			d.style.flexGrow = h.len;
+		// what is next to each other is one strip, so a controller without some of its layers can have several
+		const runs = h => h.cut ? h.pieces.reduce((r, p) => { const e = r[r.length - 1]; if (e && p[0] <= e.to) { e.to = Math.max(e.to, p[1]); e.pieces.push(p); } else r.push({ h, from: p[0], to: p[1], pieces: [p] }); return r; }, []) : [{ h, from: 0, to: h.len, pieces: h.pieces }];
+		const cells = [].concat(...list.map(runs));
+		box.classList.toggle('many', cells.length > 3);
+		cells.forEach(({ h, from, to, pieces }) => {
+			const len = to - from, d = box.appendChild(mk('div')), cv = d.appendChild(mk('canvas')), names = d.appendChild(mk('div', 'names')), at = i => `calc(${BAR_PAD}px + (100% - ${2 * BAR_PAD}px) * ${(i - from) / len})`;
+			d.style.flexGrow = len;
 			cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'Everything on ' + h.name);
 			let end = 0;
-			(list.length > 1 || !h.pieces.length ? [[0, h.len, h.name]] : h.pieces).forEach(([a, b, name]) => {
+			const own = pieces.filter(p => p[2]);
+			(own.length && (few || own.length === 1) ? own : [[from, to, h.name, true]]).forEach(([a, b, name, whole]) => {
 				if (a < end) return; // lies over the one before
 				end = b;
 				const s = names.appendChild(mk('span', '', name));
-				s.style.left = at(a); s.style.width = `calc((100% - ${2 * BAR_PAD}px) * ${(b - a) / h.len})`;
+				s.style.left = at(a); s.style.width = `calc((100% - ${2 * BAR_PAD}px) * ${(b - a) / len})`;
+				if (!tap) return;
+				const is = whole || !on ? null : on(h.host, name);
+				s.setAttribute('role', 'button'); s.tabIndex = 0; if (is != null) { s.setAttribute('aria-pressed', is); s.classList.add(is ? 'on' : 'dim'); }
+				s.onclick = () => tap(h.host, whole ? null : name);
+				s.onkeydown = e => { if (e.key === 'Enter') s.onclick(); };
 			});
-			box._live.push(LSLive.attach(cv, h.host, { mode: 'strip', len: h.len, stripH: 22 }));
+			box._live.push(LSLive.attach(cv, h.host, Object.assign({ mode: 'strip', len: h.len, stripH: 22 }, h.cut ? { from, to } : null)));
 		});
 	}
 	/*
 		The lights as rings (or where they were placed) and a strip for every layer. list: [{host, len, pieces, rings: pieces that are drawn as rings or
 		null, spots: its LEDs have places of their own, layers: [[first LED, end, name], ...]}, ...]. part: only that part of the picture (LSLive); over(host, LED,
-		color) can give LEDs another color; mark(host, layer): the color of a layer that is meant, or ''; only: keys (host, tab, layer) of the only layers with a strip.
+		color) can give LEDs another color; mark(host, layer): the color of a layer that is meant, or ''.
 		pick: {is(host, layer), set([[host, layer], ...], on)}: the strips are a list with check boxes, under one for each controller (its name in list).
 	*/
-	function view(box, list, { over, mark, part, only, pick, tall = 104 } = {}) {
+	function view(box, list, { over, mark, part, pick, tall = 104 } = {}) {
 		const live = [], names = [], bg = LSUI.get().bgView;
 		css();
 		box.classList.add('lv'); box.innerHTML = ''; box.style.setProperty('--h', tall + 'px');
 		const art = mk('div', 'art'), rows = mk('div', 'strips');
 		if (LSLive.isPlaced()) {
 			box.append(art);
-			const sc = LSLive.scene(art, list.map(c => ({ host: c.host, len: c.len, pieces: c.pieces })), { maxH: tall, view: bg, part });
+			const sc = LSLive.scene(art, list, { maxH: tall, view: bg, part });
 			live.push(sc, ...sc.subs.map(s => Object.assign(s, { over: over && ((i, col) => over(s.host, i, col)) }))); // the scene stops its own; twice does no harm
 		} else list.forEach(c => {
 			if (!c.spots && (!c.rings || (list.length > 1 && c.rings.length < 3))) return; // two pieces next to other fixtures are strips
@@ -109,7 +125,7 @@
 			live.push(LSLive.attach(art.appendChild(mk('canvas')), c.host, { len: c.len, rings: c.rings, maxH: tall, view: bg, part }));
 		});
 		box.append(rows);
-		const all = [].concat(...list.map(c => c.layers.map(g => [c, g]))), some = all.filter(([c, g]) => (only || []).includes(c.host + '\t' + g[2]));
+		const all = [].concat(...list.map(c => c.layers.map(g => [c, g])));
 		const boxes = [], tick = () => boxes.forEach(([b, ls]) => { const n = ls.filter(l => pick.is(...l)).length; b.setAttribute('aria-checked', !n ? 'false' : n < ls.length ? 'mixed' : 'true'); });
 		const check = (d, ls, name) => { // the whole row is the box
 			const b = mk('i', 'ck');
@@ -120,7 +136,7 @@
 			d.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); d.onclick(); } };
 		};
 		box.classList.toggle('pick', !!pick);
-		(some.length && !pick ? some : all).forEach(([c, [from, to, name]], i, l) => {
+		all.forEach(([c, [from, to, name]], i, l) => {
 			if (pick && (!i || l[i - 1][0] !== c)) { const h = rows.appendChild(mk('div', 'ctl')); h.appendChild(mk('b', '', c.name || c.host)); check(h, c.layers.map(g => [c.host, g[2]]), c.name || c.host); }
 			const d = rows.appendChild(mk('div')), n = d.appendChild(mk('span', '', name)), cv = d.appendChild(mk('canvas'));
 			live.push(LSLive.attach(cv, c.host, { mode: 'strip', len: c.len, from, to, stripH: 14, part }));
@@ -134,6 +150,26 @@
 			if (k !== rows.k && !pick) { rows.k = k; if (last) rows.scrollTop = last[0].parentNode.offsetTop - 42; } // what was picked is in sight
 		}, stop: () => { live.forEach(s => s.stop()); live.length = 0; } };
 	}
+	// ---------- the fixtures in the previews ----------
+	const fixKey = (h, l) => h + '\t' + l, hid = () => { const l = LSUI.get().hid; return Array.isArray(l) ? l : []; };
+	// list without the layers that are left out. cut: some of this controller are; marked: all its pieces, with true behind the name of those. With none left it is all of them
+	function shown(list) {
+		const no = hid();
+		if (!no.length) return list;
+		const some = list.map(c => {
+			const is = x => !no.includes(fixKey(c.host, x[2])), layers = c.layers.filter(is), pieces = c.pieces.filter(is), cut = pieces.length > 0 && pieces.length < c.pieces.length;
+			const mark = l => l.map(p => is(p) ? p : [p[0], p[1], p[2], true]);
+			return c.layers.length && !layers.length ? null : Object.assign({}, c, { layers }, cut ? { pieces, cut, marked: mark(c.pieces), rings: c.rings && mark(c.rings) } : null);
+		}).filter(Boolean);
+		if (!some.length) return list;
+		some.full = list;
+		return some;
+	}
+	function hide(keys, on, hosts) {
+		const s = LSUI.set({ hid: on ? hid().filter(k => !keys.includes(k)) : [...new Set(hid().concat(keys))] });
+		hosts.forEach(h => LSUI.upload('http://' + h, s));
+		dispatchEvent(new Event('ls-viz'));
+	}
 	const smalls = new Set(), SMALL = 76; // px high
 	// how the pages show the rings, for all of them; kept with the look of the app
 	function vizTo(k, hosts) { const s = LSUI.set({ viz: k }); hosts.forEach(h => LSUI.upload('http://' + h, s)); dispatchEvent(new Event('ls-viz')); }
@@ -146,18 +182,21 @@
 		b.onclick = e => { e.stopPropagation(); vizTo(open ? 'off' : 'small', hosts); };
 	}
 	// that view at the top of a page; the same list again does nothing
-	function small(box, list, part, only, top) {
-		if (top) fold(top, list.map(h => h.host));
-		const show = list.length > 0 && LSUI.viz() === 'small', key = show ? JSON.stringify([list, part, only, LSLive.isPlaced(), LSUI.get().bgView]) : '';
+	function small(box, list, part, top) {
+		const hosts = list.map(h => h.host);
+		if (top) fold(top, hosts);
+		list = shown(list);
+		const show = list.length > 0 && LSUI.viz() === 'small', key = show ? JSON.stringify([list, part, LSLive.isPlaced(), LSUI.get().bgView]) : '';
 		if (box._small === key) return;
 		smalls.forEach(b => { if (b === box || !b.isConnected) { if (b._view) b._view.stop(); b._view = null; smalls.delete(b); } });
 		box._small = key; box.hidden = !show;
 		if (!show) { box.innerHTML = ''; return; }
-		box._view = view(box, list, { part, only, tall: SMALL });
+		box._view = view(box, list, { part, tall: SMALL });
+		box.dataset.lay = ''; box.onclick = () => { if (!pop) open1.f = true; dispatchEvent(new Event('ls-eye')); };
 		const b = box.appendChild(mk('button', 'lvback'));
 		b.innerHTML = '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3" stroke-dasharray="2.500 3"/><circle cx="12" cy="12" r="4.500"/></svg>';
 		b.setAttribute('aria-label', 'Put the rings in the background'); b.title = 'Background';
-		b.onclick = e => { e.stopPropagation(); vizTo('back', list.map(h => h.host)); };
+		b.onclick = e => { e.stopPropagation(); vizTo('back', hosts); };
 		smalls.add(box);
 	}
 	const OWN_MAX = 3; // strips in a row of the menu
@@ -170,7 +209,7 @@
 	const open1 = {}; // parts that are unfolded, for the next time too
 	let before = null; // what was off before only one was picked
 	/*
-		o: {hosts(): [{host, name, leds}], send(host, state), changed(): the page takes note, pin(host, layer): a button for a layer or null, stop: sequences
+		o: {hosts(): [{host, name, leds}], send(host, state), changed(): the page takes note, stop: sequences
 		that a page knows by itself, into: an element to stay in instead of lying over the page, seen(list): what the controllers said, drawn(): it may
 		have another height}. Opens the menu, or closes it when it is open.
 	*/
@@ -236,9 +275,9 @@
 				if (k === 'l') {
 					if (many && layers(h).length) box.appendChild(mk('h4', '', h.name));
 					layers(h).forEach(g => {
-						const l = LSUI.segName(g), on = layIs(h, g), r = box.appendChild(mk('div', 'r' + (on ? '' : ' no'))), cv = mk('canvas'), pin = o.pin && o.pin(h.host, l);
+						const l = LSUI.segName(g), on = layIs(h, g), r = box.appendChild(mk('div', 'r' + (on ? '' : ' no'))), cv = mk('canvas');
 						r.append(mk('span', '', l), cv, sw(on, l, v => { layTo(h, g, v); if (o.changed) o.changed(); draw(); }));
-						r.appendChild(pin || mk('span'));
+						r.appendChild(mk('span'));
 						if (typeof LSLive !== 'undefined') me.live.push(LSLive.attach(cv, h.host, { mode: 'strip', len: h.leds, from: g.start, to: g.stop, stripH: 14, part: 'l' }));
 					});
 				} else if (seqs(h).length > 1 && (!many || h === list[0] || !h.sq.ld)) {
@@ -291,9 +330,37 @@
 			const old = list.filter(h => !h.neu);
 			el.appendChild(mk('p', '', (can ? 'The top one lies over the others: drag to change that. ' : '') + 'Hold a name to see only that one.'));
 			if (old.length) el.appendChild(mk('p', '', old.map(h => h.name).join(', ') + (old.length > 1 ? ' need' : ' needs') + ' the new LEDshift firmware for the order. There a sequence goes dark with its layer.'));
-			if (!o.into) el.appendChild(vizRow());
+			if (!o.into) { el.appendChild(vizRow()); fixRows(); }
 			el.scrollTop = top;
 			if (o.drawn) o.drawn();
+		}
+		// which fixtures the previews have, on every page; the lights stay as they are
+		function fixRows() {
+			const all = [].concat(...list.map(h => layers(h).map(g => fixKey(h.host, LSUI.segName(g))))), is = k => !hid().includes(k), n = all.filter(is).length, hosts = list.map(h => h.host);
+			if (all.length < 2) return;
+			const b = el.appendChild(mk('button', 'fixh'));
+			b.append(mk('span', '', 'Fixtures in previews'), mk('i', '', !n || n === all.length ? 'All' : n + ' of ' + all.length), mk('b', '', open1.f ? '▴' : '▾'));
+			b.setAttribute('aria-expanded', !!open1.f);
+			b.onclick = () => { open1.f = !open1.f; draw(); if (open1.f) el.scrollTop = el.scrollHeight; };
+			if (!open1.f) return;
+			const row = (name, keys, ctl) => {
+				const d = el.appendChild(mk('div', 'fix' + (ctl ? ' ctl' : ''))), on = keys.filter(k => is(k) || !n).length;
+				d.innerHTML = '<i class="ck"><svg viewBox="0 0 24 24"><path class="y" d="M5 12.500l4.500 4.500L19 7.500"/><path class="m" d="M6 12h12"/></svg></i>';
+				d.appendChild(mk('span', '', name));
+				d.setAttribute('role', 'checkbox'); d.setAttribute('aria-label', name); d.setAttribute('aria-checked', !on ? 'false' : on < keys.length ? 'mixed' : 'true'); d.tabIndex = 0;
+				d.onclick = () => {
+					const to = on < keys.length;
+					if (!to && !all.some(k => is(k) && !keys.includes(k))) return; // one stays
+					hide(keys, to, hosts); draw();
+				};
+				d.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); d.onclick(); } };
+			};
+			list.forEach(h => {
+				const ls = layers(h).map(g => LSUI.segName(g));
+				if (!ls.length) return;
+				if (list.length > 1) row(h.name, ls.map(l => fixKey(h.host, l)), true);
+				ls.forEach(l => row(l, [fixKey(h.host, l)]));
+			});
 		}
 		function vizRow() {
 			const r = mk('div', 'viz'), d = mk('div'), now = LSUI.viz();
@@ -319,9 +386,10 @@
 			draw();
 		};
 		await look();
+		if (pop === me && open1.f && !o.into) el.scrollTop = el.scrollHeight;
 		if (pop === me && !list.length) { el.appendChild(mk('p', '', 'No controller answers.')); if (o.drawn) o.drawn(); }
 		me.t = setInterval(look, LOOK_MS);
 	}
-	return { read, flip, only, moved, PLAIN, off, note: m => { if (m) note(read(m).off); }, toggle, close, bar, view, small, isOpen: () => !!pop };
+	return { read, flip, only, moved, PLAIN, off, note: m => { if (m) note(read(m).off); }, toggle, close, bar, view, small, shown, isOpen: () => !!pop };
 });
 // AI: end

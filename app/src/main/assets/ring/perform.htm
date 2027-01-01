@@ -453,10 +453,11 @@ function updGroups() {
 }
 // the rings behind the page, of the first controller, when the eye menu says so (LSUI.viz): what the page itself makes
 function updBack() {
-	const c = conns[hosts[0]], segs = (c && c.segs) || [], n = c && c.info && c.info.leds ? c.info.leds.count : 0;
-	LSLive.background(hosts[0] || '', piecesOf(segs, n), n, hosts.map(h => conns[h]).filter(x => x && x.segs && x.info && x.info.leds).map(x => ({ host: x.host, len: x.info.leds.count, pieces: piecesOf(x.segs, x.info.leds.count) })), tlOpen ? 't' : 'p', tlOpen ? gId('tl') : null);
+	const all = LSEye.shown(viewList()), c = all[0];
+	LSLive.background(c ? c.host : '', c ? c.marked || c.pieces : [], c ? c.len : 0, all, tlOpen ? 't' : 'p', tlOpen ? gId('tl') : null);
 }
 addEventListener('ls-viz', () => mixBar());
+addEventListener('ls-eye', () => layOpen());
 const piecesOf = (segs, n) => segs.filter(g => g.stop > g.start && !LSUI.isMask(g, segs) && !(g.start === 0 && g.stop >= n)).sort((a, b) => a.start - b.start).map(g => [g.start, g.stop, LSUI.segName(g)]);
 const ringsOf = c => { const p = c && c.segs && c.info && c.info.leds ? piecesOf(c.segs, c.info.leds.count) : []; return LSLive.isPlaced() && p.length ? p : p.length > 1 && p.length < 5 ? p : null; };
 function pickGroup(names) {
@@ -746,14 +747,12 @@ async function keepIt() {
 }
 // ---------- the layers on and off ----------
 // the eye (lseye.js): which of layers, Play, Timeline and sequences are seen, and what lies over what
-const PIN_SVG = '<svg viewBox="0 0 24 24"><path d="M9 3h6l-1 7 4 4H6l4-4zM12 14v7"/></svg>';
 function layClose() { LSEye.close(); }
 function layOpen() {
 	LSEye.toggle({
 		hosts: () => hosts.map(h => conns[h]).filter(c => c && c.info && c.info.leds).map(c => ({ host: c.host, name: c.info.name || c.host, leds: c.info.leds.count })),
 		send: (h, m) => { if (conns[h]) sendTo(conns[h], m); },
-		changed: () => { if (LSEye.off('p')) playGo(); tlPlay(); tl.dirty = true; },
-		pin: (h, l) => { if (!tlOpen) return null; const b = mk('button', 'pin'), k = pinKey(h, l), say = () => b.setAttribute('aria-pressed', pins.includes(k)); b.innerHTML = PIN_SVG; b.setAttribute('aria-label', 'Pin ' + l + ' to the timeline'); b.onclick = () => { pin(k); say(); }; say(); return b; }
+		changed: () => { if (LSEye.off('p')) playGo(); tlPlay(); tl.dirty = true; }
 	});
 }
 // ends what Play holds now; the Timeline has names of its own
@@ -3053,12 +3052,8 @@ function groupSel(opts, val, say, on) {
 	The lights next to what is being made: the fixtures as rings (or where they were placed) and a strip for every layer.
 	part: only that part of the picture (LSLive); over(host, LED, color) can give LEDs another color; mark(host, layer) the color of a layer that is meant, or ''.
 */
-const PIN_KEY = 'ls-pins', pinKey = (h, l) => h + '\t' + l; // layers that are the only ones with a strip on the timeline
-let pins = [];
-try { pins = JSON.parse(localStorage.getItem(PIN_KEY)) || []; } catch (e) {}
-function pin(k) { pins = pins.includes(k) ? pins.filter(x => x !== k) : pins.concat(k); try { localStorage.setItem(PIN_KEY, JSON.stringify(pins)); } catch (e) {} }
-function lightView(box, over, mark, part, pick) { return LSEye.view(box, viewList(), { over, mark, part, pick, only: mark ? null : pins }); }
-const viewList = () => hosts.map(h => conns[h]).filter(c => c && c.segs && c.info && c.info.leds && layersOf(c).length).map(c => {
+function lightView(box, over, mark, part, pick) { return LSEye.view(box, mark || pick ? viewList() : LSEye.shown(viewList()), { over, mark, part, pick }); }
+const viewList = () => hosts.map(h => conns[h]).filter(c => c && c.segs && c.info && c.info.leds && c.info.leds.count).map(c => {
 	const len = c.info.leds.count, spots = !!(window.LSSpots && LSSpots[c.host]);
 	return { host: c.host, name: c.info.name || c.host, len, spots, rings: spots ? null : ringsOf(c), pieces: ringsOf(c) || [[0, len, '']], layers: layersOf(c).map(g => [g.start, g.stop, LSUI.segName(g)]) };
 });
@@ -4552,7 +4547,6 @@ const offOf = q => (q.o || 0) * nowSong().bpm / 60000; // the offset of a row in
 const gripX = (v, W, o) => { const e = xOf(LSTime.endOf(v) + o); return e < W + 2 ? Math.min(e + TL_GRIP, W - 15) : e + TL_GRIP; };
 function rbox(x, a, y, w, h, r) { x.beginPath(); if (x.roundRect) x.roundRect(a, y, w, h, Math.min(r, w / 2)); else x.rect(a, y, w, h); }
 // everything on the lights, at the top of Play and of the Timeline; what is below shows only what that page makes
-const mixList = () => hosts.map(h => conns[h]).filter(c => c && c.segs && c.info && c.info.leds && c.info.leds.count).map(c => ({ host: c.host, name: c.info.name || c.host, len: c.info.leds.count, pieces: piecesOf(c.segs, c.info.leds.count) }));
 // what the buttons of Play have chosen is shown with it: a look, a sequence, the look of a layer
 function playShows() {
 	if (!board || tlOpen || document.hidden) return;
@@ -4569,17 +4563,17 @@ function playShows() {
 setInterval(playShows, 300);
 function mixBar() {
 	const box = gId('mix'), own = gId('viz'), was = box.hidden + '|' + own.hidden;
-	LSEye.bar(box, tlOpen ? [] : mixList());
-	LSEye.small(own, tlOpen ? [] : viewList(), 'p', null, box);
+	LSEye.bar(box, tlOpen ? [] : viewList());
+	LSEye.small(own, tlOpen ? [] : viewList(), 'p', box);
 	updBack();
 	if (was !== box.hidden + '|' + own.hidden && !tlOpen && board && !editing) renderBoard(); // it takes some of the height
 }
 function tlLights() {
 	const box = gId('tlView');
-	LSEye.bar(gId('tlMix'), mixList());
-	LSEye.small(box, viewList(), 't', pins, gId('tlMix'));
-	if (box.onclick) return;
-	box.dataset.lay = ''; box.onclick = layOpen;
+	LSEye.bar(gId('tlMix'), viewList());
+	LSEye.small(box, viewList(), 't', gId('tlMix'));
+	if (box._seen) return;
+	box._seen = true;
 	updBack(); // the page was drawn anew
 }
 function tlFrame() {
