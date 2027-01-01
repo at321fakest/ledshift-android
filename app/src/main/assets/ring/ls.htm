@@ -2443,7 +2443,8 @@ function slotSaved(slot) {
 function slotWaits(slot) {
 	let o = {};
 	try { o = JSON.parse(localStorage.getItem('ls-over')) || {}; } catch (e) {}
-	return Object.keys(o).some(k => k.startsWith(cur + '\t') && [].concat(...o[k].base).some(p => stackSlot(p) === slot));
+	const b = make && make.back && make.back[cur]; // and of what Cancel brings back
+	return !!b && b.body.seg.some(p => stackSlot(p) === slot) || Object.keys(o).some(k => k.startsWith(cur + '\t') && [].concat(...o[k].base).some(p => stackSlot(p) === slot));
 }
 function slotUsed(slot) { return slotSaved(slot) || slotWaits(slot) || ctl[cur].state.seg.some(x => stackSlot(x) === slot); }
 async function newSlot() {
@@ -5569,8 +5570,9 @@ function recordFx(card) {
 // ---------- a new look or sequence for a button of Play ----------
 /*
 	Play asked for it (makeNew in perform.htm): "ls-make" {k: look or seq, page, ...the button}. Meanwhile a bar over the
-	navigation has its name, Cancel and Done. Done saves what plays and goes back with its preset id as "ls-made". Also kept there, for Cancel:
-	was, wide, on: the sequences there were; look: the saved look that played unchanged.
+	navigation has its name, Cancel and Done. Both start empty; what plays and is not saved can be saved first (makeAsk). Done saves what
+	plays and goes back with its preset id as "ls-made". Also kept there, for Cancel: was, wide, on: the sequences there were; back: for a
+	look what each controller played, {host: {look: its preset id, body}}. The slots of those layers are not used meanwhile (slotWaits).
 */
 let make = null;
 const makeKeep = () => { try { if (make) sessionStorage.setItem('ls-make', JSON.stringify(make)); else sessionStorage.removeItem('ls-make'); } catch (e) {} };
@@ -5579,8 +5581,13 @@ async function makeStart() {
 	if (!make || !ctl[hosts[0]] || !ctl[hosts[0]].ok) return;
 	await selectHost(hosts[0]); // Play has its looks from there
 	if (make.k === 'look') {
-		if (!make.begun) { const l = lookNow(); make.look = l.id && !l.edited ? l.id : 0; make.begun = 1; makeKeep(); }
-		makeBar();
+		if (make.begun) { makeBar(); return; }
+		await stepsQueue;
+		await flushStacks(cur);
+		await Promise.all(others().map(h => loadHostPs(h).catch(() => {})));
+		const l = lookNow(), name = l.id ? l.p.n || 'Preset ' + l.id : freeName('Look'), go = async () => { if (!await lookFresh()) return false; makeBar(); };
+		if ((l.id && !l.edited) || lookBlank()) { go(); return; }
+		makeAsk(l.id ? name + ' has changes that are not saved' : 'This look is not saved', l.id ? '' : name, async n => await saveLook(l.id, n || name, hosts.length > 1) && go(), go);
 		return;
 	}
 	if (make.begun) { makeBar(); showTab('tSeq'); return; }
@@ -5595,12 +5602,62 @@ async function makeStart() {
 		if (!seq.on) { seq.on = true; seqSend(); drawSeq(); } // what is made is seen
 	};
 	if (LSSeq.isEmpty(make.was = LSSeq.write(seqAll)) || savedList('seq').some(seqLike)) { go(); return; }
-	const sh = gId('saveSheet'), card = sh.querySelector('.card'), btn = (n, cls, fn) => { const b = card.appendChild(el('button', cls, n)); b.onclick = async () => { b.disabled = true; if (await fn() !== false) sh.hidden = true; b.disabled = false; }; };
-	card.innerHTML = '<h2>The sequence that plays is not saved</h2>';
-	btn('Save it, then start new', 'pri', async () => { if (!await seqKeep(0, freeName(SAVED.seq.def))) return false; await seqRest; go(); });
+	makeAsk('This sequence is not saved', freeName(SAVED.seq.def), async n => { if (!await seqKeep(0, n)) return false; await seqRest; go(); }, go);
+}
+// what plays is not saved: name: that of a new one, '' when it has one; save(name) and go() start the new one, false: it did not work
+function makeAsk(title, name, save, go) {
+	const sh = gId('saveSheet'), card = sh.querySelector('.card');
+	card.innerHTML = `<h2>${esc(title)}</h2>${name ? `<input maxlength="32" aria-label="Name" value="${esc(name)}">` : ''}`;
+	const inp = card.querySelector('input'), all = [], btn = (n, cls, fn) => {
+		const b = card.appendChild(el('button', cls, n));
+		all.push(b);
+		b.onclick = async () => { all.forEach(x => { x.disabled = true; }); if (await fn() !== false) sh.hidden = true; all.forEach(x => { x.disabled = false; }); };
+	};
+	if (inp) inp.onfocus = () => inp.select();
+	btn('Save, then start new', 'pri', () => {
+		const n = inp ? inp.value.trim() : '';
+		if (inp && (!n || nameTaken(n))) { toast(n ? 'There is already one called ' + n : 'Give it a name', true); return false; }
+		return save(n);
+	});
 	btn('Start without saving', '', go);
 	btn('Cancel', '', () => makeEnd());
 	sh.hidden = false;
+}
+// a layer of an empty look: one plain color, half bright, so that every step that is added shows
+const LAYER_NEW = { on: true, bri: 128, fx: 0, sx: 128, ix: 128, c1: 128, c2: 128, c3: 16, o1: false, o2: false, o3: false, pal: 0, col: [[255, 255, 255], [0, 0, 0], [0, 0, 0]] };
+const makeHosts = () => hosts.filter(h => ctl[h].ok && ctl[h].state && ctl[h].state.seg);
+const lookBlank = () => makeHosts().every(h => LSSeq.isEmpty(seqRaw(h)) && ctl[h].state.seg.every(g => g.fx === 0 && g.bri === LAYER_NEW.bri && g.on && String(g.col[0].slice(0, 3)) === '255,255,255'));
+// controller h plays body, a whole look that is not a preset
+async function lookPut(h, body, id) {
+	const c = ctl[h];
+	Object.keys(stackTimers).forEach(k => { if (k.startsWith(h + ':')) { clearTimeout(stackTimers[k]); delete stackTimers[k]; } });
+	Object.keys(stacks).forEach(k => { if (k.startsWith(h + ':')) delete stacks[k]; });
+	c.q = null;
+	const s = await postJson(h, '/json/state', Object.assign({ v: true }, body));
+	if (s && s.seg) { c.state = LSUI.noTemp(s); c.seqAt = performance.now(); }
+	lookOf[h] = id;
+	layoutChanged(h, true);
+}
+function lookShown() { lookSet(lookOf[cur]); updGroups(); updLook(); if (tab === 'tLayers') updLayers(); updPin(); }
+// every layer of all linked controllers starts again, without sequences; names and LEDs stay
+async function lookFresh() {
+	make.back = {};
+	makeHosts().forEach(h => { const b = lookBody(ctl[h], ctl[h].state, 0, ''); make.back[h] = { look: lookOf[h] || 0, body: { on: ctl[h].state.on, bri: b.bri, seg: b.seg, ls: Object.assign({ reload: true }, b.ls) } }; });
+	make.begun = 1;
+	makeKeep();
+	try {
+		await Promise.all(makeHosts().map(h => {
+			const c = ctl[h], segs = c.state.seg, body = { on: true, seg: segs.map(g => LSUI.isMask(g, segs) ? { id: g.id, stop: 0 } : Object.assign({ id: g.id }, LAYER_NEW)) };
+			if (hasSeq(c)) body.ls = { sq: LSSeq.write(LSSeq.read({})) };
+			return lookPut(h, body, 0);
+		}));
+	} catch (e) { toast('Could not reach the controller', true); await lookBack(); delete make.begun; makeKeep(); return false; }
+	lookShown();
+	return true;
+}
+async function lookBack() {
+	await Promise.all(Object.keys(make.back || {}).filter(h => ctl[h]).map(h => lookPut(h, make.back[h].body, make.back[h].look).catch(() => toast('Not on ' + hostName(h), true))));
+	lookShown();
 }
 function makeBar() {
 	const bar = gId('makeBar'), what = make.k === 'seq' ? 'sequence' : 'look';
@@ -5630,7 +5687,7 @@ function makeBar() {
 // Cancel: what played before comes back
 async function makeUndo() {
 	await selectHost(hosts[0]);
-	if (make.k === 'look') { if (make.look && presets[make.look] && lookNow().edited) await playLook(make.look); return; }
+	if (make.k === 'look') { await stepsQueue; await lookBack(); return; }
 	if (seqWide && !make.wide) seqLeave();
 	seqWide = make.wide;
 	seqTake(LSSeq.read(make.was), 0);
