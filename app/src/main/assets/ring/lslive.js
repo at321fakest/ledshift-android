@@ -206,28 +206,44 @@
 	/*
 		Several controllers in one picture, each piece where it was placed (LSPlace): a canvas for each controller, on
 		top of each other in box, all with the same frame. list: [{host, len, pieces: [[first LED, end, name], ...]}];
-		opts: maxH, view, paint(host) = options of paint(). items can be changed; redo() then shows it, in the
+		opts: maxH, view, form (LSPlace.FORMS: another layout than where they are), zoom (two fingers zoom and move it, zoomed(times) is told),
+		paint(host) = options of paint(). items can be changed; redo() then shows it, in the
 		frame [x0, y0, x1, y1] when one is set.
 	*/
 	function scene(box, list, opts = {}) {
 		// list.full (LSEye.shown): all of them, when some are left out. They keep their places, so the others do too
 		const gone = i => { const h = list.find(x => x.host === i.h); return !h || (h.marked || []).some(p => p[3] && p[2] === i.n.replace(/#\d+$/, '')); };
-		const S = { box, frame: null, items: root.LSPlace.arrange(list.full || list, placed, opts.view).filter(i => !list.full || !gone(i)) };
+		const put = l => opts.form ? root.LSPlace.form(opts.form, l) : root.LSPlace.arrange(l, placed, opts.view);
+		const S = { box, frame: null, items: put(list.full || list).filter(i => !list.full || !gone(i)) };
 		S.lay = host => { const h = list.find(x => x.host === host); return { pts: placePts(S.items.filter(i => i.h === host)), len: h ? h.len : 0, kind: 'map', frame: S.frame || S.all }; };
-		S.redo = () => { S.all = root.LSPlace.bounds(S.items); (S.subs || []).forEach(s => { s.lay = layout(s); }); schedule(); };
+		S.redo = () => {
+			S.all = root.LSPlace.bounds(S.items);
+			if (opts.zoom && S.all[3] - S.all[1] < (S.all[2] - S.all[0]) / 2) { const y = (S.all[1] + S.all[3]) / 2, h = (S.all[2] - S.all[0]) / 4; S.all = [S.all[0], y - h, S.all[2], y + h]; } // room for two fingers
+		 (S.subs || []).forEach(s => { s.lay = layout(s); }); schedule(); };
 		S.redo();
 		box.classList.add('ls-scene');
+		// times larger around the point from (px on the canvas), which goes to the point to
+		S.zoomBy = (times, from, to) => {
+			const v = S.view(), a = S.all, f = S.frame || a, was = (a[2] - a[0]) / (f[2] - f[0]), z = Math.max(1, Math.min(ZOOM_MOST, was * times)), k = v.k * z / was;
+			const cv = S.subs[0].canvas, mid = [cv.clientWidth / 2, cv.clientHeight / 2], half = [(a[2] - a[0]) / z / 2, (a[3] - a[1]) / z / 2];
+			const c = [0, 1].map(i => Math.max(a[i] + half[i], Math.min(a[i + 2] - half[i], (from[i] - (i ? v.oy : v.ox)) / v.k - (to[i] - mid[i]) / k)));
+			S.frame = z < 1.02 ? null : [c[0] - half[0], c[1] - half[1], c[0] + half[0], c[1] + half[1]];
+			S.subs.forEach(s => { s.lay.frame = S.frame || a; });
+			if (opts.zoomed) opts.zoomed(S.frame ? z : 1);
+			schedule();
+		};
+		S.fit = () => S.zoomBy(0, [0, 0], [0, 0]);
 		S.subs = list.map(h => {
 			const cv = document.createElement('canvas');
 			box.appendChild(cv);
 			const s = attach(cv, h.host, { len: h.len, maxH: opts.maxH, scene: S, part: opts.part });
-			if (opts.paint) paint(s, Object.assign({ group: () => S.subs }, opts.paint(h.host)));
+			if (opts.paint) paint(s, Object.assign({ group: () => S.subs, zoom: opts.zoom && S.zoomBy }, opts.paint(h.host)));
 			return s;
 		});
 		S.setMaxH = h => { S.subs.forEach(s => { s.maxH = h; }); schedule(); };
 		// px on the canvas = o + (place - from) * k
 		S.view = () => { const cv = S.subs[0].canvas, W = cv.clientWidth, H = cv.clientHeight, f = S.frame || S.all, k = scaleOf(W, H, f[2] - f[0], f[3] - f[1]); return { k, ox: (W - (f[2] - f[0]) * k) / 2 - f[0] * k, oy: (H - (f[3] - f[1]) * k) / 2 - f[1] * k }; };
-		S.again = () => { S.items = root.LSPlace.arrange(list, placed, opts.view); S.redo(); };
+		S.again = () => { S.items = put(list); S.redo(); };
 		S.stop = () => { scenes.delete(S); S.subs.forEach(s => { s.stop(); s.canvas.remove(); }); box.classList.remove('ls-scene'); };
 		scenes.add(S);
 		return S;
@@ -238,6 +254,7 @@
 		scenes.forEach(s => s.again());
 		schedule();
 	}
+	const ZOOM_MOST = 8, PINCH_MS = 200; // how soon the second finger follows the first one when they zoom
 	const PAD = 8, scaleOf = (W, H, spanX, spanY) => Math.min((W - 2 * PAD) / Math.max(spanX, 1e-6), spanY > 0 ? (H - 2 * PAD) / spanY : Infinity);
 
 	// settings from lsui.js when the page has it: live previews on/off and glow strength
@@ -513,6 +530,7 @@
 		opts.scroll that the page scrolls under it: only a tap or a sideways stroke paints. opts.done() is called after a stroke, opts.group() gives the previews it runs on to (beside()). A finger held still keeps its LEDs
 		white while the paint around them fades. A double tap makes an explosion. With
 		opts.area (an element around the canvas) takes the finger in its place, as strips are thin: a tap on a name in it is no paint, and a touch that painted is no click.
+		opts.zoom(times, from, to): two fingers that come down together zoom and move the picture instead of painting; one that comes later paints, too.
 		opts.fine makes the brush smaller, for small previews; opts.row: previews that lie in one row, where the height of the finger does not matter. With
 		opts.ripple() (see ripples()) a touch sends out ripples instead: a tap a few rings, a finger that moves or holds one after another. Ends with sub.stop().
 	*/
@@ -521,6 +539,8 @@
 		let tapped = null; // the tap before, {at, t}, while a second one would make it a double tap
 		let held = 0, shown = 0, wait = null; // wait: a touch that may still turn out to be a scroll
 		let did = false; // this touch painted
+		let pinch = null; // two fingers that zoom: id -> where
+		const mid = p => { const q = Object.values(p); return { at: [(q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2], far: Math.max(10, Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1])) }; };
 		if (opts.scroll || opts.area) pad.style.touchAction = opts.scroll ? 'pan-y' : 'none';
 		sub.fine = opts.fine;
 		sub.painting = () => Object.keys(last).length > 0;
@@ -562,10 +582,29 @@
 		const down = e => {
 			did = false;
 			if (!opts.when() || !liveOn()) return;
+			if (opts.zoom) {
+				if (pinch) return; // a third finger
+				const ids = Object.keys(last), one = wait ? wait.id : ids.length === 1 && from[ids[0]].still && performance.now() - from[ids[0]].t < PINCH_MS ? ids[0] : null;
+				if (one != null) {
+					pinch = { [one]: wait ? wait.at : last[one], [e.pointerId]: spot(e) };
+					if (wait) clearTimeout(wait.t);
+					wait = null; tapped = null;
+					delete last[one]; delete from[one]; clearInterval(held); held = 0;
+					try { Object.keys(pinch).forEach(i => cv.setPointerCapture(+i)); } catch (x) {}
+					schedule();
+					return;
+				}
+				if (!ids.length) { // wait a moment for a second finger
+					const w = wait = { id: e.pointerId, at: spot(e), e };
+					w.t = setTimeout(() => { if (wait === w) start(w.e, w.at); }, 70);
+					return;
+				}
+			}
 			if (opts.scroll && !wait) { wait = { id: e.pointerId, at: spot(e), e }; return; }
 			start(e, spot(e));
 		};
 		const start = (e, at) => {
+			if (wait) clearTimeout(wait.t);
 			wait = null; did = true;
 			e.preventDefault();
 			try { pad.setPointerCapture(e.pointerId); } catch (x) {}
@@ -583,12 +622,21 @@
 			if (!held) held = setInterval(() => Object.values(last).forEach(p => stroke(p, p, p.tap)), HOLD_MS);
 		};
 		const move = e => {
+			if (pinch) {
+				if (!pinch[e.pointerId] || Object.keys(pinch).length < 2) return;
+				const a = mid(pinch);
+				pinch[e.pointerId] = spot(e);
+				const b = mid(pinch);
+				opts.zoom(b.far / a.far, a.at, b.at);
+				return;
+			}
 			if (wait && wait.id === e.pointerId && Math.abs(spot(e)[0] - wait.at[0]) > 6) start(e, wait.at);
 			if (!last[e.pointerId]) return;
 			const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
 			(list.length ? list : [e]).forEach(q => { const p = spot(q); stroke(last[e.pointerId], p); last[e.pointerId] = p; const f = from[e.pointerId]; if (Math.hypot(p[0] - f.at[0], p[1] - f.at[1]) > 10) f.still = false; });
 		};
 		const up = e => {
+			if (pinch) { delete pinch[e.pointerId]; if (!Object.keys(pinch).length) pinch = null; return; }
 			if (wait && wait.id === e.pointerId) { if (e.type === 'pointerup' && !(opts.area && e.target.closest && e.target.closest('span'))) start(e, wait.at); else wait = null; }
 			const f = from[e.pointerId];
 			delete from[e.pointerId];
@@ -599,7 +647,7 @@
 		if (opts.area) all.click = e => { if (did) e.stopPropagation(); };
 		Object.keys(all).forEach(k => pad.addEventListener(k, all[k]));
 		const stop = sub.stop;
-		sub.stop = () => { clearInterval(held); clearTimeout(shown); Object.keys(all).forEach(k => pad.removeEventListener(k, all[k])); stop(); };
+		sub.stop = () => { clearInterval(held); if (wait) clearTimeout(wait.t); clearTimeout(shown); Object.keys(all).forEach(k => pad.removeEventListener(k, all[k])); stop(); };
 	}
 	function clearPaint(host) {
 		const c = conns[host];

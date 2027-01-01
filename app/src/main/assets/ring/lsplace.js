@@ -76,6 +76,40 @@
 		});
 		return out;
 	}
+	/*
+		The same pieces in a layout that has nothing to do with where the lights are, to paint on: paint goes by what lies
+		next to what on the picture, so a stroke, a ripple or an explosion does something else on the lights in each.
+		name is one of FORMS, each about 2 wide and no higher. Items as from arrange(), with their LEDs around 0 and p, the gap between them.
+	*/
+	const FORMS = [['', 'My lights'], ['rows', 'Rows'], ['grid', 'Grid'], ['spiral', 'Spiral'], ['rays', 'Rays'], ['mirror', 'Mirror'], ['stack', 'Stacked'], ['scatter', 'Scatter']];
+	function form(name, list) {
+		const ps = [].concat(...list.map(h => whole(h).map(p => Object.assign({ h: h.host }, p)))), all = ps.reduce((s, p) => s + p.b - p.a, 0), P = ps.length;
+		const row = Math.min(0.5, 1.6 / Math.max(1, P - 1)), cols = Math.max(1, Math.ceil(Math.sqrt(all))), cell = 2 / cols, turns = Math.max(1, 0.6 * Math.sqrt(all / Math.PI));
+		const cellAt = i => { const r = Math.floor(i / cols), c = i % cols; return [-1 + (r % 2 ? cols - 1 - c + 0.5 : c + 0.5) * cell, -1 + (r + 0.5) * cell]; }; // back and forth, like a matrix is wired
+		const spokes = Math.max(6, Math.min(36, Math.round(Math.sqrt(all) * 1.5))), perSpoke = Math.ceil(all / spokes);
+		const mixed = [];
+		if (name === 'scatter') { // every LED somewhere else, the same each time
+			for (let i = 0; i < all; i++) mixed.push(i);
+			let s = 7;
+			for (let i = all - 1; i > 0; i--) { s = (s * 1103515245 + 12345) % 2147483648; const j = Math.floor(s / 2147483648 * (i + 1)); [mixed[i], mixed[j]] = [mixed[j], mixed[i]]; }
+		}
+		let at = 0;
+		return ps.map((p, k) => {
+			const n = p.b - p.a, y = (k - (P - 1) / 2) * row, q = [];
+			for (let i = 0; i < n; i++) {
+				const t = (i + 0.5) / n, g = at + i;
+				if (name === 'rows') q.push([2 * t - 1, y]);
+				else if (name === 'mirror') q.push([Math.abs(2 * t - 1) * 2 - 1, y + (t < 0.5 ? -1 : 1) * Math.min(0.03, row / 6)]); // folded in the middle: both halves under one finger
+				else if (name === 'stack') { const r = 1 - 0.035 * k, w = (t - 0.25) * 2 * Math.PI; q.push([r * Math.cos(w), r * Math.sin(w)]); } // one around the other, close enough for one finger
+				else if (name === 'spiral') { const u = Math.sqrt((g + 0.5) / all), w = u * turns * 2 * Math.PI; q.push([u * Math.cos(w), u * Math.sin(w)]); }
+				else if (name === 'rays') { const w = (Math.floor(g / perSpoke) / Math.ceil(all / perSpoke) - 0.25) * 2 * Math.PI, r = 0.22 + 0.78 * (g % perSpoke) / Math.max(1, perSpoke - 1); q.push([r * Math.cos(w), r * Math.sin(w)]); }
+				else q.push(cellAt(name === 'scatter' ? mixed[g] : g));
+			}
+			at += n;
+			const gap = { rows: 2 / n, mirror: 4 / n, stack: Math.min(0.035, 2 * Math.PI / n), spiral: Math.PI * turns / all, rays: 0.78 / perSpoke }[name] || cell;
+			return { key: p.h + '\t' + p.n, h: p.h, n: p.n, a: p.a, b: p.b, x: 0, y: 0, s: 1, r: 0, f: '', own: q, q, half: 1, p: gap };
+		});
+	}
 	// draws it as f ('ring', 'line', '' = as it was; null: as it says)
 	function shape(it, f) {
 		if (f != null) it.f = f;
@@ -88,7 +122,7 @@
 		const c = Math.cos(rad(it.r)) * it.s, s = Math.sin(rad(it.r)) * it.s;
 		return it.q.map(([x, y]) => [it.x + x * c - y * s, it.y + x * s + y * c]);
 	}
-	const pitch = it => { const q = it.q; let d = 0; for (let i = 1; i < q.length; i++) d += Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]); return q.length > 1 ? d / (q.length - 1) * it.s : 0.05; };
+	const pitch = it => { if (it.p) return it.p; const q = it.q; let d = 0; for (let i = 1; i < q.length; i++) d += Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]); return q.length > 1 ? d / (q.length - 1) * it.s : 0.05; };
 	const bounds = items => span([].concat(...items.map(points)));
 	// a frame [x0, y0, x1, y1] around b with room (part of its size) on each side, as wide for its height as aspect says
 	function frame(b, room, aspect) {
@@ -146,6 +180,6 @@
 		return failed;
 	}
 
-	return { SCALE, clean, isSet, arrange, shape, points, pitch, bounds, frame, box, change, places, rename, degrees, load, save };
+	return { FORMS, form, SCALE, clean, isSet, arrange, shape, points, pitch, bounds, frame, box, change, places, rename, degrees, load, save };
 });
 // AI: end

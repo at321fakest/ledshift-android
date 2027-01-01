@@ -129,16 +129,6 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border-radius: 
 canvas.live { display: block; width: 100%; height: 30px; background: #07080A; border-radius: 10px; }
 #pin { flex-shrink: 0; padding: 0 16px 8px; display: flex; flex-direction: column; gap: 8px; }
 #pin.off { display: none; }
-#pinRuler { position: relative; margin-top: 4px; }
-#pinRuler[hidden] { display: none; }
-#pinRuler .rp { position: absolute; height: 18px; min-height: 0; padding: 0 3px; border: 0; border-top: 2px solid color-mix(in srgb, var(--tx) 45%, transparent); border-radius: 0; background: none; color: var(--mut); font-size: 10px; line-height: 14px; overflow: hidden; }
-#pinRuler .rp::before, #pinRuler .rp::after { content: ""; position: absolute; top: -2px; width: 1px; height: 6px; background: color-mix(in srgb, var(--tx) 45%, transparent); }
-#pinRuler .rp::before { left: 0; }
-#pinRuler .rp::after { right: 0; }
-#pinRuler .rp span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center; }
-#pinRuler .rp.dim { opacity: .45; }
-#pinRuler .rp.on { border-top-color: var(--acc); color: var(--acc); }
-#pinRuler .rp.on::before, #pinRuler .rp.on::after { background: var(--acc); }
 #pin .bar .row { display: flex; align-items: center; gap: 8px; }
 #pin .bar .row > div { flex: 1; min-width: 0; }
 .ptcols { display: grid; grid-template-columns: 3fr 1fr; gap: 6px; }
@@ -149,12 +139,12 @@ canvas.live { display: block; width: 100%; height: 30px; background: #07080A; bo
 #pin.painting { max-height: calc(100vh - 140px); overflow-y: auto; }
 #pin.painting #lookBar, #pin:not(.painting) .bar { display: none; }
 #paintRow[hidden] { display: none; }
-#pinCv.paint, #pinBox .more { touch-action: none; cursor: crosshair; }
-#pinBox { display: flex; flex-direction: column; }
-#pinBox > * { flex: none; }
-#pinBox.placed > #pinCv, #pinBox.placed > #pinRuler { display: none; }
-#pinBox .mut { text-align: center; line-height: 14px; margin: 6px 0; }
-#paintRow { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 10px; }
+#pinBox { position: relative; }
+#pinBox .more { touch-action: none; cursor: crosshair; }
+#pinFit { position: absolute; right: 0; top: 0; min-height: 36px; padding: 0 12px; font-size: 13px; }
+#pinFit[hidden] { display: none; }
+#paintRow { display: grid; grid-template-columns: 1fr 1fr 1fr 1.35fr; gap: 6px; margin-top: 10px; }
+#paintRow select { min-height: 44px; width: 100%; min-width: 0; font-size: 13px; padding-left: 10px; }
 #paintRow button { min-height: 44px; font-size: 13px; }
 #paintRow button.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); }
 #pin .bar { background: var(--s1); border: 1px solid var(--s2); border-radius: 16px; padding: 10px; }
@@ -479,9 +469,9 @@ body.making #lookBar, body.making #seqSaved { display: none; } /* the bar saves 
 <div id="pin" class="off">
 	<div id="pinMix" hidden></div>
 	<div class="bar">
-		<div class="row"><div id="pinBox"><canvas class="live" id="pinCv"></canvas><div id="pinRuler" hidden></div></div>
+		<div class="row"><div id="pinBox"><button id="pinFit" hidden>Fit</button></div>
 			</div>
-		<div id="paintRow" hidden><button data-p="draw">Paint</button><button data-p="erase">Erase</button><button data-p="clear">Clear all</button></div>
+		<div id="paintRow" hidden><button data-p="draw">Paint</button><button data-p="erase">Erase</button><button data-p="clear">Clear all</button><select id="paintForm" aria-label="Layout"></select></div>
 	</div>
 	<div id="viz" hidden></div>
 	<div id="lookBar"></div>
@@ -555,9 +545,8 @@ let lsMap = null; // the map kept on the home controller, if any
 let paintGrad = -1, paintWh = 0.3, paintFa = 2; // the gradient last used for paint, how long it was white before, and the fade outside Ripple
 const RIPPLE_FA = 0.6; // ripples start with a short fade, or they run into each other
 let painting = ''; // on the Paint page: 'draw' or 'erase', else ''
-let pinScene = null; // while painting, once the lights were placed: all of them in one picture
-let pinMore = []; // while painting: those of the other linked controllers
-let pinLive = null; // live preview of the selected controller, pinned under the header
+let pinScene = null; // while painting: the lights of all linked controllers in one picture, .key = what it shows
+let paintForm = localStorage.getItem('ls-form') || ''; // the layout of that picture (LSPlace.FORMS), kept by this phone
 let fxMeta = [], fxData = null, fxSeg = 0, cueFx = -1, fxMode = 'colour', fxMake = null, fxAny = false, fxCat = 'All', fxTimer = 0, fxFrame = 0, cueLive = null, fxSeen = new Set(), fxObs = null, rec = null;
 
 (function loadCommon() {
@@ -832,57 +821,28 @@ function updPin() {
 	painting = tab === 'tPaint' && canPaint(c) ? painting || 'draw' : '';
 	LSEye.small(gId('viz'), show && !painting && tab === 'tLayers' && !lightsOn() ? vizList() : [], 'l', gId('pinMix'));
 	pin.classList.toggle('painting', !!painting);
-	if (!show || !painting) { if (pinLive) { pinLive.stop(); pinLive = null; } pinRest([]); gId('paintRow').hidden = true; }
+	if (!show || !painting) { pinStop(); gId('paintRow').hidden = true; }
 	if (!show) return;
 	if (!painting) { if (tab === 'tPaint' && gId('tPaint').dataset.of !== cur + '|' + canPaint(c)) updPaint(); updGroups(); updLook(); return; }
 	const can = canPaint(c);
-	// while painting it is large, and the pieces are rings when the sequence shows them so
-	const placed = !!painting && LSLive.isPlaced(), more = placed ? [] : painting ? hosts.filter(h => h !== cur && ctl[h].ok && canPaint(ctl[h])).map(h => [h, ledCount(ctl[h]), ringsBeside(ctl[h])]) : [];
-	const rings = painting && c.state ? more.length ? ringsBeside(c) : seqRings(c) : null, key = cur + (painting ? JSON.stringify([rings, more, placed && placeList(paintOn())]) : '');
-	if (!pinLive || pinLive.key !== key) {
-		if (pinLive) pinLive.stop();
-		pinLive = LSLive.attach(gId('pinCv'), cur, painting ? { len: ledCount(c), maxH: Math.max(200, innerHeight * (more.length ? 0.34 : 0.42)), stripH: more.length ? STAGE_STRIP : 72, rings: rings, view: LSUI.get().bgView } : { len: ledCount(c), maxH: 120 });
-		pinLive.key = key;
-		LSLive.paint(pinLive, paintOpts({ group: () => [pinLive].concat(pinMore) }));
-		pinRest(more, placed);
+	const list = placeList(can ? paintOn() : [cur]), key = JSON.stringify([list, paintForm, LSUI.get().bgView]);
+	if (!pinScene || pinScene.key !== key) {
+		pinStop();
+		const d = el('div', 'more');
+		gId('pinBox').prepend(d);
+		if (list.length) pinScene = Object.assign(LSLive.scene(d, list, { maxH: Math.max(200, innerHeight * 0.42), view: LSUI.get().bgView, form: paintForm, zoom: true, zoomed: z => { gId('pinFit').hidden = z === 1; }, paint: h => paintOpts(null, h) }), { key });
 	}
-	pinLive.setLen(ledCount(c));
-	gId('pinCv').classList.toggle('paint', can);
 	gId('paintRow').hidden = !painting;
 	if (tab === 'tPaint' && gId('tPaint').dataset.of !== cur + '|' + can) updPaint(); // another controller
 	gId('paintRow').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.p === painting));
 	updGroups();
 	updLook();
 }
-// the pieces of a strip as rings, when they are a set of rings; next to other controllers one or two stay a strip
-const ringsBeside = c => { const p = seqRings(c); return p && p.length > 2 ? p : null; };
-// the large previews of the other controllers around the pinned one, in the order of the list: [[host, LEDs, rings], ...]
-function pinRest(more, placed) { // placed: all in one picture instead
-	const box = gId('pinBox'), at = h => hosts.indexOf(h) * 3;
+function pinStop() {
 	if (pinScene) pinScene.stop();
 	pinScene = null;
-	box.classList.toggle('placed', !!placed);
-	pinMore.forEach(l => l.stop()); pinMore = []; // twice does no harm
-	box.querySelectorAll('.more, .mut').forEach(x => x.remove());
-	const name = h => { const d = el('div', 'mut', esc(hostName(h))); d.style.order = at(h); box.appendChild(d); };
-	gId('pinCv').style.order = more.length ? at(cur) + 1 : ''; gId('pinRuler').style.order = more.length ? at(cur) + 2 : '';
-	if (placed) {
-		const d = el('div', 'more');
-		box.appendChild(d);
-		pinScene = LSLive.scene(d, placeList(paintOn()), { maxH: Math.max(200, innerHeight * 0.42), view: LSUI.get().bgView, paint: h => paintOpts(null, h) });
-		pinMore = pinScene.subs;
-		return;
-	}
-	if (more.length) name(cur);
-	more.forEach(([h, len, rings]) => {
-		name(h);
-		const cv = el('canvas', 'live more');
-		cv.style.order = at(h) + 1;
-		box.appendChild(cv);
-		const l = LSLive.attach(cv, h, { len, maxH: Math.max(200, innerHeight * 0.34), stripH: STAGE_STRIP, rings, view: LSUI.get().bgView });
-		pinMore.push(l);
-		LSLive.paint(l, paintOpts({ group: () => [pinLive].concat(pinMore) }, h));
-	});
+	gId('pinFit').hidden = true;
+	gId('pinBox').querySelectorAll('.more').forEach(x => x.remove());
 }
 /*
 	The brush is one for all linked controllers: its settings go to each of them, a gradient by its name. Closed
@@ -955,7 +915,7 @@ function drawPaintVals() {
 	if (id >= 0) color.append(valueRow({ label: 'Cycles (/sec)', lo: 0, hi: 2, digits: 2, bend: 2 }, () => pt().cy, v => put('cy', v)));
 	if (both || (rip && id >= 0)) color.append(valueRow({ label: 'White (%)', lo: rip ? 0 : 1, hi: 100, unit: 100, digits: 0 }, () => pt().wh, v => { put('wh', v); if (v > 0) paintWh = pt().wh; }),
 		valueRow({ label: 'Falloff (%)', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().wf, v => put('wf', v)));
-	if (!rip) brush.append(valueRow({ label: 'Size', lo: LSLive.BRUSH[0], hi: LSLive.BRUSH[1], digits: 0 }, () => LSLive.brush(), v => { LSLive.brush(v); [pinLive].concat(pinMore).forEach(l => { if (l && l.showBrush) l.showBrush(); }); }));
+	if (!rip) brush.append(valueRow({ label: 'Size', lo: LSLive.BRUSH[0], hi: LSLive.BRUSH[1], digits: 0 }, () => LSLive.brush(), v => { LSLive.brush(v); if (pinScene) pinScene.subs[0].showBrush(); }));
 	const up = pt().at != null; // attack and noise: since firmware build 156
 	const grain = up ? [valueRow({ label: 'Noise scale (LEDs)', lo: 1, hi: 100, digits: 0, bend: 2 }, () => pt().ns, v => put('ns', v)), valueRow({ label: 'Noise contrast', lo: 0, hi: 6, digits: 2, bend: 2 }, () => pt().nc, v => put('nc', v))] : [];
 	const fits = () => { if (up) { grain.forEach(r => { r.style.display = pt().va > 0 || (pt().at > 0 && pt().vt > 0) ? '' : 'none'; }); } }; // the noise shows while one of the variances does something
@@ -1277,37 +1237,9 @@ function updGroups() {
 	const c = ctl[cur], segs = c && c.state ? c.state.seg : [];
 	updBack();
 	LSUI.groupButton(gId('btnGrp'), LSUI.groupsOf(segs), LSUI.pickedGroups(segs), pickGroup);
-	updRuler();
 	pinBar();
 }
-// Names of the pieces under the pinned strip, lined up with their LEDs. Overlapping pieces take
-// another row. Only for a strip preview (a map shows fixtures in place). A tap chooses the group.
-function updRuler() {
-	const box = gId('pinRuler'), c = ctl[cur], lay = pinLive && pinLive.lay;
-	if (!box) return;
-	if (!c || !c.state || !lay || lay.kind !== 'strip' || !lay.pts.length) { box.hidden = true; return; }
-	const pieces = stripPieces(c);
-	if (!pieces.length) { box.hidden = true; return; }
-	const W = gId('pinCv').clientWidth, n = ledCount(c), PAD = 8; // PAD: the strip's side padding (lslive.js)
-	const last = lay.pts[lay.pts.length - 1].x * lay.per;
-	const xOf = i => i <= 0 ? 0 : i >= n ? W : PAD + (last ? (i - 0.5) / last : 0) * (W - 2 * PAD); // between LED i-1 and i
-	const lanes = [], picked = LSUI.pickedGroups(c.state.seg);
-	box.innerHTML = '';
-	pieces.forEach(g => {
-		let lane = lanes.findIndex(end => end <= g.start);
-		if (lane < 0) { lane = lanes.length; lanes.push(0); }
-		lanes[lane] = g.stop;
-		const name = segName(g), a = xOf(g.start), b = xOf(g.stop);
-		const t = el('button', 'rp' + (picked.includes(name) ? ' on' : picked.length ? ' dim' : ''), `<span>${esc(name)}</span>`);
-		Object.assign(t.style, { left: a + 'px', width: Math.max(2, b - a) + 'px', top: lane * 20 + 'px' });
-		t.title = `${name}: LEDs ${g.start}–${g.stop - 1}`;
-		t.onclick = () => pickGroup(picked.length === 1 && picked[0] === name ? [] : [name]); // only this one; again: all
-		box.appendChild(t);
-	});
-	box.style.height = lanes.length * 20 + 'px';
-	box.hidden = false;
-}
-addEventListener('resize', () => { if (pinLive) updRuler(); fitStage(); });
+addEventListener('resize', () => fitStage());
 
 function pickGroup(names) {
 	const c = ctl[cur];
@@ -2082,7 +2014,6 @@ async function openStripLen() {
 			const n = ledCount(c), grow = n > oldN ? c.state.seg.filter(g => g.stop === oldN && (g.stopY || 1) - (g.startY || 0) <= 1) : [];
 			if (grow.length) await segChange(grow.map(g => ({ id: g.id, stop: n, n: g.n || segName(g) })));
 			show();
-			if (pinLive) pinLive.setLen(ledCount(c));
 			updLayers(); updGroups();
 			layoutChanged(cur, true);
 			toast(`${hostName(cur)} has ${ledCount(c)} LEDs`);
@@ -5555,7 +5486,7 @@ function palGrads() {
 }
 function recordFx(card) {
 	const host = cur;
-	if (pinLive) { pinLive.stop(); pinLive = null; } // the controller streams to one viewer: the recorder needs it
+	pinStop(); // the controller streams to one viewer: the recorder needs it
 	card.innerHTML = `<h2>Effect previews</h2><div class="mut" id="recTxt">Starting…</div><div class="prog"><div id="recBar"></div></div>`;
 	const stop = el('button', '', 'Cancel');
 	card.appendChild(stop);
@@ -5812,6 +5743,10 @@ function bindUi() {
 		if (p === 'clear') { paintOn().forEach(h => LSLive.clearPaint(h)); painting = 'draw'; } else if (p) painting = p;
 		updPin();
 	};
+	gId('paintForm').innerHTML = LSPlace.FORMS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
+	gId('paintForm').value = paintForm;
+	gId('paintForm').onchange = e => { paintForm = e.target.value; try { localStorage.setItem('ls-form', paintForm); } catch (x) {} updPin(); };
+	gId('pinFit').onclick = () => pinScene && pinScene.fit();
 	gId('btnEye').onclick = eyeOpen;
 	gId('btnSet').onclick = () => showTab(tab === 'tSet' ? 'tLayers' : 'tSet');
 	gId('sub').onclick = () => { if (tab === 'tLights') showTab('tLayers'); else openLink(); };
