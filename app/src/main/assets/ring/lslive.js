@@ -89,11 +89,25 @@
 	// tells the controller which parts the previews of it show now
 	function askParts(c) {
 		if (!c || !c.open || !c.ws) return;
-		const want = [...PARTS].filter(k => [...subs].some(s => s.host === c.host && (s.part === k || (k === 's' && s.part === 'p' && (more[c.host] || {}).seq)))).join('');
+		const want = [...PARTS].filter(k => [...subs].some(s => s.host === c.host && (s.part === k || (k === 's' && s.part === 'p' && (more[c.host] || {}).seq) || (k === 'p' && c.wetAt && s.part)))).join('');
 		if (want === c.asked) return;
 		[...PARTS].forEach(k => { if (!want.includes(k)) c[k] = null; });
 		c.asked = want;
 		c.ws.send(JSON.stringify(want ? { lv: true, part: want } : { lv: true }));
+	}
+
+	// fresh paint shows on all previews of c, whatever part they are of, until it has faded
+	function wetNow(c) {
+		const first = !c.wetAt;
+		c.wetAt = Date.now();
+		if (!first) return;
+		askParts(c);
+		const t = setInterval(() => {
+			if (conns[c.host] === c && (Date.now() - c.wetAt < 1500 || (c.p && c.p.some((v, i) => i > 3 && v > 2)))) return;
+			clearInterval(t);
+			c.wetAt = 0;
+			askParts(c);
+		}, 500);
 	}
 
 	function closeWs(c) {
@@ -110,7 +124,10 @@
 		const m = part === 'p' && c.parts && more[c.host];
 		if (m && (m.all || (m.on || []).some(([a, b]) => ph >= a && ph < b))) part = '';
 		else if (m && m.seq) { const s = colorOf(c, ph, len, 's'), p = partColor(c, ph, len, part); return s && p ? p.map((v, k) => Math.round(v + s[k] * (1 - Math.max(...p) / 255))) : p || s; }
-		return partColor(c, ph, len, part);
+		const own = partColor(c, ph, len, part);
+		if (!c.wetAt || !c.parts || !c.p || !part || part === 'p') return own;
+		const p = partColor(c, ph, len, 'p'); // painted on a preview that shows another part: the paint lies over it
+		return own && p ? p.map((v, k) => Math.round(v + own[k] * (1 - Math.max(...p) / 255))) : p || own;
 	}
 	function partColor(c, ph, len, part) {
 		const b = part && (c[part] || c.parts) ? c[part] : c.frame;
@@ -356,7 +373,7 @@
 		return far;
 	}
 	// what it covers on sub: at least the gap between two LEDs, so a stroke along them has no holes
-	function reach(sub) { return Math.max(brush(), (sub.gap || 0) * 0.6); }
+	function reach(sub) { return Math.max(brush() * (sub.fine || 1), (sub.gap || 0) * 0.6); }
 	/*
 		Painted LEDs show white over everything that plays, until they fade (fa seconds) or are erased. The controller keeps
 		them (LEDshiftUsermod::setPaint) as {"ls":{"pt":{"clr":1,"on":[first LED, count, ...],"off":[...]}}},
@@ -370,6 +387,7 @@
 		c.wet.set(logical, on);
 		if (part) { /* the stream shows it */ } else if (on && white) c.hot.set(logical, Date.now() + 250); else c.hot.delete(logical);
 		c.painted = on || c.painted;
+		wetNow(c);
 		if (!c.timer) c.timer = setTimeout(() => { c.timer = 0; sendPaint(c); }, PAINT_MS);
 	}
 	function sendPaint(c) {
@@ -494,13 +512,17 @@
 		it takes paint away, opts.white() whether paint is white (else it shows once the stream has it),
 		opts.scroll that the page scrolls under it: only a tap or a sideways stroke paints. opts.done() is called after a stroke, opts.group() gives the previews it runs on to (beside()). A finger held still keeps its LEDs
 		white while the paint around them fades. A double tap makes an explosion. With
+		opts.area (an element around the canvas) takes the finger in its place, as strips are thin: a tap on a name in it is no paint, and a touch that painted is no click.
+		opts.fine makes the brush smaller, for small previews; opts.row: previews that lie in one row, where the height of the finger does not matter. With
 		opts.ripple() (see ripples()) a touch sends out ripples instead: a tap a few rings, a finger that moves or holds one after another. Ends with sub.stop().
 	*/
 	function paint(sub, opts) {
-		const cv = sub.canvas, last = {}, from = {}; // pointer id -> where it was, and where and when it began
+		const cv = sub.canvas, pad = opts.area || cv, last = {}, from = {}; // pointer id -> where it was, and where and when it began
 		let tapped = null; // the tap before, {at, t}, while a second one would make it a double tap
 		let held = 0, shown = 0, wait = null; // wait: a touch that may still turn out to be a scroll
-		if (opts.scroll) cv.style.touchAction = 'pan-y';
+		let did = false; // this touch painted
+		if (opts.scroll || opts.area) pad.style.touchAction = opts.scroll ? 'pan-y' : 'none';
+		sub.fine = opts.fine;
 		sub.painting = () => Object.keys(last).length > 0;
 		sub.erases = opts.erase;
 		sub.group = opts.group; sub.may = opts.when; sub.fingers = () => Object.values(last);
@@ -519,7 +541,7 @@
 				schedule();
 				return;
 			}
-			const hits = beside(sub).map(([s, by]) => along(s, by(a), by(b), true)).concat(along(sub, a, b, !!opts.group && (b[1] < 0 || b[1] > cv.clientHeight))).filter(Boolean); // outside: a finger that left a strip for its neighbor
+			const hits = beside(sub).map(([s, by]) => along(s, by(a), by(b), !opts.row)).concat(along(sub, a, b, !!opts.group && !opts.row && (b[1] < 0 || b[1] > cv.clientHeight))).filter(Boolean); // outside: a finger that left a strip for its neighbor
 			if (tap && !hits.some(h => h.any)) { const h = hits.filter(x => x.near).sort((x, y) => x.best - y.best)[0]; if (h) h.put(h.near); }
 			schedule();
 		};
@@ -538,14 +560,15 @@
 			return { any, near, best, put };
 		};
 		const down = e => {
+			did = false;
 			if (!opts.when() || !liveOn()) return;
 			if (opts.scroll && !wait) { wait = { id: e.pointerId, at: spot(e), e }; return; }
 			start(e, spot(e));
 		};
 		const start = (e, at) => {
-			wait = null;
+			wait = null; did = true;
 			e.preventDefault();
-			try { cv.setPointerCapture(e.pointerId); } catch (x) {}
+			try { pad.setPointerCapture(e.pointerId); } catch (x) {}
 			last[e.pointerId] = at;
 			last[e.pointerId].tap = true;
 			from[e.pointerId] = { at, t: performance.now(), still: true };
@@ -566,16 +589,17 @@
 			(list.length ? list : [e]).forEach(q => { const p = spot(q); stroke(last[e.pointerId], p); last[e.pointerId] = p; const f = from[e.pointerId]; if (Math.hypot(p[0] - f.at[0], p[1] - f.at[1]) > 10) f.still = false; });
 		};
 		const up = e => {
-			if (wait && wait.id === e.pointerId) { if (e.type === 'pointerup') start(e, wait.at); else wait = null; }
+			if (wait && wait.id === e.pointerId) { if (e.type === 'pointerup' && !(opts.area && e.target.closest && e.target.closest('span'))) start(e, wait.at); else wait = null; }
 			const f = from[e.pointerId];
 			delete from[e.pointerId];
 			if (f && f.still && e.type === 'pointerup' && performance.now() - f.t < DOUBLE_MS) tapped = { at: f.at, t: performance.now() };
 			if (last[e.pointerId]) { delete last[e.pointerId]; if (!Object.keys(last).length) { clearInterval(held); held = 0; } schedule(); if (opts.done) opts.done(); }
 		};
 		const all = { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up };
-		Object.keys(all).forEach(k => cv.addEventListener(k, all[k]));
+		if (opts.area) all.click = e => { if (did) e.stopPropagation(); };
+		Object.keys(all).forEach(k => pad.addEventListener(k, all[k]));
 		const stop = sub.stop;
-		sub.stop = () => { clearInterval(held); clearTimeout(shown); Object.keys(all).forEach(k => cv.removeEventListener(k, all[k])); stop(); };
+		sub.stop = () => { clearInterval(held); clearTimeout(shown); Object.keys(all).forEach(k => pad.removeEventListener(k, all[k])); stop(); };
 	}
 	function clearPaint(host) {
 		const c = conns[host];

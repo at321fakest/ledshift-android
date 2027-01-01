@@ -1907,6 +1907,11 @@ function paintOn(p, el) {
 	LSLive.paint(p, { when: () => !editing && can(), erase: () => erase, white: () => LSLive.whitePaint(conns[p.host].state.ls.pt), ripple: () => LSLive.ripples(conns[p.host].state.ls.pt), done: p.bar });
 	p.bar();
 }
+// and on the previews at the top, where paint is taken away on the Paint page
+LSEye.painter(h => {
+	const pt = () => { const c = conns[h]; return c && c.info && c.info.ls && c.info.ls.pt && c.state && c.state.ls && c.state.ls.pt; };
+	return { when: () => !editing && !!pt(), erase: () => false, white: () => LSLive.whitePaint(pt()), ripple: () => LSLive.ripples(pt()) };
+});
 const accent = () => getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#FFB547';
 function wEl(w) { return gId('boardIn').querySelector(`[data-id="${CSS.escape(w.id)}"]`); }
 

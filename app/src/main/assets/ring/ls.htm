@@ -915,6 +915,7 @@ async function paintShare() {
 const canPaint = c => !!(c && c.info && c.info.ls && c.info.ls.pt && c.state && c.state.ls && c.state.ls.pt) && LSUI.get().live !== false;
 // a finger paints on the pinned preview and on the layers' strips at any time; the brush makes it large and has the settings
 const paintOpts = (more, h) => Object.assign({ when: () => canPaint(ctl[h || cur]), erase: () => painting === 'erase', white: () => LSLive.whitePaint(ctl[h || cur].state.ls.pt), ripple: () => LSLive.ripples(ctl[h || cur].state.ls.pt) }, more); // h: another controller than the current one
+LSEye.painter(h => paintOpts(null, h));
 // the Paint page: its settings below the lights, which stay in sight (#pin)
 function updPaint() {
 	const box = gId('tPaint'), can = canPaint(ctl[cur]);

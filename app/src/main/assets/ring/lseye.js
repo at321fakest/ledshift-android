@@ -10,6 +10,7 @@
 	LSEye.small(box, list, part, top): under it the same lights as rings, with a strip for each layer, showing part alone; hidden unless LSUI.viz() is 'small'.
 		top, the box of the strip above, gets the arrow that folds it. A tap on it asks the page for the menu (event ls-eye).
 	All pages give both the same list, every linked controller with its layers; the menu chooses which of those fixtures are in it (shown(), "hid" in the look of the app).
+	LSEye.painter(fn): the page says how a finger paints on both: fn(host) gives the options of LSLive.paint().
 	LSEye.off(k): is part k off, for the page that would play it; kept in this phone, as it is asked for every hit.
 */
 (function (root, factory) {
@@ -63,6 +64,8 @@
 .ck { width: 24px; height: 24px; box-sizing: border-box; border: 2px solid var(--mut); border-radius: 7px; display: grid; place-items: center; } .ck svg { width: 18px; height: 18px; fill: none; stroke: var(--on-acc); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; } .ck path { display: none; } [aria-checked=true] > .ck, [aria-checked=mixed] > .ck { background: var(--acc); border-color: var(--acc); } [aria-checked=true] > .ck .y, [aria-checked=mixed] > .ck .m { display: block; }
 .lv .ls-scene { position: relative; height: var(--h); } .lv .ls-scene canvas { position: absolute; inset: 0; margin: auto 0; }
 .lseye .viz { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); } .lseye .viz > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; } .lseye .viz button { text-align: center; font-size: 13px; color: var(--mut); } .lseye .viz button.on { background: var(--s2); color: var(--tx); font-weight: 600; }`;
+	let painter = null;
+	const wetOn = (sub, o) => { if (painter) LSLive.paint(sub, Object.assign(painter(sub.host), o)); };
 	const css = () => { if (!document.getElementById('lseyeCss')) { const s = mk('style'); s.id = 'lseyeCss'; s.textContent = CSS; document.head.appendChild(s); } };
 	/*
 		list: [{host, name, len, pieces: [[first LED, end, name], ...]}], a strip for each controller next to each other. Under a single one are the
@@ -101,7 +104,9 @@
 				s.onclick = () => tap(h.host, whole ? null : name);
 				s.onkeydown = e => { if (e.key === 'Enter') s.onclick(); };
 			});
-			box._live.push(LSLive.attach(cv, h.host, Object.assign({ mode: 'strip', len: h.len, stripH: 22 }, h.cut ? { from, to } : null)));
+			const s = LSLive.attach(cv, h.host, Object.assign({ mode: 'strip', len: h.len, stripH: 22 }, h.cut ? { from, to } : null));
+			box._live.push(s);
+			wetOn(s, { area: d, scroll: true, row: true, fine: 0.6, group: () => box._live });
 		});
 	}
 	/*
@@ -110,19 +115,22 @@
 		color) can give LEDs another color; mark(host, layer): the color of a layer that is meant, or ''.
 		pick: {is(host, layer), set([[host, layer], ...], on)}: the strips are a list with check boxes, under one for each controller (its name in list).
 	*/
-	function view(box, list, { over, mark, part, pick, tall = 104 } = {}) {
-		const live = [], names = [], bg = LSUI.get().bgView;
+	function view(box, list, { over, mark, part, pick, wet, tall = 104 } = {}) {
+		const live = [], rings = [], names = [], bg = LSUI.get().bgView;
 		css();
 		box.classList.add('lv'); box.innerHTML = ''; box.style.setProperty('--h', tall + 'px');
 		const art = mk('div', 'art'), rows = mk('div', 'strips');
 		if (LSLive.isPlaced()) {
 			box.append(art);
-			const sc = LSLive.scene(art, list, { maxH: tall, view: bg, part });
+			const sc = LSLive.scene(art, list, { maxH: tall, view: bg, part, paint: wet && painter ? h => Object.assign(painter(h), { fine: FINE }) : null });
+			if (wet && painter) { art.style.touchAction = 'none'; art.onclick = e => e.stopPropagation(); }
 			live.push(sc, ...sc.subs.map(s => Object.assign(s, { over: over && ((i, col) => over(s.host, i, col)) }))); // the scene stops its own; twice does no harm
 		} else list.forEach(c => {
 			if (!c.spots && (!c.rings || (list.length > 1 && c.rings.length < 3))) return; // two pieces next to other fixtures are strips
 			if (!art.isConnected) box.append(art);
-			live.push(LSLive.attach(art.appendChild(mk('canvas')), c.host, { len: c.len, rings: c.rings, maxH: tall, view: bg, part }));
+			const cv = art.appendChild(mk('canvas')), s = LSLive.attach(cv, c.host, { len: c.len, rings: c.rings, maxH: tall, view: bg, part });
+			live.push(s); rings.push(s);
+			if (wet) wetOn(s, { area: cv, fine: FINE, group: () => rings });
 		});
 		box.append(rows);
 		const all = [].concat(...list.map(c => c.layers.map(g => [c, g])));
@@ -139,7 +147,9 @@
 		all.forEach(([c, [from, to, name]], i, l) => {
 			if (pick && (!i || l[i - 1][0] !== c)) { const h = rows.appendChild(mk('div', 'ctl')); h.appendChild(mk('b', '', c.name || c.host)); check(h, c.layers.map(g => [c.host, g[2]]), c.name || c.host); }
 			const d = rows.appendChild(mk('div')), n = d.appendChild(mk('span', '', name)), cv = d.appendChild(mk('canvas'));
-			live.push(LSLive.attach(cv, c.host, { mode: 'strip', len: c.len, from, to, stripH: 14, part }));
+			const s = LSLive.attach(cv, c.host, { mode: 'strip', len: c.len, from, to, stripH: 14, part });
+			live.push(s);
+			if (wet) wetOn(s, { area: d, scroll: true, fine: 0.6 });
 			names.push([n, c.host, name]);
 			if (pick) check(d, [[c.host, name]], name);
 		});
@@ -170,7 +180,7 @@
 		hosts.forEach(h => LSUI.upload('http://' + h, s));
 		dispatchEvent(new Event('ls-viz'));
 	}
-	const smalls = new Set(), SMALL = 76; // px high
+	const smalls = new Set(), SMALL = 76, FINE = 0.4; // px high; the brush on its rings
 	// how the pages show the rings, for all of them; kept with the look of the app
 	function vizTo(k, hosts) { const s = LSUI.set({ viz: k }); hosts.forEach(h => LSUI.upload('http://' + h, s)); dispatchEvent(new Event('ls-viz')); }
 	function fold(top, hosts) {
@@ -191,7 +201,7 @@
 		smalls.forEach(b => { if (b === box || !b.isConnected) { if (b._view) b._view.stop(); b._view = null; smalls.delete(b); } });
 		box._small = key; box.hidden = !show;
 		if (!show) { box.innerHTML = ''; return; }
-		box._view = view(box, list, { part, tall: SMALL });
+		box._view = view(box, list, { part, wet: true, tall: SMALL });
 		box.dataset.lay = ''; box.onclick = () => { if (!pop) open1.f = true; dispatchEvent(new Event('ls-eye')); };
 		const b = box.appendChild(mk('button', 'lvback'));
 		b.innerHTML = '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3" stroke-dasharray="2.500 3"/><circle cx="12" cy="12" r="4.500"/></svg>';
@@ -390,6 +400,6 @@
 		if (pop === me && !list.length) { el.appendChild(mk('p', '', 'No controller answers.')); if (o.drawn) o.drawn(); }
 		me.t = setInterval(look, LOOK_MS);
 	}
-	return { read, flip, only, moved, PLAIN, off, note: m => { if (m) note(read(m).off); }, toggle, close, bar, view, small, shown, isOpen: () => !!pop };
+	return { read, flip, only, moved, PLAIN, off, painter: fn => { painter = fn; }, note: m => { if (m) note(read(m).off); }, toggle, close, bar, view, small, shown, isOpen: () => !!pop };
 });
 // AI: end
