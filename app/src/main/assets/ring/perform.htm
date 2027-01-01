@@ -569,7 +569,7 @@ let looks = [], lookSeq = {}; // [id, name]; which of them bring a sequence
 async function loadPresets() {
 	hosts.forEach(loadSaved);
 	try {
-		const ps = await fetchJson(hosts[0], '/presets.json'), ok = k => +k > 0 && ps[k] && Object.keys(ps[k]).length && ps[k].n !== LSUI.LAYOUT_PS && !LSPlay.savedKind(ps[k]);
+		const ps = await fetchJson(hosts[0], '/presets.json', { cache: 'no-store' }), ok = k => +k > 0 && ps[k] && Object.keys(ps[k]).length && ps[k].n !== LSUI.LAYOUT_PS && !LSPlay.savedKind(ps[k]);
 		psIds = Object.keys(ps).filter(ok).map(Number).sort((a, b) => a - b);
 		lookSeq = {};
 		psIds.forEach(k => { lookSeq[k] = !!(ps[k].ls && ps[k].ls.sq); });
@@ -1675,6 +1675,7 @@ async function loadBoard() {
 	}
 	setPage(0); dropBlank();
 	setPage(+localStorage.getItem('ls-page') || 0);
+	madeTake();
 	updGroups();
 	renderBoard();
 }
@@ -2201,7 +2202,9 @@ const NEW_KINDS = [
 	['pad', 'XY pad', '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M9 3v18M3 14h18"/>'],
 	['preview', 'Preview', '<path d="M3 12h.01M7.5 12h.01M12 12h.01M16.5 12h.01M21 12h.01" stroke-width="3.5"/>'],
 	['bpm', 'Tap BPM', '<path d="M8 3h8l4 18H4zM6 15h12M12 15l5-9"/>'],
-	['bank', 'Knob set', '<circle cx="7" cy="7" r="3.5"/><circle cx="17" cy="7" r="3.5"/><circle cx="7" cy="17" r="3.5"/><circle cx="17" cy="17" r="3.5"/>']
+	['bank', 'Knob set', '<circle cx="7" cy="7" r="3.5"/><circle cx="17" cy="7" r="3.5"/><circle cx="7" cy="17" r="3.5"/><circle cx="17" cy="17" r="3.5"/>'],
+	['look', 'New look', '<path d="M12 3l9 5-9 5-9-5zM3 13l9 5 4-2.2M19 14v6M16 17h6"/>'],
+	['seq', 'New sequence', '<rect x="3" y="3" width="5" height="5" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5" rx="1.5"/><path d="M19 15v6M16 18h6"/>']
 ];
 let fresh = null;
 function dropFresh() {
@@ -2226,14 +2229,40 @@ function sheetForm(title, back, name) {
 }
 function openAdd(x, y) {
 	const body = sheetForm('Add a control', closeForm, 'Cancel'), box = mk('div', 'newkinds');
-	NEW_KINDS.forEach(([k, n, icon]) => {
+	NEW_KINDS.filter(([k]) => k !== 'seq' || canSeq(hosts[0])).forEach(([k, n, icon]) => {
 		const b = mk('button');
 		b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + icon + '</svg>';
 		b.appendChild(mk('span', '', n));
-		b.onclick = () => k === 'bank' ? openBanks(() => openAdd(x, y)) : addAt(k, x, y);
+		b.onclick = () => k === 'look' || k === 'seq' ? makeNew(k, { x, y }) : k === 'bank' ? openBanks(() => openAdd(x, y)) : addAt(k, x, y);
 		box.appendChild(b);
 	});
 	body.append(box);
+}
+/*
+	A new look or sequence for a button: it is made in Layers or Sequence, where a bar has its name, Cancel and Done (home.htm).
+	spot: the button it is for, {id, at: which of its maps}, or the free square for a new one, {x, y, mode}. madeTake: back from there.
+*/
+const canSeq = h => !!(conns[h] && conns[h].info && conns[h].info.ls && conns[h].info.ls.seq);
+function makeNew(k, spot) {
+	closeForm();
+	try { sessionStorage.setItem('ls-make', JSON.stringify(Object.assign({ k, page }, spot))); } catch (e) { return; }
+	goTo('/ls');
+}
+function madeTake() {
+	let m = null;
+	try { m = JSON.parse(sessionStorage.getItem('ls-made')); sessionStorage.removeItem('ls-made'); } catch (e) {}
+	if (!m) return;
+	if (m.page < pagesAll().length) setPage(m.page); else newPage(); // it was still blank
+	localStorage.setItem('ls-page', page);
+	let w = board.widgets.find(q => q.id === m.id);
+	if (!w) {
+		const spot = m.x != null && LSPlay.room(board, m.x, m.y, 'button');
+		w = Object.assign(LSPlay.add(board, 'button', { mode: m.mode || 'toggle' }), spot);
+	}
+	pickTake(w, 'maps', m.at || 0, { m: { h: m.h, l: '*', a: m.k, v: m.v, n: m.n, lo: 0, hi: 1 } });
+	LSPlay.tidy(board);
+	saveBoard(true);
+	toast(m.n + ' is on a button');
 }
 function addAt(kind, x, y) {
 	const button = kind === 'toggle' || kind === 'key' || kind === 'bpm', type = button ? 'button' : kind, spot = LSPlay.room(board, x, y, type);
@@ -2857,9 +2886,11 @@ function pickItems(w, place, at) {
 			g = 'Change'; ['nextpal', 'nextfx', 'prevfx', 'randfx', 'nextps'].forEach(k => act(k));
 		}
 		if (btn) {
-			g = 'Looks'; looks.forEach(([v, n]) => line({ h: hosts[0], l: '*', a: 'look', v, n, lo: 0, hi: 1 }));
+			const make = (k, n) => { if (!tlOpen && board.widgets.includes(w)) out.push({ g, k: 'new:' + k, n, make: k }); };
+			g = 'Looks'; looks.forEach(([v, n]) => line({ h: hosts[0], l: '*', a: 'look', v, n, lo: 0, hi: 1 })); make('look', 'New look…');
 			g = 'Sequences';
-			hosts.filter(x => conns[x] && conns[x].info && conns[x].info.ls && conns[x].info.ls.seq).forEach(x => (saved[x] ? saved[x].seqs : []).forEach(([v, n]) => line({ h: x, l: '*', a: 'seq', v, n, lo: 0, hi: 1 })));
+			hosts.filter(canSeq).forEach(x => (saved[x] ? saved[x].seqs : []).forEach(([v, n]) => line({ h: x, l: '*', a: 'seq', v, n, lo: 0, hi: 1 })));
+			if (canSeq(hosts[0])) make('seq', 'New sequence…');
 		}
 		g = 'All lights';
 		['bri', 'power', 'opacity', 'pal', 'tm'].forEach(a => { if (btn || !A[a].sw) line(LSPlay.mapAim(h, '*', a)); });
@@ -3210,6 +3241,7 @@ function openPick(w, key, at, done) {
 	ok.onclick = () => {
 		const x = items.find(x => x.k === want);
 		if (!x) return;
+		if (x.make) { makeNew(x.make, w === fresh ? { x: w.x, y: w.y, mode: w.mode } : { id: w.id, at }); return; }
 		if (editing) mark();
 		let i = at;
 		if (group.length > 1) { i = w[key].indexOf(group[0]); w[key] = w[key].filter(m => m === group[0] || !group.includes(m)); }

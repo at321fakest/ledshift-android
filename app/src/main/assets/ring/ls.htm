@@ -351,6 +351,10 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 /* sequence editor */
 #seqSheet { position: fixed; inset: 0 0 calc(57px + env(safe-area-inset-bottom)); z-index: 15; background: var(--bg); overflow-y: auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
 #seqSheet[hidden] { display: none; }
+#makeBar { flex-shrink: 0; display: flex; align-items: center; gap: 8px; height: 60px; padding: 0 12px; border-top: 1px solid var(--acc); background: var(--bar); }
+#makeBar[hidden] { display: none; } #makeBar input { flex: 1; min-width: 0; min-height: 44px; } #makeBar button { min-height: 44px; }
+body.making #seqSheet { bottom: calc(117px + env(safe-area-inset-bottom)); } body.making #toast { bottom: 140px; }
+body.making #lookBar, body.making #seqSaved { display: none; } /* the bar saves */
 #seqIn { max-width: 560px; margin: 0 auto; padding: 12px 16px 24px; display: flex; flex-direction: column; gap: 12px; }
 #seqIn .top { display: flex; align-items: center; gap: 10px; }
 #seqIn .top > div { flex-grow: 1; min-width: 0; }
@@ -491,6 +495,7 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 	<section class="tab" id="tSched"></section>
 	<section class="tab" id="tSet"></section>
 </main>
+<div id="makeBar" hidden></div>
 <nav>
 	<button data-go="home" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 11l8-7 8 7v8a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 19z"/><path d="M9.500 20.500v-6h5v6"/></svg>Home</button>
 	<button data-tab="tLayers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5"/></svg>Layers</button>
@@ -1532,6 +1537,7 @@ async function saveLook(id, name, wide) {
 				lookOf[h] = to;
 			} catch (e) { failed.push(hostName(h)); }
 		}));
+		lookSet(id); // with those of the others
 		updLook();
 		toast(failed.length ? `Saved ${name}, but not on ${failed.join(', ')}` : 'Saved ' + name, failed.length > 0);
 		return true;
@@ -1585,6 +1591,8 @@ async function playLookOn(host, id, presets) {
 */
 const savedList = kind => Object.keys(presets).filter(k => +k > 0 && LSPlay.savedKind(presets[k]) === kind).map(Number);
 const SAVED = { seq: { def: 'Sequence' } };
+const nameTaken = v => Object.keys(presets).some(k => presets[k] && presets[k].n === v);
+function freeName(def) { let n = 1; while (nameTaken(def + ' ' + n)) n++; return def + ' ' + n; }
 // writes preset id (0: a free one) of a controller; its id, or 0 when it did not work
 async function putSaved(id, body, host = cur) {
 	try {
@@ -1605,11 +1613,9 @@ async function putSaved(id, body, host = cur) {
 */
 function openSaved(kind, title, now, use, save) {
 	const sh = gId('saveSheet'), card = sh.querySelector('.card'), S = SAVED[kind], ids = savedList(kind);
-	const again = () => openSaved(kind, title, now, use, save), taken = v => Object.keys(presets).some(k => presets[k] && presets[k].n === v);
+	const again = () => openSaved(kind, title, now, use, save), taken = nameTaken;
 	card.innerHTML = `<h2>${esc(title)}</h2>`;
-	let n = 1;
-	while (taken(S.def + ' ' + n)) n++;
-	const add = el('div', 'line', `<input id="psName" class="grow" maxlength="32" aria-label="Name" value="${S.def} ${n}"><button class="pri">Save</button>`), name = add.querySelector('input');
+	const add = el('div', 'line', `<input id="psName" class="grow" maxlength="32" aria-label="Name" value="${freeName(S.def)}"><button class="pri">Save</button>`), name = add.querySelector('input');
 	add.querySelector('button').onclick = async e => {
 		const v = name.value.trim();
 		if (!v || taken(v)) { toast(v ? 'There is already one called ' + v : 'Give it a name', true); return; }
@@ -1654,12 +1660,13 @@ function layerFx(g0) {
 		return putSaved(id, { n, lsp: ['lfx'], lsv: [[g.stop - g.start, own.length && own[0] >= 0 ? own[0] : (now.m || g).pal]], seg: LSPlay.fxOf(g, now.m).map((p, i) => Object.assign({ id: (i ? now.m : g).id }, p)) }); // ids: saving applies it, too
 	} };
 }
+let seqRest = null; // the parts of a saved sequence on the other controllers, while they are written
 let seqSaved = {}; // host -> the saved sequence that was started or saved last
 const seqLike = id => { const p = presets[id]; return !!p && LSPlay.savedKind(p) === 'seq' && LSSeq.same(Object.assign({}, p.ls.sq, { on: 1 }, songOn() ? { bpm: seq.bpm } : null), Object.assign(seqOut()[cur], { on: 1 })); }; // a song sets the tempo
 function seqKeep(id, n) {
 	if (LSSeq.isEmpty(LSSeq.write(seqAll))) { toast('The sequence is empty', true); return 0; }
 	const out = seqOut(), lsa = seqWide ? (id && presets[id].lsa) || newShare() : undefined, body = h => ({ n, lsp: ['seq'], lsa, ls: { sq: Object.assign(out[h], { on: 1 }) } });
-	if (seqWide) seqHosts().filter(h => h !== cur).forEach(h => loadHostPs(h).then(() => putSaved(shareId(h, lsa), body(h), h)).catch(() => toast('Not saved on ' + hostName(h), true)));
+	if (seqWide) seqRest = Promise.all(seqHosts().filter(h => h !== cur).map(h => loadHostPs(h).then(() => putSaved(shareId(h, lsa), body(h), h)).catch(() => toast('Not saved on ' + hostName(h), true))));
 	return putSaved(id, body(cur)).then(k => {
 		if (!seq.on) seqSend(['on']); // saving a preset also plays it
 		 if (k) { seqSaved[cur] = k; drawSeqSaved(); } return k; });
@@ -5559,6 +5566,87 @@ function recordFx(card) {
 		.finally(() => { rec = null; fxData = null; updSettings(); updPin(); });
 }
 
+// ---------- a new look or sequence for a button of Play ----------
+/*
+	Play asked for it (makeNew in perform.htm): "ls-make" {k: look or seq, page, ...the button}. Meanwhile a bar over the
+	navigation has its name, Cancel and Done. Done saves what plays and goes back with its preset id as "ls-made". Also kept there, for Cancel:
+	was, wide, on: the sequences there were; look: the saved look that played unchanged.
+*/
+let make = null;
+const makeKeep = () => { try { if (make) sessionStorage.setItem('ls-make', JSON.stringify(make)); else sessionStorage.removeItem('ls-make'); } catch (e) {} };
+async function makeStart() {
+	try { make = JSON.parse(sessionStorage.getItem('ls-make')); } catch (e) {}
+	if (!make || !ctl[hosts[0]] || !ctl[hosts[0]].ok) return;
+	await selectHost(hosts[0]); // Play has its looks from there
+	if (make.k === 'look') {
+		if (!make.begun) { const l = lookNow(); make.look = l.id && !l.edited ? l.id : 0; make.begun = 1; makeKeep(); }
+		makeBar();
+		return;
+	}
+	if (make.begun) { makeBar(); showTab('tSeq'); return; }
+	seqLoad();
+	const go = () => {
+		Object.assign(make, { was: LSSeq.write(seqAll), wide: seqWide, on: seq.on, begun: 1 });
+		makeKeep();
+		if (!seqWide && seqHosts().length > 1 && seqHosts().every(h => h === cur || LSSeq.isEmpty(seqRaw(h)))) seqWide = true; // as the first one: over all of them
+		seqFresh();
+		makeBar();
+		showTab('tSeq');
+		if (!seq.on) { seq.on = true; seqSend(); drawSeq(); } // what is made is seen
+	};
+	if (LSSeq.isEmpty(make.was = LSSeq.write(seqAll)) || savedList('seq').some(seqLike)) { go(); return; }
+	const sh = gId('saveSheet'), card = sh.querySelector('.card'), btn = (n, cls, fn) => { const b = card.appendChild(el('button', cls, n)); b.onclick = async () => { b.disabled = true; if (await fn() !== false) sh.hidden = true; b.disabled = false; }; };
+	card.innerHTML = '<h2>The sequence that plays is not saved</h2>';
+	btn('Save it, then start new', 'pri', async () => { if (!await seqKeep(0, freeName(SAVED.seq.def))) return false; await seqRest; go(); });
+	btn('Start without saving', '', go);
+	btn('Cancel', '', () => makeEnd());
+	sh.hidden = false;
+}
+function makeBar() {
+	const bar = gId('makeBar'), what = make.k === 'seq' ? 'sequence' : 'look';
+	bar.innerHTML = `<input maxlength="32" aria-label="Name of the new ${what}" value="${esc(make.n || freeName(make.k === 'seq' ? 'Sequence' : 'Look'))}"><button>Cancel</button><button class="pri">Done</button>`;
+	const [name, no, yes] = bar.children;
+	name.onfocus = () => name.select();
+	name.oninput = () => { make.n = name.value; makeKeep(); };
+	name.onkeydown = e => { if (e.key === 'Enter') name.blur(); };
+	no.onclick = async () => { no.disabled = yes.disabled = true; await makeUndo(); makeEnd(); };
+	yes.onclick = async () => {
+		const n = name.value.trim();
+		if (!n || nameTaken(n)) { toast(n ? 'There is already one called ' + n : 'Give it a name', true); return; }
+		no.disabled = yes.disabled = true;
+		let id = 0;
+		await selectHost(hosts[0]);
+		if (make.k === 'look') id = await saveLook(0, n, hosts.length > 1) ? lookOf[cur] : 0;
+		else {
+			if (gId('seqSheet').hidden) seqLoad();
+			id = await seqKeep(0, n);
+			if (id) await seqRest;
+		}
+		if (id) makeEnd({ v: id, n, h: cur }); else no.disabled = yes.disabled = false;
+	};
+	bar.hidden = false;
+	document.body.classList.add('making');
+}
+// Cancel: what played before comes back
+async function makeUndo() {
+	await selectHost(hosts[0]);
+	if (make.k === 'look') { if (make.look && presets[make.look] && lookNow().edited) await playLook(make.look); return; }
+	if (seqWide && !make.wide) seqLeave();
+	seqWide = make.wide;
+	seqTake(LSSeq.read(make.was), 0);
+	seq.on = make.on;
+	seqSend(null, 0);
+	for (let i = 0; i < 40 && hosts.some(h => ctl[h].q || ctl[h].busy); i++) await new Promise(r => setTimeout(r, 50));
+}
+// back to Play; got: what was saved
+function makeEnd(got) {
+	const m = make;
+	make = null;
+	makeKeep();
+	if (got) try { sessionStorage.setItem('ls-made', JSON.stringify({ k: m.k, page: m.page, x: m.x, y: m.y, mode: m.mode, id: m.id, at: m.at, v: got.v, n: got.n, h: got.h })); } catch (e) {}
+	location.href = '/perform';
+}
+
 // ---------- navigation ----------
 async function selectHost(h) {
 	if (h === cur || !ctl[h]) return;
@@ -5636,6 +5724,7 @@ async function init() {
 	showTab({ '#settings': 'tSet', '#schedule': 'tSched', '#controllers': 'tLights', '#paint': 'tPaint' }[location.hash] || 'tLayers');
 	if (location.hash === '#sequence') { history.replaceState(null, '', location.pathname); showTab('tSeq'); }
 	if (location.hash === '#link') { history.replaceState(null, '', location.pathname); openLink(); }
+	makeStart();
 	useNewGraph();
 	useNodeStep();
 	loadOthers();
