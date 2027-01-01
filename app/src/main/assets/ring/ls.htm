@@ -31,7 +31,7 @@ header .sub { color: var(--mut); font-size: 12px; border: 0; background: none; p
 header .sp { flex-grow: 1; }
 main { flex-grow: 1; overflow-y: auto; padding: 4px 16px 24px; }
 nav { flex-shrink: 0; display: flex; border-top: 1px solid var(--s2); background: var(--bar); padding-bottom: env(safe-area-inset-bottom); }
-nav button { flex: 1; min-height: 56px; border: 0; border-radius: 0; background: transparent; color: var(--mut); font-size: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+nav button { flex: 1; min-width: 0; min-height: 56px; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--mut); font-size: 11px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
 nav button svg { width: 22px; height: 22px; }
 nav button.on { color: var(--acc); } nav button[hidden] { display: none; }
 .tab { display: none; flex-direction: column; gap: 12px; }
@@ -142,10 +142,8 @@ canvas.live { display: block; width: 100%; height: 30px; background: #07080A; bo
 #pin .bar .row { display: flex; align-items: center; gap: 8px; }
 #pin .bar .row > div { flex: 1; min-width: 0; }
 #btnPaint { flex-shrink: 0; width: 44px; min-height: 44px; margin: -7px -4px -7px 0; }
-#paintVals { margin-top: 8px; }
-.ptcols { display: grid; grid-template-columns: 3fr 1fr; gap: 6px; margin-bottom: 8px; }
-#paintVals .pick { margin-bottom: 8px; }
-#paintVals .pick select { height: 44px; }
+.ptcols { display: grid; grid-template-columns: 3fr 1fr; gap: 6px; }
+#tPaint .pick select { height: 44px; } #tPaint .slider > span:first-child { width: 128px; }
 .ptcols button { min-height: 44px; font-size: 13px; }
 .ptcols button.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--acc); }
 .ptgrad span { color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
@@ -372,7 +370,7 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 .sqcells i { margin: 0 2px; border-radius: 10px; border: 1px solid var(--line); background: var(--s1); }
 .sqcells i.beat { background: var(--s2); }
 .sqcells i.now { border-color: var(--acc); }
-.sqcells b, .sqcols > *, #paintVals .ptgrad { background-origin: border-box !important; }
+.sqcells b, .sqcols > *, #tPaint .ptgrad { background-origin: border-box !important; }
 .sqcells b { position: absolute; top: 0; bottom: 0; margin: 0 1px; box-sizing: border-box; border-radius: 10px; border: 1px solid rgba(255,255,255,.25); pointer-events: none; }
 .sqcells b em { position: absolute; left: 6px; bottom: 3px; font-size: 13px; font-style: normal; color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 .sqcells i.picked, .sqcells b.picked { outline: 2.5px solid #fff; outline-offset: -1px; } .sqcells b.one { z-index: 2; } .sqcells b.one::after { display: none; }
@@ -481,7 +479,6 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 		<div class="row"><div id="pinBox"><canvas class="live" id="pinCv"></canvas><div id="pinRuler" hidden></div></div>
 			<button class="icon ghost" id="btnPaint" aria-label="Paint on the lights" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4c-5 2-9 6-11 9l2 2c3-2 7-6 9-11z"/><path d="M8 14c-3 0-3 3-5 5 3 1 7 0 7-3z"/></svg></button></div>
 		<div id="paintRow" hidden><button data-p="draw">Paint</button><button data-p="erase">Erase</button><button data-p="clear">Clear all</button></div>
-		<div id="paintVals" hidden></div>
 	</div>
 	<div id="viz" hidden></div>
 	<div id="lookBar"></div>
@@ -491,6 +488,7 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 <main>
 	<section class="tab" id="tLights"></section>
 	<section class="tab" id="tLayers"></section>
+	<section class="tab" id="tPaint"></section>
 	<section class="tab" id="tSched"></section>
 	<section class="tab" id="tSet"></section>
 </main>
@@ -499,6 +497,7 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 	<button data-tab="tLayers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5"/></svg>Layers</button>
 	<button data-tab="tSeq"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="5" height="5" rx="1.5"/><rect x="9.500" y="9.500" width="5" height="5" rx="1.5"/><rect x="16" y="16" width="5" height="5" rx="1.5"/></svg>Sequence</button>
 	<button data-go="/perform"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="14" cy="10" r="2.5"/><path d="M14 3v18M3 10h18" opacity=".4"/></svg>Play</button>
+	<button data-tab="tPaint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4c-5 2-9 6-11 9l2 2c3-2 7-6 9-11z"/><path d="M8 14c-3 0-3 3-5 5 3 1 7 0 7-3z"/></svg>Paint</button>
 	<button data-go="/perform#time"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4.5" width="9" height="4" rx="1.5"/><rect x="8" y="10" width="11" height="4" rx="1.5"/><rect x="5" y="15.5" width="7" height="4" rx="1.5"/></svg>Timeline</button>
 	<button data-more aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="5" cy="12" r="1.300" fill="currentColor"/><circle cx="12" cy="12" r="1.300" fill="currentColor"/><circle cx="19" cy="12" r="1.300" fill="currentColor"/></svg>More</button>
 </nav>
@@ -551,7 +550,7 @@ let fxNames = [], palNames = [], palPrev = {}, cfgTimers = null, presets = {};
 let lsMap = null; // the map kept on the home controller, if any
 let paintGrad = -1, paintWh = 0.3, paintFa = 2; // the gradient last used for paint, how long it was white before, and the fade outside Ripple
 const RIPPLE_FA = 0.6; // ripples start with a short fade, or they run into each other
-let painting = ''; // painting on that preview: '', 'draw' or 'erase'
+let painting = ''; // on the Paint page: 'draw' or 'erase', else ''
 let pinScene = null; // while painting, once the lights were placed: all of them in one picture
 let pinMore = []; // while painting: those of the other linked controllers
 let pinLive = null; // live preview of the selected controller, pinned under the header
@@ -826,10 +825,10 @@ function updPin() {
 	pin.classList.toggle('off', !show);
 	if (!show) { updBack(); LSUI.groupButton(gId('btnGrp'), []); }
 	updStage();
+	painting = tab === 'tPaint' && canPaint(c) ? painting || 'draw' : '';
 	LSEye.small(gId('viz'), show && !painting && tab === 'tLayers' && !lightsOn() ? vizList(hosts) : [], 'l', null, pin.querySelector('.row'));
 	if (!show) { if (pinLive) { pinLive.stop(); pinLive = null; } pinRest([]); return; }
 	const can = canPaint(c);
-	if (!can || (pinLive && pinLive.host !== cur)) painting = '';
 	// while painting it is large, and the pieces are rings when the sequence shows them so
 	const placed = !!painting && LSLive.isPlaced(), more = placed ? [] : painting ? hosts.filter(h => h !== cur && ctl[h].ok && canPaint(ctl[h])).map(h => [h, ledCount(ctl[h]), ringsBeside(ctl[h])]) : [];
 	const rings = painting && c.state ? more.length ? ringsBeside(c) : seqRings(c) : null, key = cur + (painting ? JSON.stringify([rings, more, placed && placeList(paintOn())]) : '');
@@ -841,10 +840,10 @@ function updPin() {
 		pinRest(more, placed);
 	}
 	pinLive.setLen(ledCount(c));
-	gId('btnPaint').hidden = !can;
-	gId('btnPaint').classList.toggle('on', !!painting);
+	gId('btnPaint').hidden = !can || tab === 'tPaint';
 	gId('pinCv').classList.toggle('paint', can);
-	gId('paintRow').hidden = gId('paintVals').hidden = !painting;
+	gId('paintRow').hidden = !painting;
+	if (tab === 'tPaint' && gId('tPaint').dataset.of !== cur + '|' + can) updPaint(); // another controller
 	pin.classList.toggle('painting', !!painting);
 	gId('paintRow').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.p === painting));
 	updGroups();
@@ -911,12 +910,20 @@ async function paintShare() {
 const canPaint = c => !!(c && c.info && c.info.ls && c.info.ls.pt && c.state && c.state.ls && c.state.ls.pt) && LSUI.get().live !== false;
 // a finger paints on the pinned preview and on the layers' strips at any time; the brush makes it large and has the settings
 const paintOpts = (more, h) => Object.assign({ when: () => canPaint(ctl[h || cur]), erase: () => painting === 'erase', white: () => LSLive.whitePaint(ctl[h || cur].state.ls.pt), ripple: () => LSLive.ripples(ctl[h || cur].state.ls.pt) }, more); // h: another controller than the current one
+// the Paint page: its settings below the lights, which stay in sight (#pin)
+function updPaint() {
+	const box = gId('tPaint'), can = canPaint(ctl[cur]);
+	box.dataset.of = cur + '|' + can;
+	if (!can) { box.innerHTML = '<div class="card mut">Painting needs LEDshift firmware on this controller and live previews (Settings).</div>'; return; }
+	drawPaintVals();
+	paintShare();
+}
 // Size of the brush, kept by this phone; colors, Fade and Spread of the paint, kept by the controller
 function drawPaintVals() {
-	const box = gId('paintVals'), pt = () => ctl[cur].state.ls.pt;
-	const put = (k, v) => { paintPut(k, Math.round(v * 1000) / 1000); if (k === 'pa' && v > 100) paintShare(); note(); };
-	const say = el('div', 'mut'), note = () => { say.textContent = pt().rp ? 'A tap sends out rings, a moving or holding finger keeps sending them. A short Fade keeps them thin.' : !(pt().fa > 0) ? 'Fade 0: paint stays until you erase it.' + (pt().pa >= 0 && pt().wh > 0 ? ' It stays white, too: the gradient comes as paint fades.' : '') : pt().pa >= 0 ? (pt().wh > 0 ? 'A touch is white, then runs through the gradient as it fades and spreads.' : `Fresh paint starts at the ${pt().rv ? 'left' : 'right'} end of the gradient and fades toward the ${pt().rv ? 'right' : 'left'} end.`) + (pt().cy > 0 ? ' The gradient keeps moving.' : '') : 'Spread lets paint drift outward as it fades.'; if (LSLive.blast()) say.textContent += ' Double tap for an explosion.'; };
-	box.innerHTML = '';
+	const page = gId('tPaint'), pt = () => ctl[cur].state.ls.pt;
+	const put = (k, v) => { paintPut(k, Math.round(v * 1000) / 1000); if (k === 'pa' && v > 100) paintShare(); };
+	page.innerHTML = '';
+	const group = n => page.appendChild(el('div', 'card', `<h2>${n}</h2>`)), color = group('Color'), brush = group('Brush'), fade = group('Fade');
 	const id = pt().pa, rip = !!pt().rp, both = !rip && id >= 0 && pt().wh > 0;
 	if (id >= 0) paintGrad = id; else if (paintGrad < 0) paintGrad = firstGrad();
 	if (both) paintWh = pt().wh;
@@ -929,43 +936,40 @@ function drawPaintVals() {
 		['Ripple', rip, () => { paintFa = pt().fa; put('fa', RIPPLE_FA); put('rp', 1); drawPaintVals(); }]];
 	const now = MODES.findIndex(m => m[1]), modes = el('label', 'pick', `<span>Mode</span><select>${MODES.map((m, i) => `<option value="${i}"${i === now ? ' selected' : ''}>${m[0]}</option>`).join('')}</select>`), sel = modes.querySelector('select');
 	sel.onchange = () => { const m = MODES[sel.value]; sel.value = now; m[2](); }; // back until it is so: the gradient list can be closed without a choice
-	box.appendChild(modes);
+	color.appendChild(modes);
 	const cols = el('div', 'ptcols'), gb = el('button', 'ptgrad', '<span>Gradient ▾</span>'), flip = el('button', pt().rv ? 'on' : '', 'Flip');
 	gb.style.background = palGradient(paintGrad) || 'var(--s2)';
 	gb.onclick = () => rip ? openPalPick(looks(ctl[cur], '')[0], { pal: paintGrad, only: true, set: i => { palUsed(palNames[i]); put('pa', i); drawPaintVals(); } }) : openGrad(pt().wh);
 	flip.onclick = () => { put('rv', pt().rv ? 0 : 1); drawPaintVals(); };
 	cols.append(gb, flip);
-	if (rip) box.append(valueRow({ label: 'Rings', lo: 1, hi: 8, digits: 0 }, () => pt().rn, v => put('rn', v)),
+	if (rip) brush.append(valueRow({ label: 'Rings', lo: 1, hi: 8, digits: 0 }, () => pt().rn, v => put('rn', v)),
 		valueRow({ label: 'Speed', lo: 0.1, hi: 3, digits: 2, bend: 2 }, () => pt().rs, v => put('rs', v)),
 		valueRow({ label: 'Reach (%)', lo: 5, hi: 100, unit: 100, digits: 0 }, () => pt().rr, v => put('rr', v)));
-	if (id >= 0 || rip) box.append(cols);
-	if (id >= 0) box.append(valueRow({ label: 'Cycles (/sec)', lo: 0, hi: 2, digits: 2, bend: 2 }, () => pt().cy, v => put('cy', v)));
-	if (both || (rip && id >= 0)) box.append(valueRow({ label: 'White (%)', lo: rip ? 0 : 1, hi: 100, unit: 100, digits: 0 }, () => pt().wh, v => { put('wh', v); if (v > 0) paintWh = pt().wh; }),
+	if (id >= 0 || rip) color.append(cols);
+	if (id >= 0) color.append(valueRow({ label: 'Cycles (/sec)', lo: 0, hi: 2, digits: 2, bend: 2 }, () => pt().cy, v => put('cy', v)));
+	if (both || (rip && id >= 0)) color.append(valueRow({ label: 'White (%)', lo: rip ? 0 : 1, hi: 100, unit: 100, digits: 0 }, () => pt().wh, v => { put('wh', v); if (v > 0) paintWh = pt().wh; }),
 		valueRow({ label: 'Falloff (%)', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().wf, v => put('wf', v)));
-	if (!rip) box.append(valueRow({ label: 'Size', lo: LSLive.BRUSH[0], hi: LSLive.BRUSH[1], digits: 0 }, () => LSLive.brush(), v => { LSLive.brush(v); [pinLive].concat(pinMore).forEach(l => { if (l && l.showBrush) l.showBrush(); }); }));
+	if (!rip) brush.append(valueRow({ label: 'Size', lo: LSLive.BRUSH[0], hi: LSLive.BRUSH[1], digits: 0 }, () => LSLive.brush(), v => { LSLive.brush(v); [pinLive].concat(pinMore).forEach(l => { if (l && l.showBrush) l.showBrush(); }); }));
 	const up = pt().at != null; // attack and noise: since firmware build 156
 	const grain = up ? [valueRow({ label: 'Noise scale (LEDs)', lo: 1, hi: 100, digits: 0, bend: 2 }, () => pt().ns, v => put('ns', v)), valueRow({ label: 'Noise contrast', lo: 0, hi: 6, digits: 2, bend: 2 }, () => pt().nc, v => put('nc', v))] : [];
 	const fits = () => { if (up) { grain.forEach(r => { r.style.display = pt().va > 0 || (pt().at > 0 && pt().vt > 0) ? '' : 'none'; }); } }; // the noise shows while one of the variances does something
 	const rowAt = () => valueRow({ label: 'Attack (sec)', lo: 0, hi: 5, digits: 2, bend: 2 }, () => pt().at, v => { put('at', v); fits(); });
 	let at = up && rowAt();
 	const vAt = up && valueRow({ label: 'Var. attack (%)', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().vt, v => { put('vt', v); if (v > 0 && pt().at < 0.1) { put('at', 0.3); const r = rowAt(); at.replaceWith(r); at = r; } fits(); }); // without an attack there is nothing to vary
-	box.append(valueRow({ label: 'Blast (%)', lo: 0, hi: 100, unit: 100, digits: 0 }, () => LSLive.blast(), v => { LSLive.blast(v); note(); }),
-		...(up ? [at, vAt] : []),
-		valueRow({ label: 'Fade (sec)', lo: rip ? 0.1 : 0, hi: 10, digits: 1, bend: 2 }, () => pt().fa, v => put('fa', v)),
+	brush.append(valueRow({ label: 'Explosion (%)', lo: 0, hi: 100, unit: 100, digits: 0 }, () => LSLive.blast(), v => LSLive.blast(v)), valueRow({ label: 'Spread (%)', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().sp, v => put('sp', v)));
+	fade.append(...(up ? [at, vAt] : []),
+		valueRow({ label: rip ? 'Fade (sec)' : 'Fade (sec, 0 stays)', lo: rip ? 0.1 : 0, hi: 10, digits: 1, bend: 2 }, () => pt().fa, v => put('fa', v)),
 		valueRow({ label: 'Decay (%)', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().de, v => put('de', v)),
 		valueRow({ label: 'Var. decay (%)', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().va, v => { put('va', v); fits(); }),
-		...grain,
-		valueRow({ label: 'Spread (%)', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().sp, v => put('sp', v)));
+		...grain);
 	fits();
-	if (pt().vb != null) box.append(valueRow({ label: 'Var. bright (%)', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().vb, v => put('vb', v))); // since firmware build 113
+	if (pt().vb != null) fade.append(valueRow({ label: 'Var. bright (%)', lo: 0, hi: 100, unit: 100, digits: 0 }, () => pt().vb, v => put('vb', v))); // since firmware build 113
 	if (seqRings(ctl[cur])) {
-		const lp = el('label', 'line', '<span class="grow">Closed rings<span class="mut" style="display:block">Paint flows on where a ring starts and ends</span></span><span class="sw"><input type="checkbox"><span></span></span>'), sw = lp.querySelector('input');
+		const lp = el('label', 'line', '<span class="grow">Closed rings</span><span class="sw"><input type="checkbox"><span></span></span>'), sw = lp.querySelector('input');
 		sw.checked = !!pt().lp;
 		sw.onchange = () => put('lp', +sw.checked);
-		box.appendChild(lp);
+		brush.appendChild(lp);
 	}
-	box.appendChild(say);
-	note();
 }
 // ---------- lights in front ----------
 /*
@@ -979,7 +983,6 @@ try { front = localStorage.getItem('ls-front') === '1'; } catch (e) {}
 const lightsOn = () => document.body.classList.contains('lights');
 function setFront(on) {
 	front = on; full = false;
-	if (on) painting = '';
 	try { localStorage.setItem('ls-front', on ? '1' : '0'); } catch (e) {}
 	updPin();
 	if (tab === 'tLayers') updLayers();
@@ -5594,11 +5597,13 @@ function showTab(id) {
 	document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id === id));
 	navOn(id);
 	const c = ctl[cur], name = c && c.info ? c.info.name : cur;
-	gId('title').textContent = { tLights: 'Controllers', tLayers: 'Layers', tSched: 'Schedule', tSet: 'Settings' }[id];
+	gId('title').textContent = { tLights: 'Controllers', tLayers: 'Layers', tPaint: 'Paint', tSched: 'Schedule', tSet: 'Settings' }[id];
 	gId('sub').textContent = id === 'tLights' ? `${hosts.filter(h => ctl[h].ok).length} of ${hosts.length} online` : (hosts.length > 2 ? hosts.length + ' controllers' : hosts.map(hostName).join(' + ')) + ' ▾'; // opens the list of controllers
 	gId('allOn').checked = hosts.some(h => ctl[h].state && ctl[h].state.on);
 	if (id === 'tLights') updLights();
+	gId('tPaint').dataset.of = '';
 	updPin();
+	if (id === 'tPaint' && !gId('tPaint').dataset.of) updPaint();
 	if (id === 'tLayers') updLayers();
 	if (id === 'tSched') loadSched();
 	if (id === 'tSet') updSettings();
@@ -5618,7 +5623,7 @@ async function init() {
 	await Promise.all(hosts.map(refresh));
 	if (hosts.length) { cur = homeHost || hosts[0]; await loadLists(cur); }
 	bindUi();
-	showTab({ '#settings': 'tSet', '#schedule': 'tSched', '#controllers': 'tLights' }[location.hash] || 'tLayers');
+	showTab({ '#settings': 'tSet', '#schedule': 'tSched', '#controllers': 'tLights', '#paint': 'tPaint' }[location.hash] || 'tLayers');
 	if (location.hash === '#sequence') { history.replaceState(null, '', location.pathname); showTab('tSeq'); }
 	if (location.hash === '#link') { history.replaceState(null, '', location.pathname); openLink(); }
 	useNewGraph();
@@ -5643,9 +5648,9 @@ function bindUi() {
 	document.querySelectorAll('nav button:not([data-more])').forEach(b => b.onclick = () => b.dataset.go === 'home' ? LSApp.home() : b.dataset.go ? location.href = b.dataset.go : showTab(b.dataset.tab));
 	gId('btnFront').onclick = () => setFront(!front);
 	gId('stageEdit').onclick = () => editPlace();
-	gId('stageBrush').onclick = () => { setFront(false); painting = 'draw'; drawPaintVals(); updPin(); paintShare(); }; // the brush panel has large lights of its own
+	gId('stageBrush').onclick = () => showTab('tPaint');
 	bindDrawer();
-	gId('btnPaint').onclick = () => { painting = painting ? '' : 'draw'; if (painting) drawPaintVals(); updPin(); if (painting) paintShare(); };
+	gId('btnPaint').onclick = () => showTab('tPaint');
 	gId('paintRow').onclick = e => {
 		const p = e.target.dataset.p;
 		if (p === 'clear') { paintOn().forEach(h => LSLive.clearPaint(h)); painting = 'draw'; } else if (p) painting = p;
