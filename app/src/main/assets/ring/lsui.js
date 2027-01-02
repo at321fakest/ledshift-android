@@ -667,7 +667,7 @@ ${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; p
 	const NAV_NODES = '<rect x="3" y="4" width="7" height="6" rx="2"/><rect x="14" y="14" width="7" height="6" rx="2"/><path d="M10 7h3a3 3 0 0 1 3 3v4"/>', NAV_SCHED = '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>';
 	/*
 		Every dropdown of the pages opens as a menu in their own look, next to the dropdown, and not as that of the browser. The <select> stays what it
-		is: a choice sets it and it fires "change"; with data-again also when it is chosen already.
+		is: a choice sets it and it fires "change"; with data-again also when it is chosen already. lsPic of an option: an SVG in front of it.
 	*/
 	function dropMenu(s) {
 		const back = document.createElement('div'), m = back.appendChild(document.createElement('div')), r = s.getBoundingClientRect(), list = [...s.options].filter(o => !o.hidden), gone = () => { back.remove(); removeEventListener('resize', gone); };
@@ -677,6 +677,7 @@ ${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; p
 			const g = o.parentNode.tagName === 'OPTGROUP' ? o.parentNode : null, b = document.createElement('button');
 			if (g !== group) { group = g; if (g && g.label) { const h = m.appendChild(document.createElement('span')); h.textContent = g.label; } }
 			b.type = 'button'; b.textContent = o.textContent || ' '; b.disabled = o.disabled;
+			if (o.lsPic) { const p = document.createElement('i'); p.innerHTML = o.lsPic; b.prepend(p); }
 			b.setAttribute('role', 'option'); b.setAttribute('aria-selected', o.selected);
 			b.onclick = e => { e.stopPropagation(); gone(); if (o.selected && !('again' in s.dataset)) return; o.selected = true; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); };
 			m.appendChild(b);
@@ -698,7 +699,7 @@ ${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; p
 		document.addEventListener('keydown', e => { const s = mine(e); if (s && (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowDown')) { e.preventDefault(); dropMenu(s); } }, true);
 		const st = document.createElement('style');
 		st.textContent = `.lsdrop { position: fixed; inset: 0; z-index: 90; background: #0006; } .lsdrop > div { position: fixed; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; padding: 0; border: 1px solid var(--mut); border-radius: 14px; background: var(--bar, #101216); box-shadow: 0 14px 34px #000c; } .lsdrop span { display: block; padding: 12px 16px 4px; font-size: 12px; color: var(--mut); }
-.lsdrop button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; margin: 0; padding: 4px 16px; border: 0; border-radius: 0; background: none; color: var(--tx); font-size: 15px; font-weight: 400; text-align: left; } .lsdrop button:focus { outline: none; } .lsdrop button:focus-visible { background: var(--s2); } .lsdrop button:active { background: var(--s2); } .lsdrop button:disabled { opacity: .4; } .lsdrop button[aria-selected=true] { font-weight: 600; } .lsdrop button[aria-selected=true]::after { content: "✓"; color: var(--acc); }`;
+.lsdrop button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; margin: 0; padding: 4px 16px; border: 0; border-radius: 0; background: none; color: var(--tx); font-size: 15px; font-weight: 400; text-align: left; } .lsdrop button i { flex: none; width: 40px; display: grid; place-items: center; } .lsdrop button i + * { flex: 1; } .lsdrop button:has(i) { justify-content: flex-start; } .lsdrop button:has(i)::after { margin-left: auto; } .lsdrop button:focus { outline: none; } .lsdrop button:focus-visible { background: var(--s2); } .lsdrop button:active { background: var(--s2); } .lsdrop button:disabled { opacity: .4; } .lsdrop button[aria-selected=true] { font-weight: 600; } .lsdrop button[aria-selected=true]::after { content: "✓"; color: var(--acc); }`;
 		document.head.appendChild(st);
 	}
 

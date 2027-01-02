@@ -198,7 +198,7 @@
 	// do two SEQs play the same; one that is off is the same as none
 	function same(a, b) {
 		const A = isEmpty(a) || !a.on, B = isEmpty(b) || !b.on;
-		const plain = q => { const s = read(q), od = s.od; all(s).forEach(e => { if (!e.bl) e.bs = 0.5; if (!e.rn) { e.rows = e.rows.filter(r => r.b.length); e.nr = 0; } }); s.od = {}; Object.keys(od).sort().forEach(l => { s.od[l] = order(Object.assign({}, s, { od }), l); }); return JSON.stringify(write(s)); };
+		const plain = q => { const s = read(q), od = s.od; all(s).forEach(e => { if (!e.bl) e.bs = 0.5; if (!e.rn) { e.rows = e.rows.filter(r => r.b.length); e.nr = 0; } else e.rows = packed(e.rows.slice().sort((x, y) => x.l < y.l ? -1 : x.l > y.l ? 1 : 0)); }); s.od = {}; Object.keys(od).sort().forEach(l => { s.od[l] = order(Object.assign({}, s, { od }), l); }); return JSON.stringify(write(s)); };
 		return A || B ? A && B : plain(a) === plain(b);
 	}
 
@@ -306,7 +306,7 @@
 		return p;
 	}
 	/*
-		Random layer: the layer that hit number n plays on. first: the number of the first hit that starts
+		Any layer (rn): the layer that hit number n plays on. first: the number of the first hit that starts
 		at the same moment; those get different layers. Without repeats the layers are dealt like cards, all
 		of them before the next round, and a round never starts with the layer that ended the last one.
 		Nothing is remembered: the same numbers give the same layer, so the tail of a hit stays where it was.
@@ -318,9 +318,24 @@
 		if (round > 0 && layers > 2 && p[0] === shuffle(seed, round - 1, layers)[layers - 1]) p.unshift(p.splice(1, 1)[0]);
 		return p[n % layers];
 	}
+	/*
+		With Any layer it does not matter which row a block is in: these rows with all blocks in as few of the first ones as they
+		need. single: one at a time, in the first row alone.
+	*/
+	function packed(rows, single) {
+		const to = rows.map(r => ({ l: r.l, b: [] })), end = b => b.length ? b[b.length - 1].s + b[b.length - 1].len : 0;
+		[].concat(...rows.map(r => r.b)).sort((a, b) => a.s - b.s).forEach(q => {
+			if (!single) { to.find(r => end(r.b) <= q.s).b.push(q); return; }
+			const b = to[0].b, last = b[b.length - 1];
+			if (last && last.s === q.s) return;
+			if (last && end(b) > q.s) b[b.length - 1] = Object.assign({}, last, { len: q.s - last.s });
+			b.push(q);
+		});
+		return to;
+	}
 	const MAX_BACK = 64; // hits looked back for what still shows
 	/*
-		stages() of every row for Random layer. loop: how often the loop has been played before this time,
+		stages() of every row for Any layer. loop: how often the loop has been played before this time,
 		seed: any whole number, a new one for every start.
 	*/
 	function randomStages(s, pos, loop, seed, grad) {
@@ -737,6 +752,6 @@
 		if (r.ok) kept[base] = text;
 	}
 
-	return { parts, alone, MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, pick, led, slide, read, write, fit, isEmpty, same, sweep, glow, BURST, MAX_BURST, burst, burstMs, HIT, hitBytes, noiseBits, uneven, noiseOf, mark, unmark, hit, gain, tap, join, over, moved, cropped, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
+	return { parts, alone, MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, packed, pick, led, slide, read, write, fit, isEmpty, same, sweep, glow, BURST, MAX_BURST, burst, burstMs, HIT, hitBytes, noiseBits, uneven, noiseOf, mark, unmark, hit, gain, tap, join, over, moved, cropped, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
 });
 // AI: end

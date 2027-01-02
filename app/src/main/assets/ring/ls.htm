@@ -355,6 +355,8 @@ body.making #lookBar, body.making #seqSaved { display: none; } /* the bar saves 
 #seqMix { position: sticky; top: 0; z-index: 4; flex-shrink: 0; margin: 0 -4px; box-shadow: 0 0 0 4px var(--bg); }
 #seqView { position: sticky; top: 58px; z-index: 3; margin: 0 -16px; padding: 0 16px 8px; background: var(--bg); } #viz { margin-top: 10px; }
 #seqPats { width: 100%; font-size: 14px; }
+.sqrow > button { min-height: 0; height: 52px; padding: 0; border: 0; background: none; text-align: left; font-size: 13px; line-height: 1.35; white-space: nowrap; } .sqrow > button .mut { display: block; font-size: 12px; font-weight: 400; }
+.sqcells b svg { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; transform: translate(-50%, -50%); }
 #seqGrid { display: grid; gap: 6px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .sqrow { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; align-items: center; }
 .sqrow > span { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -4106,7 +4108,18 @@ function seqRead() {
 	return { wide, s: wide ? LSSeq.gather([[cur, q]].concat(all.filter(h => h !== cur).map(h => [h, seqRaw(h)]))) : LSSeq.read(q) };
 }
 function seqLoad(i = 0) { const r = seqRead(); seqWide = r.wide; seqTake(r.s, i); }
-function seqTake(s, i) { seqAll = s; seqI = Math.min(i, s.x.length); seq = LSSeq.all(s)[seqI]; }
+function seqTake(s, i) { seqAll = s; seqI = Math.min(i, s.x.length); seq = LSSeq.all(s)[seqI]; seqLaneN = 1; if (seq.rn) seqPack(); }
+/*
+	Any layer (rn): the controller picks the layer of every block, so the grid has one row for all layers, and more of them (lanes) only for blocks
+	at the same time. They are the first rows of the sequence. seqLaneN: how many are open. first: the layers whose rows these should be.
+*/
+let seqLaneN = 1;
+const seqLanes = () => { const k = seqKeys(); if (!seq.rn) return k; k.forEach((l, i) => { if (i >= seqLaneN && seqBlocks(l).length) seqLaneN = i + 1; }); return k.slice(0, seqLaneN); };
+function seqPack(single, first = seqKeys()) {
+	seqRows();
+	const at = r => { const i = first.indexOf(r.l); return i < 0 ? first.length : i; };
+	seq.rows = LSSeq.packed(seq.rows.slice().sort((a, b) => at(a) - at(b)), single);
+}
 // your own gradients in the sequence, where they are missing; then their numbers are read again
 async function seqGrads() {
 	const used = [...new Set([].concat(...LSSeq.all(seqAll).map(e => [].concat(...e.rows.map(r => r.b.map(q => LSSeq.gradOf(q.c)))))))].filter(i => i > 100 && palNames[i] && palGradient(i)), failed = [];
@@ -4130,9 +4143,11 @@ async function setSeqWide(on) {
 		if (busy.length && !confirm(`Replace the sequence on ${busy.map(hostName).join(', ')}?`)) return;
 		LSSeq.rekey(seqAll, l => LSSeq.rowKey(cur, l));
 		seqWide = true;
+		if (seq.rn) seqPack();
 		await seqGrads();
 	} else {
 		seqLeave();
+		if (seq.rn) seqPack(false, seqKeys().filter(l => LSSeq.rowHost(l) === cur)); // the rows of the others go
 		LSSeq.rekey(seqAll, l => LSSeq.rowHost(l) === cur ? LSSeq.rowName(l) : null);
 		seqWide = false;
 	}
@@ -4167,7 +4182,7 @@ function seqPos(c) {
 	const q = c.state.ls && c.state.ls.sq;
 	return q && q.on ? (q.p || 0) + (performance.now() - (c.seqAt || 0)) / 60000 * q.bpm : -1;
 }
-function seqRows() { seqKeys().forEach(l => { if (!seq.rows.some(r => r.l === l)) seq.rows.push({ l, b: [] }); }); } // a row for every layer, so that Random layer can pick it
+function seqRows() { seqKeys().forEach(l => { if (!seq.rows.some(r => r.l === l)) seq.rows.push({ l, b: [] }); }); } // a row for every layer, so that Any layer can pick it
 let seqSaveT = 0;
 function seqSend(patch, at) { // patch: only these settings of the one that is edited; none: everything of all. at: the beat to be on now
 	if (!patch || patch.includes('r')) { seqRows(); seqNote(); }
@@ -4348,7 +4363,15 @@ function drawSeqList() {
 	down.forEach(i => { const r = rows.appendChild(seqItem(seqAll, i, keys, list.length > 1, true)); if (i === seqI && list.length > 1) r.style.borderColor = 'var(--acc)'; });
 	if (list.length > 1) dragRows(rows, o => { const at = LSSeq.all(seqAll)[seqI].nm; seqLoad(); seqTake(LSSeq.restack(seqAll, o.map(j => down[j]).reverse()), 0); seqSend(); openSeq(Math.max(0, LSSeq.all(seqAll).findIndex(e => e.nm && e.nm === at))); });
 }
+const seqAny = k => k === 'any' || k === 'deal';
 function seqFill(kind) {
+	if (seqAny(kind)) { // the beats stay as they are, one layer at a time
+		if (!seq.rn) { seqLaneN = 1; seqPack(true); }
+		if (!seq.rows[0].b.length) seq.rows[0].b = [...Array(seqCells()).keys()].map(i => Object.assign({ s: i * seqUnit, len: seqUnit }, seqBrush));
+		seq.rn = 1; seq.nr = +(kind === 'deal'); seqPat = ''; seqPage = 0;
+		return;
+	}
+	seq.rn = 0;
 	const p = LSSeq.pattern(kind, seqKeys(), seqBrush, seq.n, seqUnit);
 	seq.n = p.n; seq.rows = p.rows; seqPat = kind; seqPage = 0;
 }
@@ -4424,8 +4447,6 @@ function drawSeq() {
 		<div id="seqNav"><button data-a="prev" aria-label="Earlier">‹</button><div id="seqMap" role="img" aria-label="The whole loop"></div><button data-a="next" aria-label="Later">›</button><button class="undo" data-a="undo" aria-label="Undo">↶</button></div>
 		<div id="seqPick" hidden></div>
 		<div id="seqSong" class="away" hidden></div>
-		<label class="line away"><span class="grow">Random layer<span class="mut" style="display:block">A new layer for every step, each time around</span></span><span class="sw"><input type="checkbox" id="seqRn"><span></span></span></label>
-		<label class="line away" id="seqNrRow"><span class="grow">No repeats<span class="mut" style="display:block">Every layer plays once before one comes again</span></span><span class="sw"><input type="checkbox" id="seqNr"><span></span></span></label>
 		<div class="line away"><span class="mut grow">Beats in the loop</span><button data-a="less" aria-label="One beat less" style="width:48px;padding:0;font-size:20px">−</button><b id="seqN" style="min-width:22px;text-align:center"></b><button data-a="more" aria-label="One beat more" style="width:48px;padding:0;font-size:20px">+</button></div>
 		<div class="mut away">${seqAll.x.length ? 'Blend with what lies below' : 'Blend with layers'}<span id="seqBlNote" style="display:block"></span></div><div class="modes away" id="seqBl"></div><div id="seqBs" class="away"></div>
 		<div class="sqkinds"></div><label class="line" id="seqFireRow"><span class="grow">Fire<span class="mut" style="display:block">White-hot head, flickering tail, sparks left behind</span></span><span class="sw"><input type="checkbox" id="seqFire"><span></span></span></label><div class="sqways"></div><div class="sqcols"></div><div id="seqShadeRow"><input type="range" id="seqShade" min="0" max="255" aria-label="Color from the gradient"></div><div id="seqVals" style="display:grid;gap:4px"></div>`;
@@ -4443,7 +4464,6 @@ function drawSeq() {
 	act('light', seqLight);
 	act('less', () => seqBeats(-1)); act('more', () => seqBeats(1));
 	act('prev', () => seqGo(seqPage - 1)); act('next', () => seqGo(seqPage + 1)); act('undo', seqUndo); seqBack();
-	[['seqRn', 'rn'], ['seqNr', 'nr']].forEach(([id, k]) => { gId(id).onchange = e => { seq[k] = +e.target.checked; seqRows(); seqSend([k, 'r']); drawSeqTop(); }; });
 	const units = gId('seqUnits');
 	[[16, '1'], [8, '1/2'], [4, '1/4'], [2, '1/8'], [1, '1/16']].forEach(([u, n]) => {
 		const b = el('button', '', n); b.dataset.u = u; b.setAttribute('aria-label', n + ' beat');
@@ -4469,10 +4489,17 @@ function drawSeq() {
 	};
 	act('slow', () => nudge(-1)); act('fast', () => nudge(1));
 	const pats = gId('seqPats');
-	[['', 'Order'], ['down', rings && !seqWide ? 'Inward' : 'Down'], ['up', rings && !seqWide ? 'Outward' : 'Up'], ['back', 'Back and forth'], ['random', 'Random'], ['all', 'All together']].forEach(([k, n]) => {
-		const o = pats.appendChild(el('option', '', n)); o.value = k; o.hidden = !k; // shown once squares were changed by hand
+	pats.add(new Option('Order', '')); pats.options[0].hidden = true; // shown once squares were changed by hand
+	[['Same every loop', [['down', rings && !seqWide ? 'Inward' : 'Down', [1, 2, 4]], ['up', rings && !seqWide ? 'Outward' : 'Up', [4, 2, 1]], ['back', 'Back and forth', [1, 2, 4, 2]], ['all', 'All together', [7, 0, 7, 0]], ['random', 'Shuffled', [2, 1, 4, 1]]]],
+		['New every loop', [['any', 'Any layer', 5], ['deal', 'Any layer, no repeats', 3, 'No repeats']]]].forEach(([g, list]) => {
+		const box = pats.appendChild(el('optgroup')); box.label = g;
+		list.forEach(([k, n, pic, short]) => { const o = box.appendChild(el('option', '', n)); o.value = k; if (short) o.label = short; o.lsPic = Array.isArray(pic) ? orderPic(pic) : seqDie(pic); });
 	});
-	pats.onchange = () => { seqFill(pats.value); seq.on = true; seqSend(); drawSeqTop(); drawSeqGrid(); };
+	pats.onchange = () => {
+		const k = pats.value;
+		if (seqAny(k) && seq.rn && !!seq.nr === (k === 'deal')) return;
+		seqFill(k); seq.on = true; seqSend(); drawSeqTop(); drawSeqGrid();
+	};
 	LSSeq.BLENDS.forEach((n, i) => {
 		const b = el('button', '', n);
 		b.onclick = () => { if (i === seq.bl) return; seq.bl = i; seq.bs = LSSeq.BLEND_START[i]; seqSend(['bl', 'bs']); drawSeqTop(); drawSeqVals(); };
@@ -4484,6 +4511,10 @@ function drawSeq() {
 	seqNote();
 	drawSeqTop(); drawSeqGrid(); drawSeqBrush(); drawSeqVals();
 }
+// the small picture of an order: for each step the rows that are lit, as bits; and a die that shows n
+const orderPic = p => `<svg width="36" height="25">${p.map((v, x) => [0, 1, 2].map(y => `<rect x="${x * 36 / p.length + 0.5}" y="${y * 8.5 + 0.5}" width="${36 / p.length - 1.5}" height="7" rx="2" fill="${v >> y & 1 ? '#fff' : 'var(--line)'}"/>`).join('')).join('')}</svg>`;
+const DIE_DOTS = { 2: [[7, 17], [17, 7]], 3: [[7, 17], [12, 12], [17, 7]], 4: [[7, 7], [17, 7], [7, 17], [17, 17]], 5: [[7, 7], [17, 7], [12, 12], [7, 17], [17, 17]] };
+const seqDie = n => `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6" fill="#0B0C0FD0" stroke="#ffffffb0"/>${DIE_DOTS[n].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2" fill="#fff"/>`).join('')}</svg>`;
 const seqCells = () => seq.n * LSSeq.TICKS / seqUnit;
 function seqGo(page) { seqPage = Math.max(0, Math.min(Math.ceil(seqCells() / SEQ_PAGE) - 1, page)); drawSeqTop(); drawSeqGrid(); }
 function seqBeats(d) {
@@ -4495,7 +4526,7 @@ function seqBeats(d) {
 function drawSeqTop() {
 	const b = gId('seqIn').querySelector('[data-a=play]');
 	b.textContent = seq.on ? 'Stop' : 'Play'; b.className = seq.on ? '' : 'pri';
-	gId('seqPats').value = seqPat;
+	gId('seqPats').value = seq.rn ? seq.nr ? 'deal' : 'any' : seqPat;
 	gId('seqN').textContent = seq.n;
 	gId('seqBl').querySelectorAll('button').forEach((x, i) => x.classList.toggle('on', i === seq.bl));
 	gId('seqBlNote').textContent = ['A beat covers what the layer plays.', 'The beat lies over the layer. Black is see-through.', 'The beat adds its light to the layer.', 'The brighter of the two shows.', 'The layer in the color of the beat. Dark parts stay dark.'][seq.bl];
@@ -4503,7 +4534,6 @@ function drawSeqTop() {
 	bs.innerHTML = '';
 	if (seq.bl) bs.appendChild(valueRow({ label: 'Opacity (%)', lo: 0, hi: 100, unit: 100, digits: 0, bend: 1 }, () => seq.bs, v => { seq.bs = v; seqSend(['bs']); }));
 	gId('seqUnits').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.u === 'merge' ? seqMerge : +x.dataset.u === seqUnit));
-	gId('seqRn').checked = !!seq.rn; gId('seqNr').checked = !!seq.nr; gId('seqNrRow').hidden = !seq.rn; gId('seqNrRow').style.display = seq.rn ? '' : 'none';
 	gId('seqHint').textContent = seqPick ? 'Drag a picked block to move it, its white ends to crop it. Tap others to pick them too.' : seqMerge ? 'Tap a square to merge the steps in it.' : 'Tap a square, drag along a row to hold. Long press a block to move or crop it.';
 	const nav = gId('seqIn'), last = Math.ceil(seqCells() / SEQ_PAGE) - 1;
 	nav.querySelector('[data-a=prev]').disabled = seqPage <= 0; nav.querySelector('[data-a=next]').disabled = seqPage >= last;
@@ -4516,10 +4546,18 @@ function drawSeqGrid() {
 	box.innerHTML = '';
 	drawSeqMap(from, span);
 	let last = '';
-	seqKeys().forEach(l => {
+	seqLanes().forEach((l, k, lanes) => {
 		const at = LSSeq.rowHost(l);
-		if (at !== last) { last = at; box.appendChild(el('div', 'mut', esc(hostName(at)))); }
+		if (at !== last && !seq.rn) { last = at; box.appendChild(el('div', 'mut', esc(hostName(at)))); }
 		const row = el('div', 'sqrow', `<span>${esc(seqWide ? LSSeq.rowName(l) : l)}</span>`), cells = el('div', 'sqcells');
+		if (seq.rn) {
+			row.firstChild.textContent = k ? 'Another' : 'Any layer';
+			if (k === lanes.length - 1 && k < seqKeys().length - 1) { // for more than one at the same time
+				const more = el('button', '', (k ? 'Another' : 'Any layer') + '<span class="mut">+ Row</span>');
+				more.setAttribute('aria-label', 'Add a row, for several layers at once'); more.onclick = () => { seqLaneN = lanes.length + 1; drawSeqGrid(); };
+				row.firstChild.replaceWith(more);
+			}
+		}
 		cells.dataset.l = l; cells.style.gridTemplateColumns = `repeat(${cnt}, minmax(0, 1fr))`;
 		for (let i = 0; i < cnt; i++) { const x = el('i', (from + i * seqUnit) % (seqUnit < T ? T : 4 * T) === 0 ? 'beat' : ''); x.dataset.s = from + i * seqUnit; if (seqPick && seqPick.has(l + '\n' + x.dataset.s) && !seqAt(l, +x.dataset.s)) x.classList.add('picked'); cells.appendChild(x); }
 		seqBlocks(l).forEach(q => {
@@ -4532,6 +4570,7 @@ function drawSeqGrid() {
 				if (seqPick.size === 1) { b.classList.add('one'); if (q.s >= from) b.appendChild(el('u', 'h0')); if (q.s + q.len <= from + span) b.appendChild(el('u', 'h1')); }
 				if (seqDrag && seqDrag.say && seqDrag.lead === l + '\n' + q.s) b.appendChild(el('s', '', seqDrag.say));
 			}
+			if (seq.rn && e - a >= seqUnit) b.insertAdjacentHTML('beforeend', seqDie([5, 3, 2, 4][Math.floor(q.s / seqUnit + k) % 4]));
 			if (LSSeq.hasWay(q.k) && e - a >= seqUnit) b.appendChild(el('em', '', SEQ_ARROWS[q.d || 0]));
 			cells.appendChild(b);
 		});
@@ -4539,7 +4578,7 @@ function drawSeqGrid() {
 	});
 }
 function drawSeqMap(from, span) {
-	const box = gId('seqMap'), all = seq.n * LSSeq.TICKS, names = seqKeys(), h = Math.max(4, Math.min(12, 40 / names.length));
+	const box = gId('seqMap'), all = seq.n * LSSeq.TICKS, names = seqLanes(), h = Math.max(4, Math.min(12, 40 / names.length));
 	box.innerHTML = '';
 	box.style.height = h * names.length + 8 + 'px';
 	for (let i = 1; i < seq.n; i++) { const u = el('u'); u.style.left = i / seq.n * 100 + '%'; box.appendChild(u); }
@@ -4555,12 +4594,12 @@ let seqPick = null;
 // steps back: the blocks and beats as they were before each change (seqSend notes it), of the sequence that is open; its key: another one starts anew
 let seqHist = { key: '', kept: '', was: [], at: 0 };
 const SEQ_UNDO = 40, SEQ_SAME_MS = 500; // new colors closer than this are one change, as under a slider
-const seqShape = () => JSON.stringify([seq.n, seq.rows.filter(r => r.b.length)]);
+const seqShape = () => JSON.stringify([seq.n, seq.rows.filter(r => r.b.length), seq.rn, seq.nr]);
 function seqNote() {
 	const key = cur + '|' + seqI + '|' + seqWide, now = seqShape(), t = performance.now(), h = seqHist;
 	if (h.key !== key) { seqHist = { key, kept: now, was: [], at: 0 }; return; }
 	if (h.kept === now) return;
-	const where = x => JSON.stringify(JSON.parse(x)[1].map(r => [r.l, r.b.map(q => [q.s, q.len])]));
+	const where = x => JSON.stringify(JSON.parse(x).slice(2)) + JSON.stringify(JSON.parse(x)[1].map(r => [r.l, r.b.map(q => [q.s, q.len])]));
 	if (t - h.at > SEQ_SAME_MS || where(now) !== where(h.kept)) { h.was.push(h.kept); if (h.was.length > SEQ_UNDO) h.was.shift(); }
 	h.kept = now; h.at = t;
 	seqBack();
@@ -4569,8 +4608,8 @@ function seqBack() { document.querySelectorAll('#seqIn .undo').forEach(b => { b.
 function seqUndo() {
 	const w = seqHist.was.pop();
 	if (!w) return;
-	const [n, rows] = JSON.parse(w), beats = n !== seq.n;
-	seq.n = n; seq.rows = rows; seqHist.kept = w; seqHist.at = 0; seqPat = '';
+	const [n, rows, rn, nr] = JSON.parse(w), beats = n !== seq.n || rn !== seq.rn || nr !== seq.nr;
+	seq.n = n; seq.rows = rows; seq.rn = rn; seq.nr = nr; seqHist.kept = w; seqHist.at = 0; seqPat = '';
 	if (seqPick) seqPick.clear();
 	seqRows();
 	if (beats) seqSend(); else pickSent();
@@ -4607,7 +4646,7 @@ function drawSeqPick() {
 	btn('Copy', () => { // after the last one, whole beats later
 		const ends = some.map(([l, s]) => seqPick.get(l + '\n' + s)), a = Math.min(...some.map(p => p[1])), b = Math.max(...ends), by = Math.ceil((b - a) / T) * T, was = seq.rows;
 		if (b + by > total) { toast('There is no room after them. Add beats to the loop, or move them first'); return; }
-		const m = LSSeq.moved(seq.rows, seqKeys(), some, by, 0, total, true);
+		const m = LSSeq.moved(seq.rows, seqLanes(), some, by, 0, total, true);
 		seq.rows = m.rows;
 		if (tooMany()) { seq.rows = was; return; }
 		pickSet(m.picks); pickSent(); seqGo(Math.floor((a + by) / (SEQ_PAGE * seqUnit)));
@@ -4681,7 +4720,7 @@ function bindSeqGrid() {
 		seq.rows = JSON.parse(d.base);
 		if (d.how === 'move') {
 			const first = d.picks.find(p => p[0] === d.l && d.t >= p[1] && d.t < p[1] + seqBlocks(p[0]).find(q => q.s === p[1]).len) || d.picks[0], i = d.picks.indexOf(first);
-			const to = Math.round((first[1] + by) / seqUnit) * seqUnit - first[1], names = seqKeys(), m = LSSeq.moved(seq.rows, names, d.picks, to, rowAt(d.py) - d.row, end);
+			const to = Math.round((first[1] + by) / seqUnit) * seqUnit - first[1], names = seqLanes(), m = LSSeq.moved(seq.rows, names, d.picks, to, rowAt(d.py) - d.row, end);
 			const order = names.flatMap(l => d.picks.filter(p => p[0] === l).sort((x, y) => x[1] - y[1])), at = m.picks[order.indexOf(d.picks[i])];
 			seq.rows = m.rows; pickSet(m.picks);
 			d.lead = at.join('\n'); d.say = spot(at[1]);
