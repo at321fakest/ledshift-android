@@ -271,6 +271,8 @@ body.lights.full main { flex: 0 0 auto; height: var(--dh, 55vh); }
 .step .modes button.on { background: var(--line); }
 .step { border: 1px solid var(--line); border-radius: 12px; background: var(--s2); }
 .step.open { border-color: var(--tx); }
+.steps.moving > .step { transition: transform .15s; } .steps.moving > .step.held { transition: none; position: relative; z-index: 2; background: var(--s2) !important; border-color: var(--acc); box-shadow: 0 6px 20px #000c; }
+.shead { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .shead { display: flex; width: 100%; align-items: center; gap: 10px; min-height: 52px; padding: 6px 12px; border: 0; background: none; text-align: left; }
 .shead .mut { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .step input[type=range]::-webkit-slider-runnable-track { background-color: var(--line); }
@@ -577,7 +579,7 @@ async function fetchJson(host, path, opt = {}) {
 	try {
 		const r = await fetch(url(host, path), { ...opt, signal: ac.signal });
 		if (!r.ok) throw new Error('HTTP ' + r.status);
-		return await r.json();
+		return LSUI.readJson(await r.text(), path);
 	} finally { clearTimeout(t); }
 }
 function postJson(host, path, obj) {
@@ -3082,6 +3084,44 @@ function drawDriver(cv, d, gate) {
 	};
 	requestAnimationFrame(tick);
 }
+/*
+	A long press on the head of a step picks it up, then it is dragged to another place in box, among the rows from lo to hi (by number).
+	done(to) gets its new place. stuck: what to say when there is no other place for it.
+*/
+const HOLD_MS = 400, HOLD_PX = 10;
+function holdMove(head, row, i, lo, hi, done, stuck) {
+	let held = 0, on = false, x0 = 0, y0 = 0, to = i, rects = null, late = 0;
+	const rows = () => [...row.parentNode.children];
+	const lift = id => {
+		held = 0; on = rowDrag = true; to = i;
+		try { head.setPointerCapture(id); navigator.vibrate(20); } catch (e) {}
+		rects = rows().map(r => r.getBoundingClientRect());
+		row.parentNode.classList.add('moving'); row.classList.add('held');
+	};
+	const end = go => {
+		clearTimeout(held); held = 0;
+		if (!on) return;
+		on = rowDrag = false; late = performance.now();
+		row.parentNode.classList.remove('moving'); row.classList.remove('held');
+		rows().forEach(r => { r.style.transform = ''; });
+		if (go && to !== i) done(to);
+	};
+	head.onpointerdown = e => { if (e.button > 0 || on) return; clearTimeout(held); x0 = e.clientX; y0 = e.clientY; const id = e.pointerId; held = setTimeout(() => { if (!row.isConnected) return; if (lo === hi) { held = 0; late = performance.now() + 1e4; toast(stuck); return; } lift(id); }, HOLD_MS); };
+	head.onpointermove = e => {
+		if (held && Math.hypot(e.clientX - x0, e.clientY - y0) > HOLD_PX) { clearTimeout(held); held = 0; }
+		if (!on) return;
+		const mine = rects[i], dy = Math.max(rects[lo].top - mine.top, Math.min(rects[hi].bottom - mine.bottom, e.clientY - y0)), gap = mine.height + (rects.length > 1 ? rects[1].top - rects[0].bottom : 0), mid = r => (r.top + r.bottom) / 2;
+		to = i;
+		while (to < hi && mine.bottom + dy > mid(rects[to + 1])) to++;
+		while (to > lo && mine.top + dy < mid(rects[to - 1])) to--;
+		rows().forEach((r, j) => { r.style.transform = j === i ? `translateY(${dy}px)` : j > i && j <= to ? `translateY(${-gap}px)` : j < i && j >= to ? `translateY(${gap}px)` : ''; });
+	};
+	head.onpointerup = () => { end(true); if (late > performance.now()) late = performance.now(); };
+	head.onpointercancel = () => end(false);
+	head.oncontextmenu = e => e.preventDefault(); // the long press is taken
+	head.addEventListener('touchmove', e => { if (on) e.preventDefault(); }, { passive: false }); // the page stays where it is
+	head.addEventListener('click', e => { if (on || performance.now() - late < 300) { e.stopImmediatePropagation(); e.preventDefault(); } }, true); // the end of the press is no tap
+}
 // one step as a row that unfolds; list = the steps it is in (the layer's or a group's), key = their owner in openSteps
 function stepRow(L, list, step, key) {
 	const g = L.g, d = LSStack.TYPES[step.t], i = list.indexOf(step), isCol = LSStack.isCol(step), names = isCol ? LSStack.COLOUR_BLENDS : LSStack.BLENDS, now = openSteps.get(key);
@@ -3093,6 +3133,12 @@ function stepRow(L, list, step, key) {
 	head.setAttribute('aria-expanded', open);
 	head.onclick = () => { if (open) openSteps.delete(key); else openSteps.set(key, step); updLayers(); };
 	row.appendChild(head);
+	// brightness steps come first, then colors: each moves among its own kind
+	const moves = x => !!x && (isCol ? LSStack.isCol(x) : isVal(step) && isVal(x));
+	let lo = i, hi = i;
+	while (moves(list[lo - 1])) lo--;
+	while (moves(list[hi + 1])) hi++;
+	holdMove(head, row, i, lo, hi, to => { list.splice(to, 0, list.splice(i, 1)[0]); setSteps(g.id, L.steps); updLayers(); }, list.length < 2 ? 'This is the only step' : step.t === 'effect' ? 'The effect is always first' : isCol ? 'Color stays below the brightness steps' : isVal(step) ? 'It stays above Color, and below an effect' : 'It is always last');
 	if (!open) return row;
 	const body = step.t === 'effect' ? effectBody(g) : el('div', 'sbody'), changed = () => setSteps(g.id, L.steps);
 	if (isCol) body.appendChild(palButton(step.pal >= 0 ? step.pal : g.pal, g, () => openStepPal(L, step), step.pal >= 0 ? '' : 'Layer gradient · '));
@@ -3157,7 +3203,6 @@ function stepRow(L, list, step, key) {
 		requestAnimationFrame(() => drawCurve(cb.firstChild, step.curve, step.s.join));
 	}
 	const btns = el('div', 'pairbtns'), btn = (n, fn, off) => { const b = el('button', '', n); b.disabled = !!off; b.onclick = fn; btns.appendChild(b); };
-	const moves = x => !!x && (isCol ? LSStack.isCol(x) : isVal(x)); // it can trade places with these
 	if (isVal(step) || (isCol && list.filter(LSStack.isCol).length > 1)) {
 		const swap = j => { list[i] = list[j]; list[j] = step; changed(); };
 		btn('↑ Earlier', () => swap(i - 1), !moves(list[i - 1]));
@@ -5506,7 +5551,7 @@ function updSettings() {
 		lg.lastChild.style.marginTop = '6px';
 		const row = gradRow(), mine = ui.logoGrad && ui.logoGrad.n;
 		if (ui.accent === 'grad' && ui.grad) row.appendChild(gradBtn({ n: 'Same as accent', stops: ui.grad.stops }, !mine, () => keep({ logoGrad: null })));
-		Object.values(LSUI.LOGO_GRADS).concat(pgrads.filter(p => !Object.values(LSUI.LOGO_GRADS).some(g => g.n === p.n))).forEach(gr => row.appendChild(gradBtn(gr, mine === gr.n || (!mine && ui.accent !== 'grad' && gr.n === 'Hologram'), () => keep({ logoGrad: gr }))));
+		Object.values(LSUI.LOGO_GRADS).concat(pgrads.filter(p => !Object.values(LSUI.LOGO_GRADS).some(g => g.n === p.n))).forEach(gr => row.appendChild(gradBtn(gr, mine === gr.n || (!mine && ui.accent !== 'grad' && gr.n === 'Prismatic'), () => keep({ logoGrad: gr }))));
 		lg.appendChild(row);
 	}
 	box.appendChild(lg);

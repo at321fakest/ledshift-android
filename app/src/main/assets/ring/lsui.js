@@ -43,7 +43,7 @@
 	const GCHIPS = { pill: 'Pill', strip: 'Strip', swatch: 'Swatch', list: 'List', tile: 'Tiles', wide: 'Wide', full: 'Filled' };
 	// built-in logo gradients (the controller's palettes can be picked too)
 	const LOGO_GRADS = {
-		hologram: { n: 'Hologram', stops: [[0, '#FF6EC7'], [51, '#7B68EE'], [102, '#00CED1'], [153, '#98FB98'], [204, '#FFB6C1'], [255, '#DDA0DD']] },
+		prismatic: { n: 'Prismatic', stops: [[0, '#FF6EC7'], [51, '#7B68EE'], [102, '#00CED1'], [153, '#98FB98'], [204, '#FFB6C1'], [255, '#DDA0DD']] },
 		aurora: { n: 'Aurora', stops: [[0, '#6EF2C3'], [128, '#58A6FF'], [255, '#B97CFF']] },
 		sunrise: { n: 'Sunrise', stops: [[0, '#FFD36E'], [128, '#FF7A5C'], [255, '#FF4FA3']] },
 		ice: { n: 'Ice', stops: [[0, '#E8F6FF'], [128, '#7FD4FF'], [255, '#5B7CFF']] },
@@ -60,8 +60,8 @@
 		const loop = stops.map(([p, c]) => c + ' ' + (p / 5.1).toFixed(1) + '%').concat(stops.slice().reverse().map(([p, c]) => c + ' ' + (100 - p / 5.1).toFixed(1) + '%'));
 		return `background:linear-gradient(90deg,${loop.join(',')}) 0 0/200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:ls-logo ${secs}s linear infinite`;
 	}
-	// gradient the logo uses: its own pick, else the gradient accent, else Hologram
-	function logoGrad(s) { return (s.logoGrad && s.logoGrad.stops) || (s.accent === 'grad' && s.grad && s.grad.stops) || LOGO_GRADS.hologram.stops; }
+	// gradient the logo uses: its own pick, else the gradient accent, else Prismatic
+	function logoGrad(s) { return (s.logoGrad && s.logoGrad.stops) || (s.accent === 'grad' && s.grad && s.grad.stops) || LOGO_GRADS.prismatic.stops; }
 	// inline styles for the logo under settings s: [LED part, SHIFT part, the whole logo]
 	function logoStyle(s) {
 		const t = THEMES[s.theme] || THEMES.graphite, acc = s.accent === 'grad' && s.grad ? s.grad.stops[0][1] : ACCENTS[s.accent] || ACCENTS.amber;
@@ -76,6 +76,20 @@
 	}
 
 
+	/*
+		Gradients that have another name now. They are known by name in files and on this phone, so the old name is read as the new one: newNames(text)
+		for JSON text (the names of layers and looks, "n", stay), readJson(text, path) for a file of a controller, WLED's own answers and presets left alone.
+	*/
+	const RENAMED = { Hologram: 'Prismatic' };
+	function newNames(text) {
+		Object.keys(RENAMED).forEach(k => { if (text.includes(k)) text = text.replace(new RegExp('("n":\\s*)?"' + k + '"', 'g'), (m, n) => n ? m : '"' + RENAMED[k] + '"'); });
+		return text;
+	}
+	const readJson = (text, path) => JSON.parse(/^\/(json|presets)/.test(path) ? text : newNames(text));
+	if (root.localStorage) try {
+		Object.keys(localStorage).filter(k => /^ls/.test(k)).forEach(k => { const v = localStorage.getItem(k), to = RENAMED[v] || newNames(v); if (to !== v) localStorage.setItem(k, to); });
+	} catch (e) {}
+
 	function get() {
 		let s = {};
 		try { s = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
@@ -83,11 +97,12 @@
 		if (!s.pix) { try { const p = localStorage.getItem('lsmap-pix'); if (p) s.pix = p; else delete s.pix; } catch (e) {} }
 		s = Object.assign({}, DEFAULTS, holoLogo(s));
 		if (s.logo === 'fade') s.logo = 'whitegrad'; // a style of earlier versions, white half way into the S
+		['grad', 'logoGrad'].forEach(k => { if (s[k] && RENAMED[s[k].n]) s[k] = Object.assign({}, s[k], { n: RENAMED[s[k].n] }); });
 		return s;
 	}
-	// settings from before the logo moved: it starts in Hologram, whatever still one was picked (launcher.html does the same)
+	// settings from before the logo moved: it starts in Prismatic, whatever still one was picked (launcher.html does the same)
 	function holoLogo(s) {
-		return s.logoMove != null ? s : Object.assign({}, s, { logoGrad: LOGO_GRADS.hologram, logo: !s.logo || s.logo === 'accent' || s.logo === 'white' ? 'whitegrad' : s.logo });
+		return s.logoMove != null ? s : Object.assign({}, s, { logoGrad: LOGO_GRADS.prismatic, logo: !s.logo || s.logo === 'accent' || s.logo === 'white' ? 'whitegrad' : s.logo });
 	}
 
 	function apply(s) {
@@ -703,6 +718,6 @@ ${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; p
 		document.head.appendChild(st);
 	}
 
-	root.LSUI = { dropMenu, VIZ, viz, fadePic, FADE_LEDS, navMore, NAV_NODES, NAV_SCHED, samePal, isHost, loadHosts, saveHosts, STEPS, isSteps, stepsOf, spread, tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, LOGO_MOVES, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, pickedGroups, selectMsg, groupButton };
+	root.LSUI = { newNames, readJson, dropMenu, VIZ, viz, fadePic, FADE_LEDS, navMore, NAV_NODES, NAV_SCHED, samePal, isHost, loadHosts, saveHosts, STEPS, isSteps, stepsOf, spread, tidyPals, sortPals, LAYOUT_PS, MASK_BLENDS, MASK_WHITE, TEMP, isTemp, noTemp, sameLeds, isMask, maskOf, upload, THEMES, ACCENTS, LOGOS, LOGO_MOVES, GCHIPS, CORNERS, BORDERS, TEXTS, FONTS, LOGO_GRADS, gradCss, logoGrad, logoStyle, get, set, apply, load, gateSliders, segName, groupsOf, activeGroup, pickedGroups, selectMsg, groupButton };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

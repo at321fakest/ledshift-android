@@ -272,7 +272,7 @@
 		const r = await fetch(base + '/' + FILE, { cache: 'no-store' });
 		if (r.status === 404) return [];
 		if (!r.ok) throw new Error('HTTP ' + r.status);
-		return read(await r.json());
+		return read(LSUI.readJson(await r.text(), '/' + FILE));
 	}
 	function save(base, songs) {
 		if (size(songs) > MAX_BYTES) return Promise.reject(new Error('full'));
