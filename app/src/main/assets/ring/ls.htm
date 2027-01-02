@@ -4340,7 +4340,7 @@ function bindFx() {
 */
 // seqAll: all sequences of the controller (LSSeq.read), the first lowest; seq: number seqI of them, the one that is edited
 let seqAll = null, seqI = 0, seq = null, seqGrad = -1, seqUnit = LSSeq.TICKS, seqMerge = false, seqBrush = { k: 0, d: 0, c: 0xFFFFFF }, seqPat = '', seqPage = 0, seqLive = null, seqDrag = null;
-const SEQ_COLORS = [0xFFFFFF, 0xFF2A3C, 0xFF9A1F, 0x18C8FF, 0x8A3CFF], SEQ_PAGE = 8, SEQ_DRAG_PX = 10, SEQ_DIM = 0.2, SEQ_FIRE = 0xFF6A00, SEQ_ARROWS = ['→', '←', '↔', '→←'], SEQ_OWN_BG = 'linear-gradient(135deg, #7a3a86, #b8903a)';
+const SEQ_COLORS = [0xFFFFFF, 0xFF2A3C, 0xFF9A1F, 0x18C8FF, 0x8A3CFF], SEQ_PAGE = 8, SEQ_DRAG_PX = 10, SEQ_FIRE = 0xFF6A00, SEQ_ARROWS = ['→', '←', '↔', '→←'], SEQ_OWN_BG = 'linear-gradient(135deg, #7a3a86, #b8903a)';
 const hasSeq = c => !!(c && c.info && c.info.ls && c.info.ls.seq);
 const seqOf = s => LSSeq.isEmpty(s.ls && s.ls.sq) ? { on: 0 } : LSSeq.write(LSSeq.read(s.ls.sq));
 const cssHex = c => '#' + c.toString(16).padStart(6, '0');
@@ -4708,7 +4708,7 @@ function seqBlockBg(q, l) {
 const STRIP_LEDS = 13, STRIP_MS = 45;
 function seqStrips(list) {
 	const S = LSSeq, still = reducedMotion(), s = Object.assign(S.read({}), { on: true, bpm: 60, n: 2, am: 0, ho: 0.8, de: 0.6, sr: 4, tl: 0.5, ks: 2.5, ka: 0.5, bz: 0.9, bc: 1, xa: 0.35, sf: 0.02 });
-	s.rows = list.filter(([k]) => k !== S.OWN).map(([k]) => ({ l: 'k' + k, b: [{ s: 0, len: k === S.SPARKLE || k === S.BURST ? 32 : k === S.WIPE || k === S.COMET || k === S.FIRE ? 20 : 16, k: k === S.FIRE ? S.COMET : k, d: 0, c: 0xFFFFFF }] }));
+	s.rows = list.map(([k]) => ({ l: 'k' + k, b: [{ s: 0, len: k === S.SPARKLE || k === S.BURST ? 32 : k === S.WIPE || k === S.COMET || k === S.FIRE ? 20 : 16, k: k === S.FIRE ? S.COMET : k, d: 0, c: 0xFFFFFF }] }));
 	let last = 0;
 	const draw = t => {
 		if (!list[0][1].isConnected) return;
@@ -4722,7 +4722,7 @@ function seqStrips(list) {
 			if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } else x.clearRect(0, 0, w, h);
 			const st = of('k' + k)[0], gap = w / STRIP_LEDS;
 			for (let i = 0; i < STRIP_LEDS; i++) {
-				const m = k === S.OWN ? 0.15 + 0.85 * Math.pow(0.5 + 0.5 * Math.sin(i * 0.8 - at * 4), 2) : st ? Math.min(1, S.led(st[0], st[1], i, STRIP_LEDS).b[0] / 255) : 0;
+				const m = st ? Math.min(1, S.led(st[0], st[1], i, STRIP_LEDS).b[0] / 255) : 0;
 				x.fillStyle = css(LSIcon.prism((r.left + (i + 0.5) * r.width / STRIP_LEDS) / innerWidth).map(v => Math.round(38 + (v - 38) * m)));
 				x.beginPath(); x.arc((i + 0.5) * gap, h / 2, Math.min(gap * 0.4, h / 2), 0, 7); x.fill();
 			}
@@ -5177,9 +5177,9 @@ function drawSeqBrush() {
 		drawSeqBrush(); drawSeqVals(); seqApply('kc');
 	};
 	const strips = [];
-	[LSSeq.SOLID, LSSeq.SCATTER].concat(LSSeq.KINDS.map((n, k) => k).filter(k => k !== LSSeq.SOLID && k !== LSSeq.SCATTER)).forEach(k => {
+	[LSSeq.SOLID, LSSeq.SCATTER].concat(LSSeq.KINDS.map((n, k) => k).filter(k => k !== LSSeq.SOLID && k !== LSSeq.SCATTER && k !== LSSeq.OWN)).forEach(k => {
 		const n = LSSeq.KINDS[k];
-		if (k === LSSeq.FIRE || k === LSSeq.DARK) return; // Fire is a switch of Comet; Dark only plays in sequences saved with it
+		if (k === LSSeq.FIRE || k === LSSeq.DARK) return; // Fire is a switch of Comet; Dark, like Own effect, only plays in sequences saved with it
 		const b = el('button', k === seqBrush.k || (k === LSSeq.COMET && flies) ? 'on' : '', `<ls-i n="${SEQ_ICONS[k]}"></ls-i><canvas aria-hidden="true"></canvas><span>${n}</span>`);
 		strips.push([k, b.querySelector('canvas')]);
 		b.onclick = () => {
@@ -5187,7 +5187,6 @@ function drawSeqBrush() {
 			let col = seqBrush.c;
 			if (col === LSSeq.LAYER && k < LSSeq.WIPE) col = 0xFFFFFF;
 			seqBrush = { k, d: seqBrush.d, c: col };
-			if (k === LSSeq.OWN) seqOwnDim();
 			if (k === LSSeq.BURST) seqBoom();
 			if (k === LSSeq.SCATTER && (seqWide ? seqHosts() : [cur]).some(h => ctl[h].info.ls.seq < 4)) toast('Scatter needs the new LEDshift firmware', true);
 			drawSeqBrush(); drawSeqVals(); seqApply(seqBrush.c !== col ? 'kc' : 'k');
@@ -5210,13 +5209,12 @@ function drawSeqBrush() {
 	}
 	const solids = [0xFFFFFF].concat(gradColors(seqGrad, SEQ_COLORS.length - 1) || SEQ_COLORS.slice(1)); // white and colors of the gradient next to them
 	solids.forEach(c => { const b = el('button', c === seqBrush.c ? 'on' : ''); b.style.background = cssHex(c); b.setAttribute('aria-label', 'Color ' + cssHex(c)); b.onclick = () => pick(c); cols.appendChild(b); });
-	if (seqBrush.k >= LSSeq.WIPE && seqBrush.k !== LSSeq.FIRE) { // the layer itself as the paint
+	if (seqBrush.c === LSSeq.LAYER) { // the layer itself as the paint, in sequences saved with it
 		const b = el('button', seqBrush.c === LSSeq.LAYER ? 'on' : ''); 
 		// a band for each layer, in its own gradient
 		const all = seqKeys(), h = 100 / all.length;
 		b.style.background = all.map((l, i) => { const g = seqOwnBg(l); return `${/gradient/.test(g) ? g : `linear-gradient(${g},${g})`} 0 ${all.length > 1 ? i / (all.length - 1) * 100 : 0}%/100% ${h + 1}% no-repeat`; }).join(',');
 		b.setAttribute('aria-label', 'The layer\'s own effect');
-		b.onclick = () => { seqOwnDim(); pick(LSSeq.LAYER); };
 		cols.appendChild(b);
 	}
 	gb.style.background = palGradient(seqGrad) || 'var(--s2)';
@@ -5240,11 +5238,6 @@ function seqBoom() {
 	if (seq.de < 0.3) { seq.de = 0.6; keys.push('de'); }
 	if (keys.length) seqSend(keys);
 }
-// a beat that shows the layer's own effect needs a layer that is dim between beats
-function seqOwnDim() {
-	if (LSSeq.onTop(seq)) toast('The layers are always at full with ' + LSSeq.BLENDS[seq.bl] + '. Pick Replace to see their own effect on the beat');
-	else if (seq.am > 0.9) { seq.am = SEQ_DIM; seqSend(['am']); drawSeqVals(); toast('The layers are dimmed between beats, so their own effect stands out'); }
-}
 function drawSeqVals() {
 	const box = gId('seqVals'), used = (...ks) => ks.includes(seqBrush.k) || seq.rows.some(r => r.b.some(q => ks.includes(q.k)));
 	box.innerHTML = '';
@@ -5253,7 +5246,7 @@ function drawSeqVals() {
 	const perSec = () => `${+Math.min(15, Math.round(seq.sr) * seq.bpm / 60).toFixed(1)} flashes a second`;
 	const own = [[[LSSeq.SCATTER], [['xa', 'Amount (%)', 100, 0, 2], ['xs', 'Dot size (LEDs)', 1, 0, 2], ['xt', 'Spread (sec)', 1, 2, 2], ['xb', 'Var. brightness (%)', 100, 0, 1]]], [[LSSeq.STROBE], [['sr', 'Flashes a beat', 1, 0, 1]]], [[LSSeq.COMET, LSSeq.FIRE], [['tl', 'Tail (%)', 100, 0, 1]]], [[LSSeq.SPARKLE], [['ks', 'Sparkle speed', 1, 1, 2], ['ka', 'Sparkle amount (%)', 100, 0, 2]]], [[LSSeq.BURST], [['bz', 'Explosion size (%)', 100, 0, 2], ['bc', 'Explosions', 1, 0, 1]]]];
 	const mine = own.filter(([ks]) => ks.includes(seqBrush.k)), rest = own.filter(([ks]) => !ks.includes(seqBrush.k) && used(...ks)), flat = l => [].concat(...l.map(([ks, x]) => ks[0] === LSSeq.SCATTER && !ks.includes(seqBrush.k) ? x.map(q => [q[0], 'Scatter ' + q[1].toLowerCase().replace('leds', 'LEDs')].concat(q.slice(2))) : x)); // those of the kind that is chosen come first
-	const list = flat(mine).concat([['bpm', 'BPM', 1, 0, 1], ['at', 'Attack (sec)', 1, 2, 2], ['vt', 'Var. attack (%)', 100, 0, 1], ['ho', 'Hold (%)', 100, 0, 1], ['de', 'Decay (sec)', 1, 2, 2], ['va', 'Var. decay (%)', 100, 0, 1], ['ns', 'Noise scale (LEDs)', 1, 0, 2], ['nc', 'Noise contrast', 1, 2, 2]], LSSeq.onTop(seq) ? [] : [['am', 'Layers (%)', 100, 0, 1]], flat(rest)), rowOf = key => {
+	const list = flat(mine).concat([['bpm', 'BPM', 1, 0, 1], ['at', 'Attack (sec)', 1, 2, 2], ['vt', 'Var. attack (%)', 100, 0, 1], ['ho', 'Hold (%)', 100, 0, 1], ['de', 'Decay (sec)', 1, 2, 2], ['va', 'Var. decay (%)', 100, 0, 1], ['ns', 'Noise scale (LEDs)', 1, 0, 2], ['nc', 'Noise contrast', 1, 2, 2]], LSSeq.onTop(seq) || seq.am >= 1 ? [] : [['am', 'Layers (%)', 100, 0, 1]], flat(rest)), rowOf = key => {
 		const [k, label, unit, digits, bend] = list.find(x => x[0] === key), [lo, hi] = LSSeq.RANGE[k], r = valueRow({ label, lo: lo * unit, hi: hi * unit, unit, digits, bend }, () => seq[k], v => { seq[k] = k === 'bc' || k === 'sr' || k === 'xs' ? Math.round(v) : v; if (k === 'va' || k === 'vt') noisy();
 			if (k === 'vt' && v > 0 && seq.at < 0.1) { seq.at = 0.3; seqSend(['at', 'vt']); const a = [...box.children].find(x => x.dataset.k === 'at'); if (a) a.replaceWith(rowOf('at')); return; } // without an attack there is nothing to vary
 			seqSend([k]); if (k === 'bpm') drawSeqBpm(); if (hz && (k === 'sr' || k === 'bpm')) hz.textContent = perSec(); });

@@ -46,7 +46,7 @@
 		sqxs: { n: 'Scatter size (LEDs)', lo: 1, hi: 30, unit: 1, digits: 0, all: true, sq: 'xs' },
 		sqxt: { n: 'Scatter spread (sec)', lo: 0, hi: 3, unit: 1, digits: 2, all: true, sq: 'xt' },
 		sqbs: { n: 'Blend opacity', lo: 0, hi: 1, unit: 100, digits: 0, all: true, sq: 'bs' },
-		sqam: { n: 'Layers between beats', lo: 0, hi: 1, unit: 100, digits: 0, all: true, sq: 'am' },
+		sqam: { n: 'Layers between beats', lo: 0, hi: 1, unit: 100, digits: 0, all: true, sq: 'am', old: true }, // no longer offered
 		// painting on a live preview (LSLive.paint): pt is its setting
 		ptfa: { n: 'Paint fade (sec)', lo: 0, hi: 10, unit: 1, digits: 1, all: true, pt: 'fa' },
 		ptsp: { n: 'Paint spread', lo: 0, hi: 1, unit: 100, digits: 0, all: true, pt: 'sp' },

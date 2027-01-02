@@ -2854,7 +2854,7 @@ function pickItems(w, place, at) {
 		g = 'All lights';
 		['bri', 'power', 'opacity', 'pal', 'tm'].forEach(a => { if (btn || !A[a].sw) line(LSPlay.mapAim(h, '*', a)); });
 		g = 'Sequence settings';
-		if (hosts.some(x => conns[x] && !LSSeq.isEmpty(seqOf(conns[x])))) Object.keys(A).filter(a => A[a].sq && (btn || !A[a].sw)).forEach(a => line(LSPlay.mapAim(h, '*', a)));
+		if (hosts.some(x => conns[x] && !LSSeq.isEmpty(seqOf(conns[x])))) Object.keys(A).filter(a => A[a].sq && (btn || !A[a].sw) && (!A[a].old || (w.maps || []).some(m => m.a === a))).forEach(a => line(LSPlay.mapAim(h, '*', a)));
 		g = 'Paint';
 		if (hosts.some(x => st(x) && st(x).pt)) ['ptfa', 'ptde', 'ptva', 'ptvb'].concat(hosts.some(x => st(x) && st(x).pt && st(x).pt.at != null) ? ['ptat', 'ptvt', 'ptns', 'ptnc'] : [], [ 'ptsp', 'ptcy', 'ptwh', 'ptwf', 'ptrn', 'ptrs', 'ptrr']).forEach(a => line(LSPlay.mapAim(h, '*', a)));
 		g = 'More';
