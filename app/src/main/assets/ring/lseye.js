@@ -20,11 +20,7 @@
 	'use strict';
 	const PLAIN = 'lpts', KEY = 'ls-mix', HOLD_MS = 450, LOOK_MS = 1500;
 	const PARTS = { p: 'Play', t: 'Timeline', s: 'Sequence', l: 'Layers' };
-	const ICONS = {
-		l: '<path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5"/>', p: '<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="14" cy="10" r="2.5"/><path d="M14 3v18M3 10h18" opacity=".4"/>',
-		t: '<rect x="3" y="4.5" width="9" height="4" rx="1.5"/><rect x="8" y="10" width="11" height="4" rx="1.5"/><rect x="5" y="15.5" width="7" height="4" rx="1.5"/>',
-		s: '<rect x="3" y="3" width="5" height="5" rx="1.5"/><rect x="9.500" y="9.500" width="5" height="5" rx="1.5"/><rect x="16" y="16" width="5" height="5" rx="1.5"/>'
-	};
+	const ICONS = { l: 'layers', p: 'play', t: 'time', s: 'seq' };
 	const okOrder = o => typeof o === 'string' && o.length === 4 && [...PLAIN].every(k => o.includes(k));
 	// a mix from a state, whole and in the same form
 	function read(m) {
@@ -204,7 +200,7 @@
 		box._view = view(box, list, { part, wet: true, tall: SMALL });
 		box.dataset.lay = ''; box.onclick = () => { if (!pop) open1.f = true; dispatchEvent(new Event('ls-eye')); };
 		const b = box.appendChild(mk('button', 'lvback'));
-		b.innerHTML = '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3" stroke-dasharray="2.500 3"/><circle cx="12" cy="12" r="4.500"/></svg>';
+		b.innerHTML = '<ls-i n="back"></ls-i>';
 		b.setAttribute('aria-label', 'Put the rings in the background'); b.title = 'Background';
 		b.onclick = e => { e.stopPropagation(); vizTo('back', hosts); };
 		smalls.add(box);
@@ -213,7 +209,7 @@
 	const bars = new Set();
 	const BAR_PAD = 8; // the space of a strip at its sides (lslive.js)
 	const mk = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
-	const svg = k => { const i = mk('span'); i.innerHTML = '<svg viewBox="0 0 24 24">' + ICONS[k] + '</svg>'; return i; };
+	const svg = k => { const i = mk('span'); i.innerHTML = '<ls-i n="' + ICONS[k] + '"></ls-i>'; return i; };
 	function close() { if (!pop) return; clearInterval(pop.t); pop.live.forEach(l => l.stop()); pop.el.remove(); pop = null; }
 	document.addEventListener('pointerdown', e => { if (pop && !pop.stays && !pop.el.contains(e.target) && !e.target.closest('[data-lay]')) close(); }, true);
 	const open1 = {}; // parts that are unfolded, for the next time too

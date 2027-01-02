@@ -340,7 +340,7 @@ ${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; p
 		gets the new choice, [] for all. Called again whenever the layers or the choice change.
 	*/
 	let menu = null; // {btn, el} of the open list
-	const LAYERS_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5z"/><path d="M3 14l9 5 9-5"/></svg>';
+	const LAYERS_SVG = '<ls-i n="pick"></ls-i>';
 	function closeMenu() {
 		if (!menu) return;
 		menu.el.remove(); menu.btn.setAttribute('aria-expanded', 'false'); menu = null;
@@ -617,7 +617,7 @@ ${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; p
 				const i = document.createElement('button');
 				i.setAttribute('role', 'menuitem');
 				i.style.cssText = 'display:flex;align-items:center;gap:12px;min-height:48px;padding:0 12px;border:0;background:none;text-align:left;font-size:15px;font-weight:400;color:' + (on ? 'var(--acc)' : 'var(--tx)');
-				i.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" style="fill:none">' + icon + '</svg>';
+				i.innerHTML = '<ls-i n="' + icon + '"></ls-i>';
 				i.appendChild(document.createTextNode(name));
 				i.onclick = () => { m.remove(); document.removeEventListener('pointerdown', away, true); fn(); };
 				m.appendChild(i);
@@ -679,7 +679,7 @@ ${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; p
 		})(0);
 		return box;
 	}
-	const NAV_NODES = '<rect x="3" y="4" width="7" height="6" rx="2"/><rect x="14" y="14" width="7" height="6" rx="2"/><path d="M10 7h3a3 3 0 0 1 3 3v4"/>', NAV_SCHED = '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>';
+	const NAV_NODES = 'nodes', NAV_SCHED = 'sched'; // their icons
 	/*
 		Every dropdown of the pages opens as a menu in their own look, next to the dropdown, and not as that of the browser. The <select> stays what it
 		is: a choice sets it and it fires "change"; with data-again also when it is chosen already. lsPic of an option: an SVG in front of it.

@@ -9,6 +9,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>LEDshift Play</title>
+<script src="lsicon.js"></script>
 <script src="lsui.js"></script>
 <script>LSUI.gateSliders();</script>
 <style>
@@ -248,7 +249,7 @@ body.editing #dock { display: flex; }
 	<div class="scene">Play<div id="hint"></div></div>
 	<div class="dots" id="dots"></div>
 	<button class="icon" id="btnGrp" hidden></button>
-	<button class="icon" id="btnLay" data-lay aria-label="What is seen on the lights"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" style="fill:none;vertical-align:middle"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+	<button class="icon" id="btnLay" data-lay aria-label="What is seen on the lights"><ls-i n="eye"></ls-i></button>
 	<button id="btnUndo" disabled>Undo</button>
 	<button id="btnEdit">Edit</button>
 	<button class="icon" id="btnSet" aria-label="Settings">⋯</button>
@@ -261,13 +262,13 @@ body.editing #dock { display: flex; }
 <div id="dock"></div>
 <div id="tl" hidden></div>
 <nav id="nav">
-	<button data-go="home" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 11l8-7 8 7v8a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 19z"/><path d="M9.500 20.500v-6h5v6"/></svg>Home</button>
-	<button data-go="/ls"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5"/></svg>Layers</button>
-	<button data-go="/ls#sequence"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="5" height="5" rx="1.5"/><rect x="9.500" y="9.500" width="5" height="5" rx="1.5"/><rect x="16" y="16" width="5" height="5" rx="1.5"/></svg>Sequence</button>
-	<button data-go="play" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="14" cy="10" r="2.5"/><path d="M14 3v18M3 10h18" opacity=".4"/></svg>Play</button>
-	<button data-go="/ls#paint"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4c-5 2-9 6-11 9l2 2c3-2 7-6 9-11z"/><path d="M8 14c-3 0-3 3-5 5 3 1 7 0 7-3z"/></svg>Paint</button>
-	<button data-go="time"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4.5" width="9" height="4" rx="1.5"/><rect x="8" y="10" width="11" height="4" rx="1.5"/><rect x="5" y="15.5" width="7" height="4" rx="1.5"/></svg>Timeline</button>
-	<button data-more aria-haspopup="menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="5" cy="12" r="1.300" fill="currentColor"/><circle cx="12" cy="12" r="1.300" fill="currentColor"/><circle cx="19" cy="12" r="1.300" fill="currentColor"/></svg>More</button>
+	<button data-go="home" hidden><ls-i n="home"></ls-i>Home</button>
+	<button data-go="/ls"><ls-i n="layers"></ls-i>Layers</button>
+	<button data-go="/ls#sequence"><ls-i n="seq"></ls-i>Sequence</button>
+	<button data-go="play" class="on"><ls-i n="play"></ls-i>Play</button>
+	<button data-go="/ls#paint"><ls-i n="paint"></ls-i>Paint</button>
+	<button data-go="time"><ls-i n="time"></ls-i>Timeline</button>
+	<button data-more aria-haspopup="menu"><ls-i n="more"></ls-i>More</button>
 </nav>
 <div id="wsheet" class="sheet">
 	<div class="card" id="wform"></div>
@@ -2158,16 +2159,9 @@ function addWidget(type) {
 	fits there; one that needs more room than there is goes to the first place that has it. Works while
 	playing too. fresh: the new control until something is chosen for it; left without that it goes again.
 */
-const NEW_KINDS = [
-	['toggle', 'Toggle', '<rect x="3" y="7" width="18" height="10" rx="5"/><circle cx="16" cy="12" r="2.4"/>'],
-	['key', 'Key', '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 16h6"/>'],
-	['slider', 'Slider', '<path d="M12 3v18M8 9h8"/>'],
-	['knob', 'Knob', '<path d="M7 19a8.5 8.5 0 1 1 10 0M12 12l4-4"/>'],
-	['pad', 'XY pad', '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M9 3v18M3 14h18"/>'],
-	['bpm', 'Tap BPM', '<path d="M8 3h8l4 18H4zM6 15h12M12 15l5-9"/>'],
-	['bank', 'Knob set', '<circle cx="7" cy="7" r="3.5"/><circle cx="17" cy="7" r="3.5"/><circle cx="7" cy="17" r="3.5"/><circle cx="17" cy="17" r="3.5"/>'],
-	['look', 'New look', '<path d="M12 3l9 5-9 5-9-5zM3 13l9 5 4-2.2M19 14v6M16 17h6"/>'],
-	['seq', 'New sequence', '<rect x="3" y="3" width="5" height="5" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5" rx="1.5"/><path d="M19 15v6M16 18h6"/>']
+const NEW_KINDS = [ // what it makes, its name and its icon
+	['toggle', 'Toggle', 'toggle'], ['key', 'Key', 'key'], ['slider', 'Slider', 'slider'], ['knob', 'Knob', 'knob'], ['pad', 'XY pad', 'pad'],
+	['bpm', 'Tap BPM', 'bpm'], ['bank', 'Knob set', 'bank'], ['look', 'New look', 'newlook'], ['seq', 'New sequence', 'newseq']
 ];
 let fresh = null;
 function dropFresh() {
@@ -2194,7 +2188,7 @@ function openAdd(x, y) {
 	const body = sheetForm('Add a control', closeForm, 'Cancel'), box = mk('div', 'newkinds');
 	NEW_KINDS.filter(([k]) => k !== 'seq' || canSeq(hosts[0])).forEach(([k, n, icon]) => {
 		const b = mk('button');
-		b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + icon + '</svg>';
+		b.innerHTML = '<ls-i n="' + icon + '"></ls-i>';
 		b.appendChild(mk('span', '', n));
 		b.onclick = () => k === 'look' || k === 'seq' ? makeNew(k, { x, y }) : k === 'bank' ? openBanks(() => openAdd(x, y)) : addAt(k, x, y);
 		box.appendChild(b);
@@ -4080,7 +4074,7 @@ function askSong() {
 }
 
 // ---------- the head of the timeline ----------
-const SLIM_KEY = 'ls-tlslim', EYE = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" style="fill:none;vertical-align:middle"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const SLIM_KEY = 'ls-tlslim', EYE = '<ls-i n="eye"></ls-i>';
 const slim = v => { try { if (v != null) localStorage.setItem(SLIM_KEY, v ? 1 : 0); return localStorage.getItem(SLIM_KEY) === '1'; } catch (e) { return false; } };
 function foldSay() {
 	const b = gId('tlFold'), on = slim();
