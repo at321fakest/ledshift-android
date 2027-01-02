@@ -142,7 +142,8 @@ canvas.live { display: block; width: 100%; height: 30px; background: #07080A; bo
 #pinBox { position: relative; }
 #pinBox .more { touch-action: none; cursor: crosshair; }
 #pinFit { position: absolute; right: 0; top: 0; min-height: 36px; padding: 0 12px; font-size: 13px; }
-#pinFit[hidden] { display: none; }
+#pinFit[hidden], #pinEdit[hidden] { display: none; }
+#pinEdit { position: absolute; left: 0; top: 0; min-height: 36px; padding: 0 12px; font-size: 13px; }
 #paintRow { display: grid; grid-template-columns: 1fr 1fr 1fr 1.35fr; gap: 6px; margin-top: 10px; }
 #paintRow select { min-height: 44px; width: 100%; min-width: 0; font-size: 13px; padding-left: 10px; }
 #paintRow button { min-height: 44px; font-size: 13px; }
@@ -469,7 +470,7 @@ body.making #lookBar, body.making #seqSaved { display: none; } /* the bar saves 
 <div id="pin" class="off">
 	<div id="pinMix" hidden></div>
 	<div class="bar">
-		<div class="row"><div id="pinBox"><button id="pinFit" hidden>Fit</button></div>
+		<div class="row"><div id="pinBox"><button id="pinEdit" hidden>Edit</button><button id="pinFit" hidden>Fit</button></div>
 			</div>
 		<div id="paintRow" hidden><button data-p="draw">Paint</button><button data-p="erase">Erase</button><button data-p="clear">Clear all</button><select id="paintForm" aria-label="Layout"></select></div>
 	</div>
@@ -532,6 +533,7 @@ body.making #lookBar, body.making #seqSaved { display: none; } /* the bar saves 
 <script src="lssong.js"></script>
 <script src="lsplay.js"></script>
 <script src="lseye.js"></script>
+<script src="lsroom.js"></script>
 <script>
 window.__noDevBanner = true;
 const onDevice = location.protocol.startsWith('http') && !/^(localhost|127\.|\[::1\])/.test(location.hostname);
@@ -546,7 +548,7 @@ let paintGrad = -1, paintWh = 0.3, paintFa = 2; // the gradient last used for pa
 const RIPPLE_FA = 0.6; // ripples start with a short fade, or they run into each other
 let painting = ''; // on the Paint page: 'draw' or 'erase', else ''
 let pinScene = null; // while painting: the lights of all linked controllers in one picture, .key = what it shows
-let twoFx = localStorage.getItem('ls-two') === 'fx', paintSpin = +(localStorage.getItem('ls-spin') || 15); // two fingers paint instead of zooming; degrees a second a solid layout turns. Kept by this phone, too
+let twoFx = localStorage.getItem('ls-two') === 'fx', paintSpin = +(localStorage.getItem('ls-spin') || 15), roomSpin = +(localStorage.getItem('ls-spin-own') || 0); // two fingers paint instead of zooming; degrees a second a solid layout turns. Kept by this phone, too
 let paintForm = localStorage.getItem('ls-form') || ''; // the layout of that picture (LSPlace.FORMS), kept by this phone
 let fxMeta = [], fxData = null, fxSeg = 0, cueFx = -1, fxMode = 'colour', fxMake = null, fxAny = false, fxCat = 'All', fxTimer = 0, fxFrame = 0, cueLive = null, fxSeen = new Set(), fxObs = null, rec = null;
 
@@ -831,9 +833,10 @@ function updPin() {
 		pinStop();
 		const d = el('div', 'more');
 		gId('pinBox').prepend(d);
-		if (list.length) pinScene = Object.assign(LSLive.scene(d, list, { maxH: Math.max(200, innerHeight * 0.42), view: LSUI.get().bgView, form: paintForm, zoom: true, zoomed: z => { gId('pinFit').hidden = z === 1; }, spin: () => paintSpin, paint: h => paintOpts({ two: () => twoFx }, h) }), { key });
+		if (list.length) pinScene = Object.assign(LSLive.scene(d, list, { maxH: Math.max(200, innerHeight * 0.42), view: LSUI.get().bgView, form: paintForm, zoom: true, zoomed: z => { gId('pinFit').hidden = z === 1; }, spin: () => roomNow() ? roomSpin : paintSpin, paint: h => paintOpts({ two: () => twoFx }, h) }), { key });
 	}
 	gId('paintRow').hidden = !painting;
+	gId('pinEdit').hidden = !roomNow();
 	if (tab === 'tPaint' && gId('tPaint').dataset.of !== cur + '|' + can) updPaint(); // another controller
 	gId('paintRow').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.p === painting));
 	updGroups();
@@ -842,7 +845,7 @@ function updPin() {
 function pinStop() {
 	if (pinScene) pinScene.stop();
 	pinScene = null;
-	gId('pinFit').hidden = true;
+	gId('pinFit').hidden = gId('pinEdit').hidden = true;
 	gId('pinBox').querySelectorAll('.more').forEach(x => x.remove());
 }
 /*
@@ -912,7 +915,7 @@ function drawPaintVals() {
 	const two = el('label', 'pick', `<span>Two fingers</span><select><option value="">Zoom and move</option><option value="fx"${twoFx ? ' selected' : ''}>Rings and beams</option></select>`);
 	two.querySelector('select').onchange = e => { twoFx = e.target.value === 'fx'; try { localStorage.setItem('ls-two', e.target.value); } catch (x) {} };
 	brush.append(two);
-	if ((LSPlace.FORMS.find(f => f[0] === paintForm) || [])[2]) brush.append(valueRow({ label: 'Spin (°/sec)', lo: -180, hi: 180, digits: 0, both: true }, () => paintSpin, v => { paintSpin = v; try { localStorage.setItem('ls-spin', v); } catch (x) {} }));
+	if (roomNow() || (LSPlace.FORMS.find(f => f[0] === paintForm) || [])[2]) brush.append(valueRow({ label: 'Spin (°/sec)', lo: -180, hi: 180, digits: 0, both: true }, () => roomNow() ? roomSpin : paintSpin, v => { const own = !!roomNow(); if (own) roomSpin = v; else paintSpin = v; try { localStorage.setItem(own ? 'ls-spin-own' : 'ls-spin', v); } catch (x) {} }));
 	if (rip) brush.append(valueRow({ label: 'Rings', lo: 1, hi: 8, digits: 0 }, () => pt().rn, v => put('rn', v)),
 		valueRow({ label: 'Speed', lo: 0.1, hi: 3, digits: 2, bend: 2 }, () => pt().rs, v => put('rs', v)),
 		valueRow({ label: 'Reach (%)', lo: 5, hi: 100, unit: 100, digits: 0 }, () => pt().rr, v => put('rr', v)));
@@ -1009,7 +1012,7 @@ function updStage() {
 	a controller) or one layer, a finger moves it, two fingers or the handles scale and turn it, and the drawer has
 	the numbers. Until Done nothing is kept.
 */
-let place = { at: 0, items: {} }, placing = null; // placing: {all (whole fixtures), sel: [keys], undo: [places], op, on: {pointer: point}}
+let place = { at: 0, items: {}, rooms: [], use: '' }, placing = null; // placing: {all (whole fixtures), sel: [keys], undo: [places], op, on: {pointer: point}}
 const placeList = list => (list || hosts).filter(h => ctl[h] && ctl[h].ok && ctl[h].state && ledCount(ctl[h]) > 0).map(h => ({ host: h, len: ledCount(ctl[h]), pieces: stripPieces(ctl[h]).map(g => [g.start, g.stop, segName(g)]) }));
 const placeSel = () => stageScene.items.filter(i => placing.sel.includes(i.key));
 function keepPlace() {
@@ -1017,7 +1020,9 @@ function keepPlace() {
 	return LSPlace.save(place, hosts).then(f => { if (f.length) toast('The layout is not saved on ' + f.map(hostName).join(', '), true); });
 }
 function editPlace() {
-	if (placing || !lightsOn()) return;
+	if (placing) return;
+	if (LSPlace.roomOf(place, place.use)) { openRoom(place.use); return; } // the previews show a layout of your own
+	if (!lightsOn()) return;
 	setFull(false);
 	placing = { all: true, sel: [], undo: [], op: null, on: {} };
 	document.body.classList.add('arrange');
@@ -1041,7 +1046,7 @@ function endPlace(keep) {
 	if (keep && items) { // places of controllers that are not here now stay
 		const mine = new Set(placeList().map(x => x.host)), rest = {};
 		Object.keys(place.items).forEach(k => { if (!mine.has(k.split('\t')[0])) rest[k] = place.items[k]; });
-		place = { at: 0, items: Object.assign(rest, items) };
+		place = Object.assign({}, place, { at: 0, items: Object.assign(rest, items) });
 		keepPlace();
 	}
 	updStage(); updBack();
@@ -1163,6 +1168,41 @@ function bindGizmo(cv) {
 		if (b[0] < f[0] || b[1] < f[1] || b[2] > f[2] || b[3] > f[3] || (b[2] - b[0] < (f[2] - f[0]) * 0.35 && b[3] - b[1] < (f[3] - f[1]) * 0.35)) placeFit(); // out of the view, or small in it
 		drawPlace();
 	};
+}
+/*
+	Layouts of your own, with depth (LSPlace: rooms), edited in lsroom.js. They are first in the Layout dropdown of the Paint page; one of
+	them can be what all previews show.
+*/
+const roomNow = () => /^room:/.test(paintForm) ? LSPlace.roomOf(place, paintForm.slice(5)) : null;
+function setForm(f) {
+	paintForm = f;
+	try { localStorage.setItem('ls-form', f); } catch (x) {}
+	formMenu();
+	updPin();
+	if (tab === 'tPaint' && painting) drawPaintVals();
+}
+function formMenu() {
+	const s = gId('paintForm'), group = (n, l) => `<optgroup label="${n}">` + l.map(([k, t]) => `<option value="${esc(k)}">${esc(t)}</option>`).join('') + '</optgroup>', F = LSPlace.FORMS;
+	if (/^room:/.test(paintForm) && !roomNow()) paintForm = '';
+	s.innerHTML = group('Mine', [F[0]].concat(place.rooms.map(r => ['room:' + r.id, r.n]), [['+', '+ New layout']])) + group('Effects', F.slice(1).filter(f => !f[2])) + group('3D effects', F.filter(f => f[2]));
+	s.value = paintForm;
+}
+// id: none for a new one
+function openRoom(id) {
+	const list = placeList(), old = id && LSPlace.roomOf(place, id);
+	if (!list.length || (id && !old)) return;
+	LSRoom.open({
+		room: old || LSPlace.newRoom('Layout ' + (place.rooms.length + 1), list, place), list, fresh: !old, use: old ? place.use === id : !LSPlace.isSet(place), names: hostName, can: h => canPaint(ctl[h]),
+		done: (room, use) => { // room: null = deleted
+			const rid = room ? room.id : id, rest = place.rooms.filter(r => r.id !== rid), at = place.rooms.findIndex(r => r.id === rid);
+			if (room) rest.splice(at < 0 ? rest.length : at, 0, room);
+			place = Object.assign({}, place, { rooms: rest, use: room && use ? rid : place.use === rid ? '' : place.use });
+			keepPlace();
+			pinStop(); // it is drawn anew
+			if (tab === 'tPaint') setForm(room ? 'room:' + rid : ''); else formMenu();
+			updStage(); updBack();
+		}
+	});
 }
 // the drawer's lines: name (opens that card), what it plays now, on or off
 function updRows() {
@@ -5336,7 +5376,7 @@ function updSettings() {
 		const go = (n, line, fn) => { const b = el('button', 'fxbtn', `<span>${n}<span class="mut" style="display:block;font-size:12px">${line}</span></span><span>›</span>`); b.onclick = fn; sc.appendChild(b); };
 		if (pieces > 1) go('Adjust splits', pieces + ' pieces: move where they start and end', openAdjust);
 		go('Strip length', ledCount(cl) + ' LEDs', openStripLen);
-		go('Layout', 'Move, scale and turn the lights in the previews', () => { showTab('tLayers'); setFront(true); editPlace(); });
+		go('Layout', 'Move, scale and turn the lights in the previews', () => { if (!LSPlace.roomOf(place, place.use)) { showTab('tLayers'); setFront(true); } editPlace(); });
 		go('Map', 'Place the fixtures', () => location.href = '/map');
 		box.appendChild(sc);
 	}
@@ -5748,9 +5788,9 @@ function bindUi() {
 		if (p === 'clear') { paintOn().forEach(h => LSLive.clearPaint(h)); painting = 'draw'; } else if (p) painting = p;
 		updPin();
 	};
-	gId('paintForm').innerHTML = [0, 3].map(d => `<optgroup label="${d ? '3D' : 'Flat'}">` + LSPlace.FORMS.filter(f => (f[2] || 0) === d).map(([k, n]) => `<option value="${k}">${n}</option>`).join('') + '</optgroup>').join('');
-	gId('paintForm').value = paintForm;
-	gId('paintForm').onchange = e => { paintForm = e.target.value; try { localStorage.setItem('ls-form', paintForm); } catch (x) {} updPin(); drawPaintVals(); };
+	formMenu();
+	gId('paintForm').onchange = e => { if (e.target.value === '+') { e.target.value = paintForm; openRoom(); } else setForm(e.target.value); };
+	gId('pinEdit').onclick = () => openRoom(roomNow().id);
 	gId('pinFit').onclick = () => pinScene && pinScene.fit();
 	gId('btnEye').onclick = eyeOpen;
 	gId('btnSet').onclick = () => showTab(tab === 'tSet' ? 'tLayers' : 'tSet');

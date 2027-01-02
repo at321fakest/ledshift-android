@@ -4,7 +4,7 @@
 	has a place on one picture, with a size and a turn. It only changes how they are drawn, not what they
 	play (that is the map, lsmap.js). The light view on Layers edits it, all previews follow.
 
-	Kept as {at, items: {"host<tab>layer": {x, y, s, r, f}}} in /lslayout.json on every linked controller and in
+	Kept as {at, items: {"host<tab>layer": {x, y, s, r, f}}, rooms, use (see rooms below)} in /lslayout.json on every linked controller and in
 	the browser, the newest counts. x, y: its center (1 = the radius of a set of rings), s: times its normal size, r:
 	degrees clockwise, f: 'ring' or 'line' when it is drawn as another shape. Without items the previews place them by themselves.
 */
@@ -27,9 +27,10 @@
 			items[k] = { x: num(q.x, 0, -FAR, FAR), y: num(q.y, 0, -FAR, FAR), s: num(q.s, 1, SCALE[0], SCALE[1]), r: degrees(num(q.r, 0, -1e4, 1e4)) };
 			if (q.f === 'ring' || q.f === 'line') items[k].f = q.f;
 		});
-		return { at: num(d && d.at, 0, 0, 1e15), items };
+		const rooms = (d && Array.isArray(d.rooms) ? d.rooms : []).slice(0, ROOMS).map(cleanRoom).filter(Boolean);
+		return { at: num(d && d.at, 0, 0, 1e15), items, rooms, use: rooms.some(r => r.id === d.use) ? d.use : '' };
 	}
-	const isSet = d => !!d && Object.keys(d.items || {}).length > 0;
+	const isSet = d => !!d && (Object.keys(d.items || {}).length > 0 || !!roomOf(d, d.use));
 
 	const ringPts = n => LSMap.samplePolyline(LSMap.ringLampPoints({ view: 'flat', r: 1 }, 0, n), n);
 	const linePts = (n, half) => Array.from({ length: n }, (_, i) => [n > 1 ? (2 * i / (n - 1) - 1) * half : 0, 0]);
@@ -53,6 +54,8 @@
 		so is all of a controller that is alone; else they lie in a line. Controllers go below each other.
 	*/
 	function arrange(list, set, view) {
+		const mine = set && roomOf(set, set.use);
+		if (mine) return roomItems(mine, list, true);
 		const out = [];
 		let y = null; // the first one lies around 0
 		list.forEach(h => {
@@ -123,6 +126,185 @@
 			return { key: p.h + '\t' + p.n, h: p.h, n: p.n, a: p.a, b: p.b, x: 0, y: 0, s: 1, r: 0, f: '', own: q, q, half: 1, p: gap, q3 };
 		});
 	}
+	// ---------- rooms ----------
+	/*
+		A room is a layout of your own, in cm and with depth: where the lights really are. rooms: [{id, n: name, v: [turn, tilt] it is looked at from
+		(degrees), items}], use: the id of the one all previews show. An item is a fixture: LEDs a to b (b not included) of controller h, named n, as
+		shape f (SHAPES) with its center at x (right), y (up), z (to the viewer), turned by ry (around the vertical), rx (tilted back) and
+		rz (clockwise), w wide, t tall, d deep. part: its LEDs were chosen by hand, they are no layer.
+		ring: st = where it starts, degrees clockwise from the top. panel: c columns, o = corner it starts in, vt: along the columns, sn: back and forth.
+		fl: it runs the other way. Solids: on 'edges' or 'sides', run = the way of the strip over them as [edge or side, other way round, quarter turns of
+		a side, LEDs or 0 = e], in order; without run a way without gaps. e: LEDs on each, 0 = evenly.
+	*/
+	const SHAPES = [['ring', 'Ring'], ['line', 'Line'], ['panel', 'Panel'], ['cube', 'Cube'], ['box', 'Box'], ['pyramid', 'Pyramid'], ['own', 'Panels as they hang'], ['none', 'Hidden']];
+	const UNIT = 30, CM = [1, 1000], AWAY = 2000, ROOMS = 20, LEAN = 0.18; // cm of 1 in the flat picture; sizes; how far from the middle; most rooms; how much nearer ones are larger
+	const isSolid = f => f === 'cube' || f === 'box' || f === 'pyramid', int = (v, def, lo, hi) => Math.round(num(v, def, lo, hi)), text = v => typeof v === 'string' ? v.slice(0, 64) : '';
+	function cleanItem(q) {
+		if (!q || typeof q !== 'object' || !text(q.h) || !SHAPES.some(s => s[0] === q.f)) return null;
+		const a = int(q.a, 0, 0, 65535), b = int(q.b, 0, 0, 65535), o = { h: text(q.h), n: text(q.n), a, b, f: q.f };
+		if (b <= a) return null;
+		['x', 'y', 'z'].forEach(k => { o[k] = num(q[k], 0, -AWAY, AWAY); });
+		['rx', 'ry', 'rz'].forEach(k => { o[k] = degrees(num(q[k], 0, -1e4, 1e4)); });
+		['w', 't', 'd'].forEach(k => { o[k] = num(q[k], 40, CM[0], CM[1]); });
+		o.st = degrees(num(q.st, 0, -1e4, 1e4)); o.c = int(q.c, 0, 0, 1000); o.o = int(q.o, 0, 0, 3); o.e = int(q.e, 0, 0, 2000);
+		['vt', 'fl', 'part'].forEach(k => { o[k] = q[k] ? 1 : 0; });
+		o.sn = q.sn === 0 ? 0 : 1;
+		o.on = q.on === 'sides' ? 'sides' : 'edges';
+		if (Array.isArray(q.run)) o.run = q.run.slice(0, 12).filter(Array.isArray).map(r => [int(r[0], 0, 0, 11), r[1] ? 1 : 0, int(r[2], 0, 0, 3), int(r[3], 0, 0, 2000)]);
+		return o;
+	}
+	function cleanRoom(r) {
+		if (!r || typeof r !== 'object' || !text(r.id)) return null;
+		const v = Array.isArray(r.v) ? r.v : [];
+		return { id: text(r.id), n: text(r.n) || 'My layout', v: [degrees(num(v[0], 0, -1e4, 1e4)), num(v[1], 0, -90, 90)], items: (Array.isArray(r.items) ? r.items : []).slice(0, 200).map(cleanItem).filter(Boolean) };
+	}
+	const roomOf = (d, id) => (d && d.rooms || []).find(r => r.id === id) || null;
+	// the edges of a solid as corners, or its sides as [to the right, down, the way it faces]; y is up here
+	const BOX_V = [[-1, -1, 1], [1, -1, 1], [1, -1, -1], [-1, -1, -1], [-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1]], BOX_E = [[0, 1], [1, 2], [2, 3], [3, 0], [0, 4], [1, 5], [2, 6], [3, 7], [4, 5], [5, 6], [6, 7], [7, 4]], PYR_E = [[0, 1], [1, 2], [2, 3], [3, 0], [0, 4], [1, 4], [2, 4], [3, 4]];
+	const BOX_S = [[[1, 0, 0], [0, -1, 0], [0, 0, 1]], [[0, 0, -1], [0, -1, 0], [1, 0, 0]], [[-1, 0, 0], [0, -1, 0], [0, 0, -1]], [[0, 0, 1], [0, -1, 0], [-1, 0, 0]], [[1, 0, 0], [0, 0, 1], [0, 1, 0]], [[1, 0, 0], [0, 0, -1], [0, -1, 0]]];
+	const half = it => it.f === 'cube' ? [it.w / 2, it.w / 2, it.w / 2] : [it.w / 2, it.t / 2, it.d / 2];
+	const bySides = it => it.on === 'sides' && it.f !== 'pyramid';
+	function solid(it) {
+		const H = half(it), v = (it.f === 'pyramid' ? BOX_V.slice(0, 4).concat([[0, 1, 0]]) : BOX_V).map(p => p.map((q, k) => q * H[k]));
+		return { v, e: it.f === 'pyramid' ? PYR_E : BOX_E, s: bySides(it) ? BOX_S : null, parts: bySides(it) ? 6 : it.f === 'pyramid' ? 8 : 12 };
+	}
+	// the next edge starts where the last one ends, when it can
+	function joins(it, run, k) {
+		const E = solid(it).e, last = run[run.length - 1];
+		if (bySides(it) || !last) return 0;
+		return E[k][1] === E[last[0]][last[1] ? 0 : 1] ? 1 : 0;
+	}
+	function wayOf(it) {
+		if (it.run) return it.run;
+		const S = solid(it), run = [];
+		if (bySides(it)) return BOX_S.map((s, k) => [k, 0, 0, 0]);
+		while (run.length < S.parts) {
+			const last = run[run.length - 1], end = last ? S.e[last[0]][last[1] ? 0 : 1] : 0, free = S.e.map((e, k) => k).filter(k => !run.some(r => r[0] === k)), k = free.find(i => S.e[i].includes(end));
+			const next = k == null ? free[0] : k;
+			run.push([next, joins(it, run, next), 0, 0]);
+		}
+		return run;
+	}
+	// its parts in the order of the strip: [{k: edge or side, i: first LED, n: LEDs, r: the entry of run}]
+	function partsOf(it) {
+		const P = solid(it).parts, all = it.b - it.a;
+		let at = 0;
+		return wayOf(it).filter(r => r[0] < P).map((r, j) => { const n = r[3] || it.e || Math.floor(all * (j + 1) / P) - Math.floor(all * j / P), q = { k: r[0], i: at, n: Math.max(0, Math.min(n, all - at)), r }; at += q.n; return q; });
+	}
+	const columns = (it, n) => Math.min(n, it.c || Math.max(1, Math.round(Math.sqrt(n * it.w / it.t))));
+	// a point (or a direction: turn only) of an item in the room
+	function inRoom(it, p, turnOnly) {
+		const c = k => Math.cos(rad(it[k])), s = k => Math.sin(rad(it[k]));
+		let [x, y, z] = p;
+		[x, y] = [x * c('rz') + y * s('rz'), y * c('rz') - x * s('rz')];
+		[y, z] = [y * c('rx') + z * s('rx'), z * c('rx') - y * s('rx')];
+		[x, z] = [x * c('ry') + z * s('ry'), z * c('ry') - x * s('ry')];
+		return turnOnly ? [x, y, z] : [x + it.x, y + it.y, z + it.z];
+	}
+	// its LEDs in the room, first one first: [x, y, z] and, on a side, the way that faces; null: it has no place
+	function ledsOf(it) {
+		const n = it.b - it.a, out = [];
+		if (it.f === 'ring') for (let i = 0; i < n; i++) { const w = rad(it.st) + (it.fl ? -1 : 1) * 2 * Math.PI * i / n; out.push([Math.sin(w) * it.w / 2, Math.cos(w) * it.w / 2, 0]); }
+		else if (it.f === 'line') for (let i = 0; i < n; i++) out.push([((i + 0.5) / n - 0.5) * it.w * (it.fl ? -1 : 1), 0, 0]);
+		else if (it.f === 'panel') {
+			const C = columns(it, n), rows = Math.ceil(n / C), L = it.vt ? rows : C; // L: LEDs in a run along the strip
+			for (let i = 0; i < n; i++) {
+				let u = i % L, v = Math.floor(i / L);
+				if (it.sn && v % 2) u = L - 1 - u;
+				let [c, r] = it.vt ? [v, u] : [u, v];
+				if (it.o & 1) c = C - 1 - c;
+				if (it.o & 2) r = rows - 1 - r;
+				out.push([((c + 0.5) / C - 0.5) * it.w, (0.5 - (r + 0.5) / rows) * it.t, 0]);
+			}
+		} else if (it.f === 'own') {
+			const q = ((root.LSSpots && root.LSSpots[it.h]) || []).slice(it.a, it.b);
+			if (q.length) { const b = span(q), k = it.w / Math.max(b[2] - b[0], b[3] - b[1], 1e-6); q.forEach(p => out.push([(p[0] - (b[0] + b[2]) / 2) * k, ((b[1] + b[3]) / 2 - p[1]) * k, 0])); }
+		} else if (isSolid(it.f)) {
+			const S = solid(it), H = half(it);
+			partsOf(it).forEach(p => {
+				if (!S.s) { const [a, b] = S.e[p.k].map(k => S.v[k]); for (let i = 0; i < p.n; i++) { let t = (i + 0.5) / p.n; if (p.r[1]) t = 1 - t; out.push(a.map((v, k) => v + (b[k] - v) * t)); } return; }
+				const [u, v, f] = S.s[p.k], size = m => 2 * Math.abs(m[0] * H[0] + m[1] * H[1] + m[2] * H[2]), flipped = p.r[2] % 2, wu = size(flipped ? v : u), wv = size(flipped ? u : v);
+				const C = Math.max(1, Math.min(p.n, Math.round(Math.sqrt(p.n * wu / wv)))), rows = Math.ceil(p.n / C);
+				for (let i = 0; i < p.n; i++) {
+					const r = Math.floor(i / C), c = r % 2 ? C - 1 - i % C : i % C;
+					let x = (c + 0.5) / C * 2 - 1, y = (r + 0.5) / rows * 2 - 1;
+					if (p.r[1]) x = -x;
+					for (let t = 0; t < p.r[2]; t++) [x, y] = [-y, x];
+					out.push([0, 1, 2].map(k => (u[k] * x + v[k] * y + f[k]) * H[k]).concat(f));
+				}
+			});
+		}
+		return Array.from({ length: n }, (_, i) => out[i] ? inRoom(it, out[i]).concat(out[i].length > 3 ? inRoom(it, out[i].slice(3), true) : []) : null);
+	}
+	// a piece as arrange() places it, as an item
+	function toItem(p, up) {
+		const n = p.b - p.a, o = { h: p.h, n: p.n, a: p.a, b: p.b, x: p.x * UNIT, y: (up || 0) - p.y * UNIT, rz: p.r, w: Math.max(CM[0], p.half * 2 * p.s * UNIT), f: 'line' }, q = p.q, mean = q.reduce((s, v) => s + Math.hypot(v[0], v[1]), 0) / n;
+		if (root.LSSpots && root.LSSpots[p.h] && !p.f) o.f = 'own';
+		else if (n > 5 && q.every(v => Math.abs(Math.hypot(v[0], v[1]) - mean) < mean * 0.1)) { o.f = 'ring'; o.w = mean * 2 * p.s * UNIT; o.st = Math.atan2(q[0][0], -q[0][1]) * 180 / Math.PI; o.fl = q[0][0] * q[1][1] - q[0][1] * q[1][0] < 0 ? 1 : 0; }
+		['x', 'y', 'w', 'st', 'rz'].forEach(k => { o[k] = Math.round(o[k]) || 0; }); // whole cm
+		o.t = o.d = o.w = Math.max(CM[0], o.w);
+		return cleanItem(o);
+	}
+	/*
+		The items of a room for the controllers in list (as for arrange()): each LED is in one of them. A layer that got other LEDs is found by its name,
+		one that was split stays whole, and what is new is put below the rest.
+	*/
+	function fixtures(room, list) {
+		const out = [];
+		list.forEach(h => {
+			const ps = whole(h), mine = room.items.filter(i => i.h === h.host).map(i => Object.assign({}, i)), own = mine.filter(i => i.part), starts = new Set(ps.map(p => p.a)), ends = new Set(ps.map(p => p.b));
+			own.forEach(i => { starts.add(i.a).add(i.b); ends.add(i.a).add(i.b); });
+			mine.forEach(i => { const p = !i.part && !(starts.has(i.a) && ends.has(i.b)) && ps.find(q => q.n === i.n); if (p) { i.a = p.a; i.b = p.b; } i.b = Math.min(i.b, h.len); });
+			let end = 0;
+			const gaps = [], keep = [];
+			mine.sort((p, q) => p.a - q.a || q.b - p.b).forEach(i => { i.a = Math.max(i.a, end); if (i.b <= i.a) return; if (i.a > end) gaps.push([end, i.a]); end = i.b; keep.push(i); });
+			if (end < h.len) gaps.push([end, h.len]);
+			out.push(...keep);
+			if (!gaps.length) return;
+			const lows = out.filter(i => i.f !== 'none').map(i => Math.min(...ledsOf(i).filter(Boolean).map(p => p[1]))).filter(isFinite), flat = arrange([h], null, 'flat'), top = Math.min(...flat.map(points).reduce((s, q) => s.concat(q), []).map(q => q[1]));
+			const up = lows.length ? Math.min(...lows) - GAP * UNIT + top * UNIT : 0;
+			flat.forEach(p => gaps.forEach(([a, b]) => { const i = Math.max(a, p.a), j = Math.min(b, p.b); if (j > i) out.push(Object.assign(toItem(p, up), { a: i, b: j })); }));
+		});
+		return out;
+	}
+	// a new room with everything where the flat picture has it
+	function newRoom(name, list, set) {
+		const items = arrange(list, set && !set.use ? set : null, 'flat').map(p => toItem(p));
+		return { id: 'r' + Date.now().toString(36), n: name, v: [0, 0], items };
+	}
+	// rows of the matrix that turns [right, down, to the viewer] as seen from v
+	function viewOf(v) {
+		const a = rad(v[0]), b = rad(v[1]), ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+		return [[ca, 0, sa], [-sb * sa, cb, sb * ca], [-cb * sa, -sb, cb * ca]];
+	}
+	// the middle of LEDs and how far the farthest is from it
+	function sphere(pts) {
+		const c = [0, 1, 2].map(k => { const v = pts.map(p => p[k]); return v.length ? (v.reduce((a, b) => Math.min(a, b)) + v.reduce((a, b) => Math.max(a, b))) / 2 : 0; });
+		return { c, r: pts.reduce((m, p) => Math.max(m, Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2])), 1) };
+	}
+	// items for a picture of the room, as from form(): solid ones to be turned, or seen: as it is looked at from room.v
+	function roomItems(room, list, seen) {
+		const fs = fixtures(room, list).filter(i => i.f !== 'none').map(i => [i, ledsOf(i)]), all = [].concat(...fs.map(f => f[1].filter(Boolean))), { c, r } = sphere(all);
+		const flat = all.every(p => p.length === 3 && Math.abs(p[2] - c[2]) < 0.5), M = viewOf(flat ? [0, 0] : room.v);
+		return fs.map(([i, leds]) => {
+			const ids = [], q = [], q3 = flat || seen ? null : [], gaps = [];
+			let was = null;
+			leds.forEach((p, k) => {
+				if (!p) return;
+				const v = [(p[0] - c[0]) / r, (c[1] - p[1]) / r, (p[2] - c[2]) / r];
+				if (was) gaps.push(Math.hypot(v[0] - was[0], v[1] - was[1], v[2] - was[2]));
+				was = v;
+				const at = M.map(m => m[0] * v[0] + m[1] * v[1] + m[2] * v[2]), s = flat ? 1 : 1 / (1 - LEAN * at[2]);
+				if (!q3 && p.length > 3 && M[2][0] * p[3] - M[2][1] * p[4] + M[2][2] * p[5] < 0.05) return; // on a side that faces away
+				ids.push(i.a + k);
+				q.push([at[0] * s, at[1] * s]);
+				if (q3) q3.push(p.length > 3 ? v.concat([p[3], -p[4], p[5]]) : v);
+			});
+			gaps.sort((a, b) => a - b);
+			return { key: i.h + '\t' + i.n, h: i.h, n: i.n, a: i.a, b: i.b, x: 0, y: 0, s: 1, r: 0, f: '', own: q, q, half: 1, p: gaps[gaps.length >> 1] || 0.05, q3, ids };
+		}).filter(i => i.q.length);
+	}
+
 	// draws it as f ('ring', 'line', '' = as it was; null: as it says)
 	function shape(it, f) {
 		if (f != null) it.f = f;
@@ -162,7 +344,10 @@
 	// a layer got another name
 	function rename(d, host, was, now) {
 		const a = host + '\t' + was, b = host + '\t' + now;
-		if (!d.items[a] || a === b) return false;
+		if (a === b) return false;
+		let hit = false;
+		(d.rooms || []).forEach(r => r.items.forEach(i => { if (i.h === host && i.n === was) { i.n = now; hit = true; } }));
+		if (!d.items[a]) return hit;
 		if (!d.items[b]) d.items[b] = d.items[a];
 		delete d.items[a];
 		return true;
@@ -193,6 +378,6 @@
 		return failed;
 	}
 
-	return { FORMS, form, SCALE, clean, isSet, arrange, shape, points, pitch, bounds, frame, box, change, places, rename, degrees, load, save };
+	return { SHAPES, CM, LEAN, isSolid, bySides, solid, joins, wayOf, partsOf, columns, inRoom, ledsOf, cleanItem, fixtures, newRoom, roomOf, viewOf, sphere, roomItems, FORMS, form, SCALE, clean, isSet, arrange, shape, points, pitch, bounds, frame, box, change, places, rename, degrees, load, save };
 });
 // AI: end

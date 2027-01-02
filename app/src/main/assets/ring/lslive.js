@@ -202,18 +202,20 @@
 		return { pts, len, kind: 'strip', per, w: W };
 	}
 
-	const placePts = items => [].concat(...items.map((it, k) => { const pitch = root.LSPlace.pitch(it); return root.LSPlace.points(it).map(([x, y], i) => ({ x, y, ph: it.a + i, pitch, f: 'r' + k, q3: it.q3 && it.q3[i] })); }));
+	const placePts = items => [].concat(...items.map((it, k) => { const pitch = root.LSPlace.pitch(it); return root.LSPlace.points(it).map(([x, y], i) => ({ x, y, ph: it.ids ? it.ids[i] : it.a + i, pitch, f: 'r' + k, q3: it.q3 && it.q3[i] })); }));
 	/*
 		Several controllers in one picture, each piece where it was placed (LSPlace): a canvas for each controller, on
 		top of each other in box, all with the same frame. list: [{host, len, pieces: [[first LED, end, name], ...]}];
-		opts: maxH, view, form (LSPlace.FORMS: another layout than where they are), zoom (two fingers zoom and move it, zoomed(times) is told),
+		opts: maxH, view, form (LSPlace.FORMS, or room:<id> of one of your own: another layout than where they are), zoom (two fingers zoom and move it, zoomed(times) is told),
 		spin() = degrees a second a solid form turns by itself, paint(host) = options of paint(). items can be changed; redo() then shows it, in the
 		frame [x0, y0, x1, y1] when one is set.
 	*/
 	function scene(box, list, opts = {}) {
 		// list.full (LSEye.shown): all of them, when some are left out. They keep their places, so the others do too
 		const gone = i => { const h = list.find(x => x.host === i.h); return !h || (h.marked || []).some(p => p[3] && p[2] === i.n.replace(/#\d+$/, '')); };
-		const put = l => opts.form ? root.LSPlace.form(opts.form, l) : root.LSPlace.arrange(l, placed, opts.view);
+		const room = /^room:/.test(opts.form || '') && root.LSPlace.roomOf(rooms, opts.form.slice(5));
+		if (opts.form !== turnedFor && opts.spin) { turnedFor = opts.form; turned = room ? root.LSPlace.viewOf(room.v) : START; } // a room is first seen as it was left
+		const put = l => room ? root.LSPlace.roomItems(room, l) : opts.form ? root.LSPlace.form(opts.form, l) : root.LSPlace.arrange(l, placed, opts.view);
 		const S = { box, frame: null, items: put(list.full || list).filter(i => !list.full || !gone(i)) };
 		S.lay = host => { const h = list.find(x => x.host === host); return { pts: pose(placePts(S.items.filter(i => i.h === host))), len: h ? h.len : 0, kind: 'map', frame: S.frame || S.all }; };
 		S.redo = () => {
@@ -284,7 +286,8 @@
 	// how solid forms are turned, as rows of a matrix; kept while the page is open. At first a bit from above and from the side
 	const about = (axis, a) => { const c = Math.cos(a), s = Math.sin(a); return axis === 0 ? [[1, 0, 0], [0, c, s], [0, -s, c]] : axis === 1 ? [[c, 0, s], [0, 1, 0], [-s, 0, c]] : [[c, -s, 0], [s, c, 0], [0, 0, 1]]; };
 	const mul = (a, b) => a.map(r => [0, 1, 2].map(j => r[0] * b[0][j] + r[1] * b[1][j] + r[2] * b[2][j]));
-	let turned = mul(about(0, 0.5), about(1, 0.6));
+	const START = mul(about(0, 0.5), about(1, 0.6));
+	let turned = START, turnedFor = null, rooms = null; // turnedFor: the form it is for; rooms: what was kept with the places
 	// puts the LEDs of a solid form where they are seen, nearer ones a bit larger; back: on a side that faces away
 	function pose(pts) {
 		const M = turned;
@@ -300,6 +303,7 @@
 		return pts;
 	}
 	function setPlace(d) {
+		rooms = d;
 		placed = d && root.LSPlace && root.LSPlace.isSet(d) ? d : null;
 		subs.forEach(s => { if (!s.scene) s.lay = layout(s); });
 		scenes.forEach(s => s.again());
@@ -760,6 +764,8 @@
 		sendPaint(c);
 		schedule();
 	}
+	// paints the LEDs phs (as they are wired) of a controller that has a preview
+	function light(host, phs) { const c = conns[host]; if (c) phs.forEach(ph => { const i = c.inv ? c.inv.get(ph) : ph; if (i != null) wet(c, i, true, true); }); }
 	// is there paint on host that stays; state is its last /json/state
 	function painted(host, state) { const c = conns[host], pt = (state && state.ls && state.ls.pt) || {}; return !(pt.fa > 0) && (c && c.painted != null ? c.painted : pt.n > 0); }
 
@@ -797,6 +803,6 @@
 	});
 	window.addEventListener('resize', schedule);
 
-	root.LSLive = { also, attach, scene, setPlace, isPlaced: () => !!placed, background, backLevel, paint, whitePaint, ripples, brush, BRUSH, blast, clearPaint, painted, setMap, redraw: schedule };
+	root.LSLive = { also, attach, scene, setPlace, isPlaced: () => !!placed, background, backLevel, paint, whitePaint, ripples, brush, BRUSH, blast, light, clearPaint, painted, setMap, redraw: schedule };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end
