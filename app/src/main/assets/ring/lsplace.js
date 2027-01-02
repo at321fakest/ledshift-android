@@ -136,8 +136,11 @@
 		fl: it runs the other way. Solids: on 'edges' or 'sides', run = the way of the strip over them as [edge or side, other way round, quarter turns of
 		a side, LEDs or 0 = e], in order; without run a way without gaps. e: LEDs on each, 0 = evenly.
 		path: pts = its corners around the center, before it is turned, as [x, y, z, LEDs to the next one or 0 = by length]; cl: the last one goes on to the first.
+		video: as a video saw it: v = [x, y, ...] of its LEDs from number va on, around the center, in thousandths of its size w, or null for one that was not seen.
+		walls: [{f: 'wall', n, x, y, z, rx, ry, rz, w, t, tx: texture (TEXTURES), br: how bright and ed: how bright its edges are, 0 to 100}]. A wall
+		faces along its z: from there it hides what is behind it, from behind one sees only its edges.
 	*/
-	const SHAPES = [['ring', 'Ring'], ['line', 'Line'], ['path', 'Line with corners'], ['panel', 'Panel'], ['cube', 'Cube'], ['box', 'Box'], ['pyramid', 'Pyramid'], ['own', 'Panels as they hang'], ['none', 'Hidden']];
+	const SHAPES = [['ring', 'Ring'], ['line', 'Line'], ['path', 'Line with corners'], ['panel', 'Panel'], ['cube', 'Cube'], ['box', 'Box'], ['pyramid', 'Pyramid'], ['video', 'From the video'], ['own', 'Panels as they hang'], ['none', 'Hidden']];
 	const UNIT = 30, CM = [1, 1000], AWAY = 2000, ROOMS = 20, LEAN = 0.18, TURNS = 60; // cm of 1 in the flat picture; sizes; how far from the middle; most rooms; how much nearer ones are larger; most corners
 	const isSolid = f => f === 'cube' || f === 'box' || f === 'pyramid', int = (v, def, lo, hi) => Math.round(num(v, def, lo, hi)), text = v => typeof v === 'string' ? v.slice(0, 64) : '';
 	function cleanItem(q) {
@@ -153,13 +156,25 @@
 		o.on = q.on === 'sides' ? 'sides' : 'edges';
 		if (Array.isArray(q.run)) o.run = q.run.slice(0, 12).filter(Array.isArray).map(r => [int(r[0], 0, 0, 11), r[1] ? 1 : 0, int(r[2], 0, 0, 3), int(r[3], 0, 0, 2000)]);
 		if (Array.isArray(q.pts)) o.pts = q.pts.slice(0, TURNS).filter(Array.isArray).map(p => [0, 1, 2].map(k => num(p[k], 0, -AWAY, AWAY)).concat(int(p[3], 0, 0, 2000)));
+		if (Array.isArray(q.v)) { o.v = q.v.slice(0, 8000).map(v => typeof v === 'number' && isFinite(v) ? Math.round(Math.max(-1e4, Math.min(1e4, v))) : null); o.va = int(q.va, a, 0, 65535); }
+		if (o.f === 'video' && !o.v) o.f = 'line';
 		if (o.f === 'path' && (!o.pts || o.pts.length < 2)) bend(o, 'L', o.w);
+		return o;
+	}
+	const TEXTURES = [['concrete', 'Concrete'], ['brick', 'Brick'], ['wood', 'Wood'], ['tiles', 'Tiles'], ['plain', 'Plain']], WALLS = 24;
+	function cleanWall(q) {
+		if (!q || typeof q !== 'object') return null;
+		const o = { h: '', n: text(q.n) || 'Wall', a: 0, b: 0, f: 'wall' };
+		['x', 'y', 'z'].forEach(k => { o[k] = num(q[k], 0, -AWAY, AWAY); });
+		['rx', 'ry', 'rz'].forEach(k => { o[k] = degrees(num(q[k], 0, -1e4, 1e4)); });
+		['w', 't'].forEach(k => { o[k] = num(q[k], 200, CM[0], CM[1]); });
+		o.tx = TEXTURES.some(t => t[0] === q.tx) ? q.tx : 'concrete'; o.br = int(q.br, 35, 0, 100); o.ed = int(q.ed, 100, 0, 100);
 		return o;
 	}
 	function cleanRoom(r) {
 		if (!r || typeof r !== 'object' || !text(r.id)) return null;
 		const v = Array.isArray(r.v) ? r.v : [];
-		return { id: text(r.id), n: text(r.n) || 'My layout', v: [degrees(num(v[0], 0, -1e4, 1e4)), num(v[1], 0, -90, 90)], items: (Array.isArray(r.items) ? r.items : []).slice(0, 200).map(cleanItem).filter(Boolean) };
+		return { id: text(r.id), n: text(r.n) || 'My layout', v: [degrees(num(v[0], 0, -1e4, 1e4)), num(v[1], 0, -90, 90)], items: (Array.isArray(r.items) ? r.items : []).slice(0, 200).map(cleanItem).filter(Boolean), walls: (Array.isArray(r.walls) ? r.walls : []).slice(0, WALLS).map(cleanWall).filter(Boolean) };
 	}
 	const roomOf = (d, id) => (d && d.rooms || []).find(r => r.id === id) || null;
 	// the edges of a solid as corners, or its sides as [to the right, down, the way it faces]; y is up here
@@ -290,6 +305,8 @@
 				if (it.o & 2) r = rows - 1 - r;
 				out.push([((c + 0.5) / C - 0.5) * it.w, (0.5 - (r + 0.5) / rows) * it.t, 0]);
 			}
+		} else if (it.f === 'video') {
+			for (let i = 0; i < n; i++) { const k = 2 * (it.a + i - it.va), x = it.v[k], y = it.v[k + 1]; out.push(k >= 0 && x != null && y != null ? [x * it.w / 1000, y * it.w / 1000, 0] : null); }
 		} else if (it.f === 'own') {
 			const q = ((root.LSSpots && root.LSSpots[it.h]) || []).slice(it.a, it.b);
 			if (q.length) { const b = span(q), k = it.w / Math.max(b[2] - b[0], b[3] - b[1], 1e-6); q.forEach(p => out.push([(p[0] - (b[0] + b[2]) / 2) * k, ((b[1] + b[3]) / 2 - p[1]) * k, 0])); }
@@ -344,7 +361,7 @@
 	// a new room with everything where the flat picture has it
 	function newRoom(name, list, set) {
 		const items = arrange(list, set && !set.use ? set : null, 'flat').map(p => toItem(p));
-		return { id: 'r' + Date.now().toString(36), n: name, v: [0, 0], items };
+		return { id: 'r' + Date.now().toString(36), n: name, v: [0, 0], items, walls: [] };
 	}
 	// rows of the matrix that turns [right, down, to the viewer] as seen from v
 	function viewOf(v) {
@@ -356,11 +373,58 @@
 		const c = [0, 1, 2].map(k => { const v = pts.map(p => p[k]); return v.length ? (v.reduce((a, b) => Math.min(a, b)) + v.reduce((a, b) => Math.max(a, b))) / 2 : 0; });
 		return { c, r: pts.reduce((m, p) => Math.max(m, Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2])), 1) };
 	}
-	// items for a picture of the room, as from form(): solid ones to be turned, or seen: as it is looked at from room.v
+	// ---------- walls ----------
+	// a wall in a picture whose middle is c and whose size is r (cm): its center, half its width and height and the way it faces, as [right, down, to the viewer]
+	function plane(it, c, r) {
+		const way = v => { const q = inRoom(it, v, true); return [q[0], -q[1], q[2]]; };
+		return { c: [(it.x - c[0]) / r, (c[1] - it.y) / r, (it.z - c[2]) / r], u: way([it.w / 2 / r, 0, 0]), v: way([0, it.t / 2 / r, 0]), n: way([0, 0, 1]), w: it.w, t: it.t, near: ON_WALL / r, tx: it.tx, br: it.br, ed: it.ed };
+	}
+	const wallCorners = it => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => inRoom(it, [x * it.w / 2, y * it.t / 2, 0]));
+	const ON_WALL = 3, dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], less = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; // cm: an LED this close to a wall hangs on it
+	const eyeOf = M => M[2].map(v => v / LEAN); // where one looks from, in a picture turned by M
+	const facing = (w, eye) => dot(w.n, less(eye, w.c)) > 1e-3;
+	// whether one of the walls is between p and the eye
+	function hides(walls, p, eye) {
+		return walls.some(w => {
+			const a = dot(w.n, less(p, w.c)), b = dot(w.n, less(eye, w.c));
+			if (b <= 1e-3 || a > -w.near) return false;
+			const t = a / (a - b), q = less(p.map((v, k) => v + (eye[k] - v) * t), w.c);
+			return Math.abs(dot(q, w.u)) <= dot(w.u, w.u) && Math.abs(dot(q, w.v)) <= dot(w.v, w.v);
+		});
+	}
+	// walls around the items: 'room' (all of these), 'floor', 'back', 'left' or 'right', with names nobody has yet
+	function wallsFor(kind, items) {
+		const s = [].concat(...items.filter(i => i.f !== 'none' && i.f !== 'wall').map(ledsOf)).filter(Boolean), names = new Set(items.map(i => i.n)), end = (k, f) => s.length ? s.reduce((m, p) => f(m, p[k]), s[0][k]) : 0;
+		const lo = [0, 1, 2].map(k => end(k, Math.min)), hi = [0, 1, 2].map(k => end(k, Math.max)), m = Math.round(Math.max(20, 0.2 * Math.max(...hi.map((v, k) => v - lo[k])))), R = Math.round;
+		const x0 = R(lo[0]) - m, x1 = R(hi[0]) + m, y0 = R(lo[1]) - m, y1 = R(hi[1]) + m, z0 = R(lo[2]) - 5, z1 = Math.max(R(hi[2]) + m, z0 + R((x1 - x0) / 2)), x = (x0 + x1) / 2, y = (y0 + y1) / 2, z = (z0 + z1) / 2;
+		const all = { floor: { n: 'Floor', x, y: y0, z, rx: 90, w: x1 - x0, t: z1 - z0 }, back: { n: 'Back wall', x, y, z: z0, w: x1 - x0, t: y1 - y0 }, left: { n: 'Left wall', x: x0, y, z, ry: 90, w: z1 - z0, t: y1 - y0 }, right: { n: 'Right wall', x: x1, y, z, ry: -90, w: z1 - z0, t: y1 - y0 } };
+		return (kind === 'room' ? ['floor', 'back', 'left', 'right'] : [kind]).map(k => { const w = cleanWall(all[k]), n = w.n; for (let j = 2; names.has(w.n); j++) w.n = n + ' ' + j; return w; });
+	}
+	/*
+		What a video found for a controller, for its items: each gets its own LEDs as they were seen, the whole cm wide and where the items were.
+		seen: [x right, y down] or null for each LED. Returns how many LEDs have a place.
+	*/
+	function fromVideo(items, seen, cm) {
+		const box = pts => { const b = span(pts); return { x: (b[0] + b[2]) / 2, y: (b[1] + b[3]) / 2, w: b[2] - b[0], h: b[3] - b[1] }; }, all = seen.filter(Boolean);
+		if (!all.length) return 0;
+		const B = box(all), k = cm / Math.max(1e-6, B.w || B.h), old = [].concat(...items.map(ledsOf)).filter(Boolean), mid = sphere(old).c;
+		let found = 0;
+		items.forEach(i => {
+			const q = Array.from({ length: i.b - i.a }, (_, j) => seen[i.a + j] || null), has = q.filter(Boolean);
+			found += has.length;
+			if (!has.length) { i.f = 'none'; return; }
+			const b = box(has), size = Math.max(b.w, b.h, 1e-6);
+			i.f = 'video'; i.va = i.a; i.v = [].concat(...q.map(p => p ? [Math.round((p[0] - b.x) / size * 1000), Math.round((b.y - p[1]) / size * 1000)] : [null, null]));
+			i.w = Math.max(CM[0], Math.min(CM[1], size * k)); i.rx = i.ry = i.rz = 0;
+			[mid[0] + (b.x - B.x) * k, mid[1] - (b.y - B.y) * k, mid[2], i.w].forEach((v, j) => { i[['x', 'y', 'z', 'w'][j]] = Math.round(v * 10) / 10; });
+		});
+		return found;
+	}
+	// items for a picture of the room, as from form(): solid ones to be turned, or seen: as it is looked at from room.v. walls of it: plane() of each, M of it: how they are turned when it is seen
 	function roomItems(room, list, seen) {
-		const fs = fixtures(room, list).filter(i => i.f !== 'none').map(i => [i, ledsOf(i)]), all = [].concat(...fs.map(f => f[1].filter(Boolean))), { c, r } = sphere(all);
-		const flat = all.every(p => p.length === 3 && Math.abs(p[2] - c[2]) < 0.5), M = viewOf(flat ? [0, 0] : room.v);
-		return fs.map(([i, leds]) => {
+		const fs = fixtures(room, list).filter(i => i.f !== 'none').map(i => [i, ledsOf(i)]), all = [].concat(...fs.map(f => f[1].filter(Boolean))), ws = room.walls || [], { c, r } = sphere(all.concat(...ws.map(wallCorners))), walls = ws.map(w => plane(w, c, r));
+		const flat = !walls.length && all.every(p => p.length === 3 && Math.abs(p[2] - c[2]) < 0.5), M = viewOf(flat ? [0, 0] : room.v);
+		const eye = eyeOf(M), out = fs.map(([i, leds]) => {
 			const ids = [], q = [], q3 = flat || seen ? null : [], gaps = [];
 			let was = null;
 			leds.forEach((p, k) => {
@@ -370,6 +434,7 @@
 				was = v;
 				const at = M.map(m => m[0] * v[0] + m[1] * v[1] + m[2] * v[2]), s = flat ? 1 : 1 / (1 - LEAN * at[2]);
 				if (!q3 && p.length > 3 && M[2][0] * p[3] - M[2][1] * p[4] + M[2][2] * p[5] < 0.05) return; // on a side that faces away
+				if (!q3 && walls.length && hides(walls, v, eye)) return;
 				ids.push(i.a + k);
 				q.push([at[0] * s, at[1] * s]);
 				if (q3) q3.push(p.length > 3 ? v.concat([p[3], -p[4], p[5]]) : v);
@@ -377,6 +442,8 @@
 			gaps.sort((a, b) => a - b);
 			return { key: i.h + '\t' + i.n, h: i.h, n: i.n, a: i.a, b: i.b, x: 0, y: 0, s: 1, r: 0, f: '', own: q, q, half: 1, p: gaps[gaps.length >> 1] || 0.05, q3, ids };
 		}).filter(i => i.q.length);
+		out.walls = walls; out.M = flat || seen ? M : null;
+		return out;
 	}
 
 	// draws it as f ('ring', 'line', '' = as it was; null: as it says)
@@ -452,6 +519,6 @@
 		return failed;
 	}
 
-	return { SHAPES, BENDS, CM, LEAN, bend, putCorner, legOf, stretch, addCorner, dropCorner, isSolid, bySides, solid, joins, wayOf, partsOf, columns, inRoom, ledsOf, cleanItem, fixtures, newRoom, roomOf, viewOf, sphere, roomItems, FORMS, form, SCALE, clean, isSet, arrange, shape, points, pitch, bounds, frame, box, change, places, rename, degrees, load, save };
+	return { TEXTURES, cleanWall, wallCorners, plane, eyeOf, facing, hides, wallsFor, fromVideo, SHAPES, BENDS, CM, LEAN, bend, putCorner, legOf, stretch, addCorner, dropCorner, isSolid, bySides, solid, joins, wayOf, partsOf, columns, inRoom, ledsOf, cleanItem, fixtures, newRoom, roomOf, viewOf, sphere, roomItems, FORMS, form, SCALE, clean, isSet, arrange, shape, points, pitch, bounds, frame, box, change, places, rename, degrees, load, save };
 });
 // AI: end

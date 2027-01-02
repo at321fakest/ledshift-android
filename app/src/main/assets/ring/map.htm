@@ -154,6 +154,7 @@ header button, header label, header input { white-space: nowrap; flex-shrink: 0;
 <input type="file" id="camFile" accept="video/*" hidden>
 <input type="file" id="importFile" accept=".json,application/json" hidden>
 <script src="lsmap.js"></script>
+<script src="lscam.js"></script>
 <script>
 window.__noDevBanner = true; // full-viewport layout, see common.js
 const COLORS = ['#FFB547', '#14B8A6', '#8B5CF6', '#FF4FA3', '#3B82F6', '#3DDC84', '#F97316', '#E5E7EB'];
@@ -898,11 +899,9 @@ function makeRingLamp(c) {
 // ---------- camera mapping ----------
 /*
 	The controller blinks a code (LEDshift usermod, {"ls":{"mc":...}}) and the person films it.
-	The video is read here: its brightness over time finds where a round of the code starts, then
-	frames from the middle of each slot (averaged over up to three rounds) go to LSMap.decodeMapCode.
+	The video is read in the browser (lscam.js).
 */
 let cam = null;
-const CAM_W = 320; // frames are read at this width: enough to tell LEDs apart, quick on a phone
 function openCam(c) {
 	if (!c || !c.host) { toast('This controller has no address'); return; }
 	cam = { c, n: LSMap.controllerLength(c), slot: 500, running: false };
@@ -916,14 +915,13 @@ function openCam(c) {
 	}).catch(() => {});
 }
 function closeCam() { if (cam) cam.cancel = true; cam = null; gId('camSheet').hidden = true; }
-function camRound() { return LSMap.mapCodeSlots(cam.n) * cam.slot / 1000; }
 function camStatus(text, pct) {
 	const m = gId('camMsg'), b = gId('camBar');
 	if (m) m.textContent = text;
 	if (b) { b.parentNode.hidden = pct == null; b.style.width = (pct || 0) + '%'; }
 }
 function renderCam() {
-	const r = Math.ceil(camRound());
+	const r = Math.ceil(LSCam.round(cam.n, cam.slot));
 	let h = `<p class="mut" style="margin:0">${esc(labelOf(cam.c))} · ${cam.n} LEDs. Each LED blinks its own code, so a video shows where every LED is.</p>
 		<ol class="mut" style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px">
 		<li>Dim the room. Put the phone where you look at the lights from and keep it still.</li>
@@ -944,21 +942,7 @@ function renderCam() {
 	gId('camBody').innerHTML = h;
 	if (cam.runs) drawCam();
 }
-// the video's "all on" frame, dimmed, with each LED found drawn in its piece's color (bigger dot = first LED)
-function drawCam() {
-	const cv = gId('camCv'), W = cam.w, H = cam.h;
-	cv.width = W * 2; cv.height = H * 2;
-	const ctx = cv.getContext('2d'), img = ctx.createImageData(W, H);
-	for (let p = 0, q = 0; p < W * H; p++, q += 4) { const v = Math.min(255, cam.still[p] * 0.5); img.data[q] = img.data[q + 1] = img.data[q + 2] = v; img.data[q + 3] = 255; }
-	const tmp = document.createElement('canvas');
-	tmp.width = W; tmp.height = H;
-	tmp.getContext('2d').putImageData(img, 0, 0);
-	ctx.drawImage(tmp, 0, 0, W * 2, H * 2);
-	cam.runs.forEach((r, k) => {
-		ctx.fillStyle = OUT_COLORS[k % OUT_COLORS.length];
-		r.points.forEach(([x, y], i) => { ctx.beginPath(); ctx.arc(x * 2, y * 2, i === 0 ? 4 : 2, 0, 7); ctx.fill(); });
-	});
-}
+const drawCam = () => LSCam.show(gId('camCv'), cam, OUT_COLORS);
 async function camCode(on) {
 	try {
 		const body = on ? { ls: { mc: { on: true, ms: cam.slot, lvl: 140, min: 10 } } } : { ls: { mc: { on: false } } };
@@ -969,78 +953,9 @@ async function camCode(on) {
 		camStatus(on ? 'Running. It stops by itself after 10 minutes.' : 'Stopped. The lights are back to normal.');
 	} catch (e) { camStatus('The controller did not answer: ' + e.message); }
 }
-// one video frame at time t as luminance
-function camGrab(v, ctx, W, H, t) {
-	return new Promise(ok => {
-		v.onseeked = () => {
-			ctx.drawImage(v, 0, 0, W, H);
-			const d = ctx.getImageData(0, 0, W, H).data, L = new Float32Array(W * H);
-			for (let p = 0, q = 0; p < L.length; p++, q += 4) L[p] = 0.299 * d[q] + 0.587 * d[q + 1] + 0.114 * d[q + 2];
-			ok(L);
-		};
-		v.currentTime = Math.max(0, Math.min(v.duration - 0.05, t));
-	});
-}
 async function camDecode(file) {
-	const n = cam.n, slotS = cam.slot / 1000, slots = LSMap.mapCodeSlots(n), P = slots * slotS, bits = LSMap.mapCodeBits(n);
-	const v = document.createElement('video');
-	v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = URL.createObjectURL(file);
-	try {
-		await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('this video cannot be read here')); });
-		if (!isFinite(v.duration)) { // some recorders leave the length out: seeking far past the end makes the browser find it
-			await new Promise(ok => { v.ondurationchange = () => { if (isFinite(v.duration)) ok(); }; v.currentTime = 1e9; setTimeout(ok, 5000); });
-		}
-		const dur = v.duration;
-		if (!isFinite(dur) || dur < P + 1) throw new Error(`the video is ${Math.round(dur || 0)} s long, it needs at least ${Math.ceil(P + 1)} s`);
-		const W = CAM_W, H = Math.round(W * v.videoHeight / v.videoWidth), cv = document.createElement('canvas');
-		cv.width = W; cv.height = H;
-		const ctx = cv.getContext('2d', { willReadFrequently: true });
-		// 1. overall brightness every quarter slot over the first two rounds
-		const step = slotS / 4, span = Math.min(dur, 2 * P + 4 * slotS), series = [];
-		for (let t = 0; t < span; t += step) {
-			if (cam.cancel) throw new Error('cancelled');
-			const L = await camGrab(v, ctx, W, H, t);
-			let sum = 0;
-			for (let p = 0; p < L.length; p++) sum += L[p];
-			series.push(sum / L.length);
-			camStatus('Finding the code in the video…', 40 * t / span);
-		}
-		// 2. a round starts 2 slots before the biggest drop from "all on" to "all off"
-		const k2 = 8; // samples in two slots
-		let best = -Infinity, start = -1;
-		for (let i = k2; i + k2 <= series.length; i++) {
-			const r0 = (i - k2) * step;
-			if (r0 + P > dur) break;
-			let a = 0, b = 0;
-			for (let j = 1; j < k2 - 1; j++) { a += series[i - k2 + j]; b += series[i + j]; }
-			if (a - b > best) { best = a - b; start = r0; }
-		}
-		if (start < 0) throw new Error('no full round of the code in the video');
-		// 3. frames from the middle of each slot, over up to three rounds
-		const rounds = [];
-		for (let r = start; r + P <= dur && rounds.length < 3; r += P) rounds.push(r);
-		const offs = [-0.15, 0, 0.15], total = slots * rounds.length * offs.length;
-		let done = 0;
-		const slot = async s => {
-			const acc = new Float32Array(W * H);
-			for (const r of rounds) for (const o of offs) {
-				if (cam.cancel) throw new Error('cancelled');
-				const L = await camGrab(v, ctx, W, H, r + (s + 0.5 + o) * slotS);
-				for (let p = 0; p < acc.length; p++) acc[p] += L[p];
-				camStatus('Reading the code…', 40 + 55 * ++done / total);
-			}
-			const k = rounds.length * offs.length;
-			for (let p = 0; p < acc.length; p++) acc[p] /= k;
-			return acc;
-		};
-		const avg = (a, b) => a.map((x, p) => (x + b[p]) / 2);
-		const on = avg(await slot(0), await slot(1)), off = avg(await slot(2), await slot(3)), pairs = [];
-		for (let b = 0; b < bits; b++) pairs.push([await slot(4 + 2 * b), await slot(5 + 2 * b)]);
-		const pos = LSMap.decodeMapCode({ on, off, bits: pairs }, W, H, n);
-		Object.assign(cam, { w: W, h: H, still: on, pos, runs: LSMap.splitRuns(pos) });
-		const lamp = M.fixtures.find(f => f.ctrl === cam.c.id && f.lamp);
-		cam.lamp = lamp ? lamp.lamp.id : null;
-	} finally { URL.revokeObjectURL(v.src); }
+	const me = cam, r = await LSCam.read(file, { n: cam.n, slot: cam.slot, status: camStatus, stop: () => me.cancel }), lamp = M.fixtures.find(f => f.ctrl === me.c.id && f.lamp);
+	Object.assign(me, r, { lamp: lamp ? lamp.lamp.id : null });
 }
 // median distance between neighboring LEDs in the pieces found
 function camStep(runs) {
@@ -1063,7 +978,7 @@ function camApply() {
 	if (old.length) {
 		const leds = old.flatMap(f => LSMap.fixtureLeds(f));
 		cx = leds.reduce((a, p) => a + p[0], 0) / leds.length; cy = leds.reduce((a, p) => a + p[1], 0) / leds.length;
-	} else { const b = ctlBox(c), u = unit(); cx = b.x + b.w + 3 * u + (CAM_W / 2) * s; cy = b.y + b.h / 2; }
+	} else { const b = ctlBox(c), u = unit(); cx = b.x + b.w + 3 * u + (LSCam.WIDTH / 2) * s; cy = b.y + b.h / 2; }
 	M.fixtures = M.fixtures.filter(f => f.ctrl !== c.id);
 	const makeGroups = gId('camGroups') ? gId('camGroups').checked : false;
 	let made = 0;

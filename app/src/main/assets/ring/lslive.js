@@ -207,7 +207,7 @@
 		Several controllers in one picture, each piece where it was placed (LSPlace): a canvas for each controller, on
 		top of each other in box, all with the same frame. list: [{host, len, pieces: [[first LED, end, name], ...]}];
 		opts: maxH, view, form (LSPlace.FORMS, or room:<id> of one of your own: another layout than where they are), zoom (two fingers zoom and move it, zoomed(times) is told),
-		spin() = degrees a second a solid form turns by itself, paint(host) = options of paint(). items can be changed; redo() then shows it, in the
+		bare: without the walls of a room, spin() = degrees a second a solid form turns by itself, paint(host) = options of paint(). items can be changed; redo() then shows it, in the
 		frame [x0, y0, x1, y1] when one is set.
 	*/
 	function scene(box, list, opts = {}) {
@@ -216,10 +216,12 @@
 		const room = /^room:/.test(opts.form || '') && root.LSPlace.roomOf(rooms, opts.form.slice(5));
 		if (opts.form !== turnedFor && opts.spin) { turnedFor = opts.form; turned = room ? root.LSPlace.viewOf(room.v) : START; } // a room is first seen as it was left
 		const put = l => room ? root.LSPlace.roomItems(room, l) : opts.form ? root.LSPlace.form(opts.form, l) : root.LSPlace.arrange(l, placed, opts.view);
-		const S = { box, frame: null, items: put(list.full || list).filter(i => !list.full || !gone(i)) };
-		S.lay = host => { const h = list.find(x => x.host === host); return { pts: pose(placePts(S.items.filter(i => i.h === host))), len: h ? h.len : 0, kind: 'map', frame: S.frame || S.all }; };
+		const S = { box, frame: null }, place = (l, some) => { const all = put(l); S.walls = all.walls || []; S.fixed = all.M || null; S.items = some ? all.filter(i => !gone(i)) : all; };
+		place(list.full || list, !!list.full);
+		S.lay = host => { const h = list.find(x => x.host === host); return { pts: pose(placePts(S.items.filter(i => i.h === host)), S.walls), len: h ? h.len : 0, kind: 'map', frame: S.frame || S.all }; };
 		S.redo = () => {
 			S.all = S.items.some(i => i.q3) ? [-1.02, -1.02, 1.02, 1.02] : root.LSPlace.bounds(S.items); // a solid one has room to turn
+			if (S.fixed && !opts.bare) S.walls.forEach(w => [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([x, y]) => { const [a, b] = seenAt(S.fixed, [0, 1, 2].map(k => w.c[k] + w.u[k] * x + w.v[k] * y)); S.all = [Math.min(S.all[0], a), Math.min(S.all[1], b), Math.max(S.all[2], a), Math.max(S.all[3], b)]; }));
 			if (opts.zoom && S.all[3] - S.all[1] < (S.all[2] - S.all[0]) / 2) { const y = (S.all[1] + S.all[3]) / 2, h = (S.all[2] - S.all[0]) / 4; S.all = [S.all[0], y - h, S.all[2], y + h]; } // room for two fingers
 			(S.subs || []).forEach(s => { s.lay = layout(s); });
 			schedule();
@@ -240,7 +242,7 @@
 			if (opts.zoomed) opts.zoomed(S.frame ? z : 1);
 			schedule();
 		};
-		const posed = () => { S.subs.forEach(s => pose(s.lay.pts)); schedule(); }, isSolid = () => S.items.some(i => i.q3);
+		const posed = () => { S.subs.forEach(s => pose(s.lay.pts, S.walls)); schedule(); }, isSolid = () => S.items.some(i => i.q3);
 		// two fingers that went from one point to another (px), apart by times and around each other by roll (radians). A solid form turns under them
 		S.gesture = (times, from, to, roll) => {
 			if (!isSolid()) { S.zoomBy(times, from, to); return; }
@@ -277,8 +279,24 @@
 		S.setMaxH = h => { S.subs.forEach(s => { s.maxH = h; }); schedule(); };
 		// px on the canvas = o + (place - from) * k
 		S.view = () => { const cv = S.subs[0].canvas, W = cv.clientWidth, H = cv.clientHeight, f = S.frame || S.all, k = scaleOf(W, H, f[2] - f[0], f[3] - f[1]); return { k, ox: (W - (f[2] - f[0]) * k) / 2 - f[0] * k, oy: (H - (f[3] - f[1]) * k) / 2 - f[1] * k }; };
-		S.again = () => { S.items = put(list); S.redo(); };
-		S.stop = () => { scenes.delete(S); S.subs.forEach(s => { s.stop(); s.canvas.remove(); }); box.classList.remove('ls-scene'); };
+		S.again = () => { place(list); S.redo(); };
+		S.stop = () => { scenes.delete(S); S.subs.forEach(s => { s.stop(); s.canvas.remove(); }); if (S.back) S.back.remove(); box.classList.remove('ls-scene'); };
+		/*
+			The walls, on a canvas behind those of the lights. They are drawn only when something about them or the view changed.
+		*/
+		S.drawWalls = () => {
+			const on = !opts.bare && S.walls.length > 0, cv = S.subs[0] && S.subs[0].canvas;
+			if (!on || !cv || !cv.clientWidth) { if (S.back) S.back.hidden = true; return; }
+			if (!S.back) { S.back = box.appendChild(document.createElement('canvas')); S.back.className = 'ls-walls'; }
+			const W = cv.clientWidth, H = cv.clientHeight, M = S.fixed || turned, v = S.view(), dpr = window.devicePixelRatio || 1, key = JSON.stringify([W, H, dpr, M, v, S.walls, accent()]);
+			S.back.hidden = false;
+			if (S.back.key === key) return;
+			S.back.key = key;
+			S.back.style.height = H + 'px'; S.back.width = Math.round(W * dpr); S.back.height = Math.round(H * dpr);
+			const g = S.back.getContext('2d');
+			g.setTransform(dpr, 0, 0, dpr, 0, 0);
+			drawWalls(g, S.walls, M, p => { const [x, y] = seenAt(M, p); return [v.ox + x * v.k, v.oy + y * v.k]; });
+		};
 		scenes.add(S);
 		if (opts.spin) requestAnimationFrame(spin);
 		return S;
@@ -288,9 +306,45 @@
 	const mul = (a, b) => a.map(r => [0, 1, 2].map(j => r[0] * b[0][j] + r[1] * b[1][j] + r[2] * b[2][j]));
 	const START = mul(about(0, 0.5), about(1, 0.6));
 	let turned = START, turnedFor = null, rooms = null; // turnedFor: the form it is for; rooms: what was kept with the places
-	// puts the LEDs of a solid form where they are seen, nearer ones a bit larger; back: on a side that faces away
-	function pose(pts) {
-		const M = turned;
+	const accent = () => getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#fff';
+	// where a point [right, down, to the viewer] of a solid form turned by M is seen
+	function seenAt(M, q) { const [x, y, z] = M.map(m => m[0] * q[0] + m[1] * q[1] + m[2] * q[2]), k = 1 / Math.max(0.2, 1 - root.LSPlace.LEAN * z); return [x * k, y * k]; }
+	const TONES = { concrete: [150, 153, 160], brick: [176, 104, 82], wood: [170, 126, 84], tiles: [150, 164, 172], plain: [150, 150, 156] }, PARTS_MOST = 900; // colors at 100%; most bricks on a wall, they get larger then
+	/*
+		Draws walls (LSPlace.plane) that lie behind the lights: opaque with a texture, the edges in the accent color. From behind only the edges.
+		M: how the picture is turned, at(point) = where that is in px.
+	*/
+	function drawWalls(g, walls, M, at) {
+		const P = root.LSPlace, eye = P.eyeOf(M), acc = accent(), deep = w => M[2][0] * w.c[0] + M[2][1] * w.c[1] + M[2][2] * w.c[2];
+		walls.slice().sort((a, b) => deep(a) - deep(b)).forEach(w => {
+			const pt = (x, y) => at([0, 1, 2].map(k => w.c[k] + w.u[k] * (2 * x / w.w - 1) + w.v[k] * (2 * y / w.t - 1))), path = q => { g.beginPath(); q.forEach(([x, y], k) => k ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); };
+			const rim = [pt(0, 0), pt(w.w, 0), pt(w.w, w.t), pt(0, w.t)], front = P.facing(w, eye);
+			if (front) {
+				const base = TONES[w.tx], lit = w.br / 100 * (0.72 + 0.28 * Math.abs(w.n[2])), tone = k => 'rgb(' + base.map(c => Math.round(Math.min(255, c * lit * k))).join() + ')'; // walls to the side are a bit darker, so the corners show
+				const chance = (i, j) => { const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return s - Math.floor(s); };
+				const tile = (x0, y0, x1, y1, k) => { x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(w.w, x1); y1 = Math.min(w.t, y1); if (x1 <= x0 || y1 <= y0) return; path([pt(x0, y0), pt(x1, y0), pt(x1, y1), pt(x0, y1)]); g.fillStyle = tone(k); g.fill(); };
+				// rows of tiles a by b cm with a gap, every other one moved by off; vary: how much they differ
+				const rows = (a, b, gap, off, vary, more) => {
+					while (w.w / a * (w.t / b) > PARTS_MOST) { a *= 1.5; b *= 1.5; gap *= 1.5; }
+					for (let j = 0; j * b < w.t; j++) { const s = off < 0 ? chance(j, 5) : j % 2 * off; for (let i = -1; (i + s) * a < w.w; i++) { const x = (i + s) * a, k = 1 - vary / 2 + vary * chance(i, j); tile(x, j * b, x + a - gap, (j + 1) * b - gap, k); if (more) more(x, j * b, a, b, k); } }
+				};
+				path(rim); g.fillStyle = tone(w.tx === 'plain' ? 1 : 0.55); g.fill();
+				if (w.tx === 'brick') rows(24, 8, 1.2, 0.5, 0.45);
+				else if (w.tx === 'tiles') rows(30, 30, 0.8, 0, 0.12);
+				else if (w.tx === 'wood') rows(160, 14, 0.6, -1, 0.4, (x, y, a, b, k) => { for (let q = 1; q < 4; q++) { const h = y + b * (q + chance(x, y + q) * 0.6) / 4.6; tile(x, h, x + a - 0.6, h + 0.5, k * 0.84); } });
+				else if (w.tx === 'concrete') rows(60, 60, 0.7, 0, 0.26, (x, y, a, b) => { [0.2, 0.8].forEach(u => [0.25, 0.75].forEach(v => { const r = a / 75; tile(x + a * u - r, y + b * v - r, x + a * u + r, y + b * v + r, 0.6); })); }); // with the holes of its formwork
+			}
+			if (!w.ed) return;
+			g.save();
+			path(rim); g.strokeStyle = acc; g.lineJoin = 'round';
+			g.globalAlpha = w.ed / 100 * (front ? 0.22 : 0.07); g.lineWidth = 6; g.stroke();
+			g.globalAlpha = w.ed / 100 * (front ? 0.9 : 0.3); g.lineWidth = 1.5; g.stroke();
+			g.restore();
+		});
+	}
+	// puts the LEDs of a solid form where they are seen, nearer ones a bit larger; back: on a side that faces away, or hid behind a wall
+	function pose(pts, walls) {
+		const M = turned, eye = walls && walls.length ? root.LSPlace.eyeOf(M) : null;
 		pts.forEach(p => {
 			const q = p.q3;
 			if (!q) return;
@@ -299,6 +353,8 @@
 			p.y = (M[1][0] * q[0] + M[1][1] * q[1] + M[1][2] * q[2]) * k;
 			p.k = k;
 			p.back = q.length > 3 && M[2][0] * q[3] + M[2][1] * q[4] + M[2][2] * q[5] < 0.05;
+			p.hid = !!eye && root.LSPlace.hides(walls, q, eye);
+			if (p.hid) p.back = true;
 		});
 		return pts;
 	}
@@ -382,7 +438,7 @@
 				g.beginPath(); g.arc(x, y, Math.max(0.8, s * (lay.kind === 'strip' ? 0.3 : 0.42)), 0, 7); g.fill();
 			}
 		};
-		if (solid) { g.globalAlpha = 0.09; lay.pts.forEach((p, i) => { if (p.back) dot(p, i); }); g.globalAlpha = 1; } // what faces away shines through faintly
+		if (solid) { g.globalAlpha = 0.09; lay.pts.forEach((p, i) => { if (p.back && !p.hid) dot(p, i); }); g.globalAlpha = 1; } // what faces away shines through faintly
 		lay.pts.forEach((p, i) => { if (!p.back) dot(p, i); });
 		// the brush under each finger; dashed when it erases
 		(sub.tips ? sub.tips() : []).forEach(([x, y]) => {
@@ -397,7 +453,7 @@
 
 	function schedule() {
 		if (raf) return;
-		raf = requestAnimationFrame(() => { raf = 0; subs.forEach(draw); });
+		raf = requestAnimationFrame(() => { raf = 0; subs.forEach(draw); scenes.forEach(s => s.drawWalls()); });
 	}
 
 	/*
@@ -788,7 +844,7 @@
 			cv.className = 'ls-back';
 			cv.setAttribute('aria-hidden', 'true');
 			(into || document.body).appendChild(cv);
-			if (placed && all) { back = scene(cv, all, { maxH: Math.max(200, innerHeight * 0.7), view: s.bgView, part }); back.canvas = cv; }
+			if (placed && all) { back = scene(cv, all, { maxH: Math.max(200, innerHeight * 0.7), view: s.bgView, part, bare: true }); back.canvas = cv; }
 			else back = attach(cv, host, { len, maxH: Math.max(200, innerHeight * 0.7), rings: pieces.length ? pieces : [[0, len]], view: s.bgView, part });
 			back.key = key;
 		}
@@ -803,6 +859,6 @@
 	});
 	window.addEventListener('resize', schedule);
 
-	root.LSLive = { also, attach, scene, setPlace, isPlaced: () => !!placed, background, backLevel, paint, whitePaint, ripples, brush, BRUSH, blast, light, clearPaint, painted, setMap, redraw: schedule };
+	root.LSLive = { also, attach, scene, drawWalls, setPlace, isPlaced: () => !!placed, background, backLevel, paint, whitePaint, ripples, brush, BRUSH, blast, light, clearPaint, painted, setMap, redraw: schedule };
 })(typeof self !== 'undefined' ? self : this);
 // AI: end

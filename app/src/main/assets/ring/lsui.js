@@ -191,6 +191,7 @@ html.ls-font body { font-weight: var(--ls-fw); }`;
 .ls-scene { position: relative; }
 .ls-scene > canvas { display: block; width: 100%; background: none !important; border-radius: 0 !important; }
 .ls-scene > canvas + canvas { position: absolute; left: 0; top: 0; }
+.ls-scene { isolation: isolate; } .ls-scene > canvas.ls-walls { z-index: -1; pointer-events: none; } .ls-scene > canvas[hidden] { display: none; }
 .ls-back { position: fixed; z-index: -1; left: 0; right: 0; top: 50%; width: 100%; transform: translateY(-50%); pointer-events: none; mix-blend-mode: screen; }
 .ls-bg body { background: transparent; }
 .ls-flat { --cb: color-mix(in srgb, var(--acc) 40%, transparent); }

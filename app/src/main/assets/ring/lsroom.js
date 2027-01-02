@@ -2,7 +2,7 @@
 /*
 	The editor for a layout of your own (LSPlace: rooms): the lights in 3D, in cm. A tap picks a fixture, its arrows or a finger on it
 	move it, a finger beside it turns the view, two fingers zoom. Shape makes it a cube, a ring and so on; the edges of a solid are
-	tapped in the order the strip runs, those of a line with corners are dragged. Show on lights runs along what is picked on the real lights.
+	tapped in the order the strip runs, a video can say where each LED is (lscam.js), walls and a floor hide what is behind them. The edges of a line with corners are dragged. Show on lights runs along what is picked on the real lights.
 
 	LSRoom.open({room, list: as for LSPlace.arrange(), fresh: it is new, use: all previews show it, names(host), can(host): its LEDs can be lit,
 	done(room or null when deleted, use)}). Nothing is kept before done. Uses valueRow(), el(), esc() and toast() of home.htm.
@@ -10,7 +10,7 @@
 (function (root) {
 	'use strict';
 	const P = root.LSPlace, AXES = [['x', 'Left / right (cm)', '#ff7b6b', [1, 0, 0]], ['y', 'Up / down (cm)', '#7ddc8a', [0, 1, 0]], ['z', 'Depth (cm)', '#6fb7ff', [0, 0, 1]]];
-	const VIEWS = [['Front', [0, 0]], ['Top', [0, 90]], ['Side', [-90, 0]], ['3D', [30, 25]]], TABS = ['Place', 'Turn', 'Shape'], SIZE = 40, ARROW = 62, NEAR = 24, CATCH = 9, UNDO = 60; // CATCH: px from being in line with the next corner
+	const VIEWS = [['Front', [0, 0]], ['Top', [0, 90]], ['Side', [-90, 0]], ['3D', [30, 25]]], TABS = ['Place', 'Turn', 'Shape'], SIZE = 40, ARROW = 62, NEAR = 24, CATCH = 9, UNDO = 60, COLORS = ['#ffb347', '#6fb7ff', '#7ddc8a', '#ff7b6b', '#c79bff', '#ffe066']; // CATCH: px from being in line with the next corner
 	let R = null, box = null; // R: what is edited, see open()
 
 	const style = `#roomSheet { position: fixed; inset: 0; z-index: 16; background: var(--bg); display: flex; flex-direction: column; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 14px calc(10px + env(safe-area-inset-bottom)); }
@@ -21,8 +21,9 @@
 #rmView { position: relative; flex: 1 1 0; min-height: 180px; border: 1px solid var(--s2); border-radius: 16px; overflow: hidden; } #rmView canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 #rmView .views { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 4px; } #rmView .views button { min-height: 36px; padding: 0 11px; font-size: 12px; background: var(--bg); } #rmTip { position: absolute; left: 12px; right: 12px; top: 9px; font-size: 13px; color: var(--mut); pointer-events: none; }
 #rmBody { flex-shrink: 0; max-height: 40vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; } #rmBody .slider, #rmBody .pick { grid-template-columns: 104px minmax(0, 1fr); } #rmBody .slider:has(> .num) { grid-template-columns: 104px minmax(0, 1fr) 62px; } #rmBody .slider { min-height: 38px; }
-#rmBody .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } #rmBody .two .pick { grid-template-columns: auto minmax(0, 1fr); } #rmBody input[type=number] { width: 100%; }`;
+#rmBody .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } #rmBody .two .pick { grid-template-columns: auto minmax(0, 1fr); } #rmBody input[type=number] { width: 100%; } #rmBody button { min-height: 40px; } #roomSheet button:disabled { opacity: .4; } #rmBody canvas { max-height: 20vh; align-self: center; max-width: 100%; border-radius: 10px; } #rmBar { height: 4px; border-radius: 2px; background: var(--acc); width: 0; }`;
 
+	const wall = i => !!i && i.f === 'wall'; // they are the last ones of R.items
 	const sel = () => R.items[R.sel], solidOn = () => R.tab === 2 && !!sel() && P.isSolid(sel().f), wiring = () => solidOn() && P.wayOf(sel()).length < P.solid(sel()).parts; // edges are being tapped: no finger picks another light then
 	const pathOn = () => R.tab === 2 && !!sel() && sel().f === 'path', partOn = () => (solidOn() || pathOn()) && R.part >= 0 ? P.partsOf(sel())[R.part] : null; // R.part: the picked edge, side or corner
 	const button = (to, text, fn, cls) => { const b = el('button', cls || '', esc(text)); b.onclick = fn; to.appendChild(b); return b; };
@@ -31,13 +32,13 @@
 		l.querySelector('select').onchange = e => fn(e.target.value);
 		return l;
 	}
-	const nameOf = i => (R.list.length > 1 ? R.names(i.h) + ' · ' : '') + i.n;
+	const nameOf = i => (R.list.length > 1 && !wall(i) ? R.names(i.h) + ' · ' : '') + i.n;
 
 	// ---------- changes ----------
 	const note = was => { R.undo.push(was || JSON.stringify(R.items)); if (R.undo.length > UNDO) R.undo.shift(); R.undoBtn.disabled = false; };
 	// the items after something changed which LEDs they have; h, a: the one to pick
 	function settle(h, a) {
-		R.items = P.fixtures({ items: R.items }, R.list);
+		R.items = P.fixtures({ items: R.items }, R.list).concat(R.items.filter(wall));
 		R.sel = Math.max(0, R.items.findIndex(i => i.h === h && i.a === a));
 	}
 	function undo() {
@@ -45,7 +46,7 @@
 		if (!was) return;
 		R.items = JSON.parse(was);
 		R.undoBtn.disabled = !R.undo.length;
-		R.sel = Math.max(0, R.items.findIndex(q => i && q.h === i.h && q.a === i.a));
+		R.sel = Math.max(0, R.items.findIndex(q => i && q.h === i.h && q.a === i.a && (!wall(i) || q.n === i.n)));
 		R.part = -1; R.wire = false;
 		fit(); body();
 	}
@@ -64,8 +65,8 @@
 	}
 
 	// ---------- the picture ----------
-	const corners = i => (i.f === 'path' ? i.pts : P.solid(i).v).map(v => P.inRoom(i, v)), framed = i => i.f === 'path' || P.isSolid(i.f);
-	const lines = i => i.f === 'path' ? i.pts.map((p, j) => [j, (j + 1) % i.pts.length]).slice(0, i.cl ? undefined : -1) : P.solid(i).e; // from corner to corner
+	const corners = i => wall(i) ? P.wallCorners(i) : (i.f === 'path' ? i.pts : P.solid(i).v).map(v => P.inRoom(i, v)), framed = i => i.f === 'path' || P.isSolid(i.f) || wall(i);
+	const lines = i => wall(i) ? [[0, 1], [1, 2], [2, 3], [3, 0]] : i.f === 'path' ? i.pts.map((p, j) => [j, (j + 1) % i.pts.length]).slice(0, i.cl ? undefined : -1) : P.solid(i).e; // from corner to corner
 	// points that stand for an item, also where it has no LEDs yet
 	const ground = i => i.f === 'none' ? [] : P.ledsOf(i).filter(Boolean).concat(framed(i) ? corners(i) : []);
 	function fit() {
@@ -74,10 +75,11 @@
 		R.low = Math.min(...[].concat(...R.items.map(ground)).map(p => p[1]));
 		draw();
 	}
-	const inView = () => R.items.every(i => ground(i).every(p => { const q = at(p); return q[0] > 0 && q[1] > 0 && q[0] < R.W && q[1] < R.H; }));
+	const inView = () => R.items.every(i => wall(i) || ground(i).every(p => { const q = at(p); return q[0] > 0 && q[1] > 0 && q[0] < R.W && q[1] < R.H; }));
 	// where a point of the room is: [x, y in px, how near, its size]
-	function at(p) {
-		const v = [(p[0] - R.mid[0]) / R.r, (R.mid[1] - p[1]) / R.r, (p[2] - R.mid[2]) / R.r], q = R.M.map(m => m[0] * v[0] + m[1] * v[1] + m[2] * v[2]), k = 1 / Math.max(0.2, 1 - P.LEAN * q[2]);
+	const unit = p => [(p[0] - R.mid[0]) / R.r, (R.mid[1] - p[1]) / R.r, (p[2] - R.mid[2]) / R.r], at = p => seen(unit(p));
+	function seen(v) {
+		const q = R.M.map(m => m[0] * v[0] + m[1] * v[1] + m[2] * v[2]), k = 1 / Math.max(0.2, 1 - P.LEAN * q[2]);
 		return [R.W / 2 + R.pan[0] + q[0] * k * R.k, R.H / 2 + R.pan[1] + q[1] * k * R.k, q[2], k];
 	}
 	// how far px on the screen are in the room, in the plane one looks at
@@ -104,7 +106,9 @@
 		R.M = P.viewOf(R.view);
 		R.k = Math.min(W / 2 - 22, H / 2 - 40) * R.zoom;
 		const line = (a, b) => { g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); }, disc = (q, r) => { g.beginPath(); g.arc(q[0], q[1], r, 0, 7); g.fill(); };
-		if (isFinite(R.low) && R.view[1] > 1) { // the floor, when one looks down on it
+		const walls = R.items.filter(wall).map(i => P.plane(i, R.mid, R.r)), eye = P.eyeOf(R.M);
+		if (walls.length) LSLive.drawWalls(g, walls, R.M, seen);
+		else if (isFinite(R.low) && R.view[1] > 1) { // the floor, when one looks down on it
 			const n = 5, s = R.r * 1.2 / n;
 			g.strokeStyle = '#1b1e25'; g.lineWidth = 1;
 			for (let j = -n; j <= n; j++) { const p = (x, z) => at([R.mid[0] + x * s, R.low - R.r * 0.04, R.mid[2] + z * s]); line(p(j, -n), p(j, n)); line(p(-n, j), p(n, j)); }
@@ -115,14 +119,15 @@
 			const mine = k === R.sel, wires = mine && solidOn(), bent = mine && pathOn(), leds = P.ledsOf(i), n = leds.length;
 			if (framed(i)) {
 				const v = corners(i).map(at);
-				g.strokeStyle = mine ? '#555b68' : '#2a2e36'; g.lineWidth = bent || wires && !P.bySides(i) ? 5 : 1.5; g.lineCap = 'round';
+				if (wall(i) && !mine) return;
+				g.strokeStyle = wall(i) ? '#fff' : mine ? '#555b68' : '#2a2e36'; g.lineWidth = bent || wires && !P.bySides(i) ? 5 : 1.5; g.lineCap = 'round';
 				lines(i).forEach(([a, b]) => line(v[a], v[b]));
 			}
 			const part = mine ? partOn() : null, gone = P.bySides(i) ? p => R.M[2][0] * p[3] - R.M[2][1] * p[4] + R.M[2][2] * p[5] < 0.05 : () => false;
 			leds.forEach((p, j) => {
 				if (!p) return;
 				const q = at(p), t = 1 - 0.65 * j / n, hot = part && j >= part.i && j < part.i + part.n;
-				g.globalAlpha = gone(p) ? 0.15 : !mine && busy ? 0.3 : 1;
+				g.globalAlpha = gone(p) ? 0.15 : walls.length && P.hides(walls, unit(p), eye) ? 0.18 : !mine && busy ? 0.3 : 1;
 				g.fillStyle = !mine ? '#6a7180' : hot ? '#fff' : part ? '#8d93a0' : `rgb(${[255, 255, 255].map(c => Math.round(c * t)).join()})`;
 				disc(q, (mine ? hot ? 3.4 : 2.6 : 2) * q[3]);
 			});
@@ -273,12 +278,15 @@
 	}
 
 	// ---------- the values ----------
+	const filmEnd = () => { if (R.film) { R.filmOff(); R.film = null; } };
 	function body() {
+		filmEnd();
 		const b = R.body, i = sel();
 		R.pickSel.innerHTML = R.items.map((q, k) => `<option value="${k}"${k === R.sel ? ' selected' : ''}>${esc(nameOf(q))}</option>`).join('');
 		R.tabs.forEach((t, k) => t.classList.toggle('on', k === R.tab));
 		b.innerHTML = '';
 		R.show = null;
+		R.showBtn.disabled = wall(i) && !R.chasing;
 		if (!i) return;
 		let t = 0; // a drag of a slider is one step for Undo
 		const change = fn => { if (Date.now() - t > 800) note(); t = Date.now(); fn(); draw(); clearTimeout(R.late); R.late = setTimeout(() => { if (R && !inView()) fit(); }, 500); };
@@ -292,13 +300,16 @@
 		if (!R.tab) R.show = () => rows.forEach((r, j) => { const n = r.querySelector('.num'); if (n) n.value = Math.round(i[AXES[j][0]]); });
 	}
 	function shapeRows(b, i, row) {
-		const again = fn => v => { note(); fn(v); body(); fit(); }, spots = root.LSSpots && root.LSSpots[i.h], n = i.b - i.a, cm = (label, k) => row(label + ' (cm)', P.CM[0], P.CM[1], () => i[k], v => { i[k] = v; }, { bend: 2.5 });
-		b.appendChild(pick('Shape', P.SHAPES.filter(s => s[0] !== 'own' || spots), i.f, again(v => { reshape(i, v); R.part = -1; })));
+		const again = fn => v => { note(); fn(v); body(); fit(); };
+		if (wall(i)) { wallRows(b, i, row, again); return; }
+		const spots = root.LSSpots && root.LSSpots[i.h], n = i.b - i.a, cm = (label, k) => row(label + ' (cm)', P.CM[0], P.CM[1], () => i[k], v => { i[k] = v; }, { bend: 2.5 });
+		b.appendChild(pick('Shape', P.SHAPES.filter(s => s[0] === 'own' ? spots : s[0] !== 'video' || i.v), i.f, again(v => { reshape(i, v); R.part = -1; })));
 		const two = () => b.appendChild(el('div', 'two')), flip = to => button(to, 'Other way round', again(() => { i.fl = i.fl ? 0 : 1; }), i.fl ? 'on' : '');
 		if (i.f === 'ring') { cm('Diameter', 'w'); row('Start (°)', -180, 180, () => i.st, v => { i.st = v; }); flip(b); }
 		else if (i.f === 'line') { cm('Length', 'w'); flip(b); }
 		else if (i.f === 'path') pathRows(b, i, row, again, two);
 		else if (i.f === 'own') cm('Width', 'w');
+		else if (i.f === 'video') cm('Size', 'w');
 		else if (i.f === 'panel') {
 			cm('Width', 'w'); cm('Height', 't');
 			row('Columns', 1, Math.min(200, n), () => P.columns(i, n), v => { i.c = v; }, { bend: 2 });
@@ -306,6 +317,14 @@
 			q.append(pick('Start', [[0, 'Top left'], [1, 'Top right'], [2, 'Bottom left'], [3, 'Bottom right']], i.o, again(v => { i.o = +v; })), pick('Runs', [[0, 'In rows'], [1, 'In columns']], i.vt, again(v => { i.vt = +v; })));
 			button(b, 'Back and forth', again(() => { i.sn = i.sn ? 0 : 1; }), i.sn ? 'on' : '');
 		} else if (P.isSolid(i.f)) solidRows(b, i, row, again, cm, two);
+	}
+	function wallRows(b, i, row, again) {
+		const cm = (label, k) => row(label + ' (cm)', P.CM[0], P.CM[1], () => i[k], v => { i[k] = v; }, { bend: 2 });
+		b.appendChild(pick('Texture', P.TEXTURES, i.tx, again(v => { i.tx = v; })));
+		cm('Width', 'w'); cm(Math.abs(Math.abs(i.rx) - 90) < 1 ? 'Depth' : 'Height', 't');
+		row('Brightness (%)', 0, 100, () => i.br, v => { i.br = v; });
+		row('Edges (%)', 0, 100, () => i.ed, v => { i.ed = v; });
+		button(b, 'Remove', again(() => { R.items.splice(R.sel, 1); R.sel = 0; }));
 	}
 	function pathRows(b, i, row, again, two) {
 		const n = i.b - i.a, j = R.part = Math.min(R.part, i.pts.length - 1), legs = P.partsOf(i), rows = [];
@@ -349,9 +368,10 @@
 		button(q, `Tap the ${what}s in order`, again(() => { i.run = []; R.part = -1; }));
 		q.appendChild(el('div', 'mut', `${used} of ${n} LEDs`)).style.alignSelf = 'center';
 	}
-	// a shape for a fixture, or for LEDs chosen by hand
+	// something new: a shape for a fixture or for LEDs chosen by hand, walls, or what a video shows
 	function addForm() {
-		const b = R.body, i = sel(), strips = R.items.map(q => [q.h, q.a, q.b, nameOf(q), q]), now = { f: 'cube', k: R.sel };
+		filmEnd();
+		const b = R.body, i = sel(), strips = R.items.filter(q => !wall(q)).map(q => [q.h, q.a, q.b, nameOf(q), q]), now = { f: 'cube', k: wall(i) ? 0 : R.sel };
 		R.show = null;
 		R.tabs.forEach(t => t.classList.remove('on'));
 		R.list.forEach(h => { if (R.items.filter(q => q.h === h.host).length > 1) strips.push([h.host, 0, h.len, 'All of ' + R.names(h.host), null]); });
@@ -359,12 +379,17 @@
 		b.innerHTML = '';
 		const first = el('label', 'pick', '<span>First LED</span><input type="number" inputmode="numeric" min="0">'), count = el('label', 'pick', '<span>LEDs</span><input type="number" inputmode="numeric" min="1">'), A = first.querySelector('input'), N = count.querySelector('input');
 		const fill = () => { const s = strips[now.k]; A.value = s[1]; N.value = s[2] - s[1]; };
-		b.append(pick('Shape', P.SHAPES.filter(s => s[0] !== 'own' && s[0] !== 'none'), now.f, v => { now.f = v; }), pick('Strip', strips.map((s, k) => [k, s[3]]), now.k, v => { now.k = +v; fill(); }));
+		const kind = b.appendChild(pick('Add', [], '', v => { now.f = v; if (v === 'video') videoForm(); else only.forEach(e => { e.hidden = WALLS.some(w => w[0] === v); e.style.display = e.hidden ? 'none' : ''; }); }));
+		const group = (n, l) => `<optgroup label="${n}">` + l.map(([k, t]) => `<option value="${k}"${k === now.f ? ' selected' : ''}>${esc(t)}</option>`).join('') + '</optgroup>';
+		kind.querySelector('select').innerHTML = group('Lights', P.SHAPES.filter(s => !['own', 'none', 'video'].includes(s[0])).concat([['video', 'From a video']])) + group('Walls', WALLS);
+		b.append(pick('Strip', strips.map((s, k) => [k, s[3]]), now.k, v => { now.k = +v; fill(); }));
 		const two = b.appendChild(el('div', 'two')), end = b.appendChild(el('div', 'two'));
 		two.append(first, count);
+		const only = [b.children[1], two];
 		fill();
 		button(end, 'Cancel', body);
 		button(end, 'Add', () => {
+			if (WALLS.some(w => w[0] === now.f)) { addWalls(now.f); return; }
 			const s = strips[now.k], len = R.list.find(h => h.host === s[0]).len, a = Math.max(0, Math.min(len - 1, Math.round(+A.value) || 0)), z = Math.max(a + 1, Math.min(len, a + (Math.round(+N.value) || 1))), same = s[4] && a === s[1] && z === s[2];
 			note();
 			let it = s[4];
@@ -379,6 +404,85 @@
 			R.tab = 2; R.part = -1;
 			body(); fit();
 		}, 'pri');
+	}
+
+	const WALLS = [['room', 'Room (floor, 3 walls)'], ['floor', 'Floor'], ['back', 'Wall'], ['left', 'Left wall'], ['right', 'Right wall']];
+	function addWalls(kind) {
+		note();
+		const more = P.wallsFor(kind, R.items);
+		R.sel = R.items.length;
+		R.items.push(...more);
+		R.tab = 2; R.part = -1;
+		if (R.view[0] === 0 && R.view[1] === 0) R.view = [30, 20]; // from the front a floor is a line
+		body(); fit();
+	}
+
+	// ---------- from a video ----------
+	// the controller blinks the number of each LED, a video of that says where they are (lscam.js). Its fixtures get their LEDs as they were seen
+	function videoForm() {
+		const b = R.body, hosts = R.list.filter(h => !(root.LSSpots && root.LSSpots[h.host])), i = sel(), me = { h: (hosts.find(h => i && h.host === i.h) || hosts[0] || {}).host, slot: 500, on: false, n: 0 };
+		R.show = null;
+		R.tabs.forEach(t => t.classList.remove('on'));
+		b.innerHTML = '';
+		const live = () => R && R.film === me && b.isConnected, len = h => R.list.find(x => x.host === h).len, leave = () => body();
+		if (!me.h) { b.appendChild(el('p', 'mut', 'No strip to film here.')); button(b, 'Cancel', leave); return; }
+		const form = b.appendChild(el('div')), say = b.appendChild(el('div', 'mut')), bar = b.appendChild(el('div')), out = b.appendChild(el('div')), end = b.appendChild(el('div', 'two')), file = b.appendChild(el('input'));
+		form.style.cssText = out.style.cssText = 'display:flex;flex-direction:column;gap:8px';
+		bar.id = 'rmBar'; file.type = 'file'; file.accept = 'video/*'; file.hidden = true;
+		const status = (t, p) => { if (!live()) return; say.textContent = t; bar.style.width = (p || 0) + '%'; };
+		const hint = () => status(`Dim the room, keep the phone still, film ${Math.ceil(2 * LSCam.round(me.n, me.slot)) + 2} sec.`);
+		const count = async () => { me.n = len(me.h); hint(); const h = me.h; try { const q = await (await fetch('http://' + h + '/json/info')).json(); if (h === me.h && q.leds && q.leds.count) { me.n = q.leds.count; if (!me.busy) hint(); } } catch (e) {} };
+		const code = async on => {
+			const r = await fetch('http://' + me.h + '/json/state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ls: { mc: on ? { on: true, ms: me.slot, lvl: 140, min: 10 } : { on: false } } }) });
+			if (!r.ok) throw new Error('HTTP ' + r.status);
+			me.on = on;
+			go.textContent = on ? 'Stop blinking' : 'Start blinking'; go.classList.toggle('on', on);
+		};
+		R.film = me;
+		R.filmOff = () => { me.gone = true; if (me.on) code(false).catch(() => {}); };
+		if (hosts.length > 1) form.appendChild(pick('Controller', hosts.map(h => [h.host, R.names(h.host)]), me.h, async v => { if (me.on) await code(false).catch(() => {}); me.h = v; out.innerHTML = ''; count(); }));
+		form.appendChild(pick('Blinking', [[500, 'Normal'], [800, 'Slow, for a blurry camera']], 500, async v => { me.slot = +v; hint(); if (me.on) await code(true).catch(() => {}); }));
+		const two = form.appendChild(el('div', 'two')), go = button(two, 'Start blinking', async () => {
+			if (R.chasing) chase(false);
+			if (!me.on && !R.can(me.h)) { toast('This needs LEDshift firmware on ' + R.names(me.h), true); return; }
+			try { await code(!me.on); } catch (e) { toast(R.names(me.h) + ' did not answer', true); }
+		});
+		const take = button(two, 'Pick the video', () => file.click());
+		button(end, 'Cancel', leave);
+		const use = button(end, 'Use', () => {
+			const cm = Math.max(1, Math.min(1000, +me.wide.value || 100)), h = me.h;
+			note();
+			const found = P.fromVideo(R.items.filter(q => q.h === h), me.seen, cm);
+			leave();
+			R.sel = Math.max(0, R.items.findIndex(q => q.h === h)); R.tab = 0;
+			body(); fit();
+			toast(found + ' LEDs placed');
+		}, 'pri');
+		use.disabled = true;
+		file.onchange = async () => {
+			const f = file.files[0];
+			file.value = '';
+			if (!f) return;
+			if (me.on) code(false).catch(() => {});
+			me.busy = take.disabled = use.disabled = true; out.innerHTML = '';
+			try {
+				const r = await LSCam.read(f, { n: me.n, slot: me.slot, status, stop: () => me.gone || !live() });
+				if (!live()) return;
+				me.seen = r.pos.map(p => p && [p[0], p[1]]);
+				r.runs.forEach(q => q.points.forEach((p, k) => { me.seen[q.from + k] = p; })); // with the short gaps filled in
+				const n = r.pos.filter(Boolean).length, pic = out.appendChild(el('canvas')), w = el('label', 'pick', '<span>Width (cm)</span><input type="number" inputmode="numeric" min="1" max="1000">');
+				LSCam.show(pic, r, COLORS);
+				status(`Saw ${n} of ${me.n} LEDs` + (n < me.n * 0.8 ? '. Try closer, steadier or darker.' : ''));
+				out.prepend(w);
+				form.style.display = 'none'; // what was found needs the room
+				me.wide = w.querySelector('input');
+				const x = [].concat(...R.items.filter(q => q.h === me.h).map(P.ledsOf)).filter(Boolean).map(p => p[0]);
+				me.wide.value = Math.round(Math.max(1, x.length ? x.reduce((a, v) => Math.max(a, v)) - x.reduce((a, v) => Math.min(a, v)) : 100));
+				use.disabled = !n;
+			} catch (e) { status('Could not read it: ' + e.message); }
+			me.busy = take.disabled = false;
+		};
+		count();
 	}
 
 	// ---------- on the lights ----------
@@ -404,11 +508,13 @@
 	// ---------- open and close ----------
 	function close(keep) {
 		if (!R) return;
-		const r = R, out = keep ? { id: r.room.id, n: r.name.value.trim().slice(0, 40) || 'My layout', v: r.view, items: r.items.concat(r.room.items.filter(i => !r.list.some(h => h.host === i.h))) } : null; // what is not here now stays
+		const r = R, out = keep ? { id: r.room.id, n: r.name.value.trim().slice(0, 40) || 'My layout', v: r.view, walls: r.items.filter(wall), items: r.items.filter(i => !wall(i)).concat(r.room.items.filter(i => !r.list.some(h => h.host === i.h))) } : null; // what is not here now stays
 		if (r.chasing) chase(false);
+		filmEnd();
 		clearInterval(r.timer); clearTimeout(r.late);
 		r.subs.forEach(s => s.stop());
 		removeEventListener('resize', draw);
+		if (r.grow) r.grow.disconnect();
 		R = null;
 		box.hidden = true; box.innerHTML = '';
 		if (history.state && history.state.room) history.back();
@@ -424,7 +530,7 @@
 			addEventListener('popstate', () => { if (R) finish(); }); // the phone's back button keeps it
 		}
 		box.hidden = false; box.innerHTML = '';
-		R = Object.assign({}, o, { items: JSON.parse(JSON.stringify(P.fixtures(o.room, o.list))), sel: 0, tab: 0, part: -1, undo: [], view: o.room.v.slice(), zoom: 1, pan: [0, 0], lit: new Set(), timer: 0, M: P.viewOf(o.room.v), W: 1, H: 1, k: 1 });
+		R = Object.assign({}, o, { items: JSON.parse(JSON.stringify(P.fixtures(o.room, o.list).concat(o.room.walls || []))), sel: 0, tab: 0, part: -1, undo: [], view: o.room.v.slice(), zoom: 1, pan: [0, 0], lit: new Set(), timer: 0, M: P.viewOf(o.room.v), W: 1, H: 1, k: 1 });
 		const top = box.appendChild(el('div', 'rtop'));
 		R.name = top.appendChild(el('input')); R.name.value = o.room.n; R.name.maxLength = 40; R.name.setAttribute('aria-label', 'Name');
 		R.undoBtn = button(top, 'Undo', undo); R.undoBtn.disabled = true;
@@ -439,7 +545,7 @@
 		const line = box.appendChild(el('div', 'rpick'));
 		R.pickSel = line.appendChild(el('select')); R.pickSel.setAttribute('aria-label', 'Light');
 		R.pickSel.onchange = e => choose(+e.target.value);
-		button(line, '+ Shape', addForm);
+		button(line, '+ Add', addForm);
 		const m = box.appendChild(el('div', 'modes'));
 		R.tabs = TABS.map((n, k) => button(m, n, () => { R.tab = k; R.part = -1; body(); draw(); }));
 		R.body = box.appendChild(el('div')); R.body.id = 'rmBody';
@@ -452,6 +558,7 @@
 		R.subs = o.list.filter(h => o.can(h.host)).map(h => { const c = view.appendChild(el('canvas')); c.style.display = 'none'; return LSLive.attach(c, h.host, { len: h.len, mode: 'strip' }); });
 		bind(R.cv);
 		addEventListener('resize', draw);
+		if (root.ResizeObserver) { R.grow = new ResizeObserver(draw); R.grow.observe(R.cv); } // the values below take more or less room
 		history.pushState({ room: 1 }, '');
 		body();
 		fit();
