@@ -138,10 +138,10 @@
 	let seq = 0;
 	const newId = () => 'w' + Date.now().toString(36) + (seq++).toString(36);
 	const bottom = b => b.widgets.reduce((m, w) => Math.max(m, w.y + w.h), 0);
-	const SIZE = { slider: [1, 2], knob: [1, 1], pad: [4, 3], button: [1, 1], preview: [4, 1] };
+	const SIZE = { slider: [1, 2], knob: [1, 1], pad: [4, 3], button: [1, 1] };
 	// a new control in the first free spot
 	function add(board, type, extra) {
-		const n = Object.assign({ id: newId(), type, w: SIZE[type][0], h: SIZE[type][1], label: '' }, type === 'pad' ? { mx: [], my: [] } : type === 'preview' ? {} : { maps: [] }, type === 'button' ? { mode: 'toggle', in: 0, out: 0 } : {}, extra);
+		const n = Object.assign({ id: newId(), type, w: SIZE[type][0], h: SIZE[type][1], label: '' }, type === 'pad' ? { mx: [], my: [] } : { maps: [] }, type === 'button' ? { mode: 'toggle', in: 0, out: 0 } : {}, extra);
 		return put(board, n);
 	}
 	// puts control n on the board where there is room for it
@@ -179,7 +179,7 @@
 		Where a new control of a type goes when the free square x, y is tapped: the first of its SHAPES that
 		fits over that square and covers nothing, {x, y, w, h}; null when none does.
 	*/
-	const SHAPES = { slider: [[1, 2], [2, 1], [1, 1]], pad: [[4, 3], [4, 2], [3, 3], [3, 2], [2, 3], [2, 2]], preview: [[4, 1], [3, 1], [2, 1]] };
+	const SHAPES = { slider: [[1, 2], [2, 1], [1, 1]], pad: [[4, 3], [4, 2], [3, 3], [3, 2], [2, 3], [2, 2]] };
 	function room(board, x, y, type) {
 		for (const [w, h] of SHAPES[type] || [SIZE[type]])
 			for (let t = y; t >= Math.max(0, y - h + 1); t--)
@@ -259,7 +259,6 @@
 	*/
 	function first(layers, looks, h) {
 		const b = { v: 2, widgets: [] }, L = layers.slice(0, 3), p = L[0] ? L[0].params.filter(q => !q.f && q.t !== 'out') : [];
-		add(b, 'preview', { label: 'Live' });
 		add(b, 'pad', p.length > 1 ? { mx: [mapStep(L[0].h, L[0].l, p[0])], my: [mapStep(L[0].h, L[0].l, p[1])] } : {});
 		add(b, 'slider', { label: 'Brightness', maps: [mapAim(h, '*', 'bri')] });
 		for (let i = 0; i < 3; i++) add(b, 'slider', L[i] ? { label: L[i].l, maps: [mapAim(L[i].h, L[i].l, 'opacity')] } : {});
@@ -272,12 +271,22 @@
 	// ---------- boards from before maps ----------
 	const OLD_BOARD = 'preview,pad autox autoy,knob sx,knob ix,knob pal,knob hue,slider bri,button power,button flash,button nextfx,button nextps';
 	const OLD_AIMS = { bri: ['bri'], sx: ['tm'], ix: ['ix'], autox: ['tm', 'c1'], autoy: ['ix', 'c2'], c1: ['c1'], c2: ['c2'], pal: ['pal'] };
+	// boards had previews of their own before there was one at the top of the page
+	function dropPreviews(b) {
+		[b].concat(b.more || []).forEach(p => {
+			const keep = p.widgets.filter(w => w.type !== 'preview');
+			if (keep.length === p.widgets.length) return;
+			p.widgets = keep;
+			tidy(p);
+		});
+		return b;
+	}
 	// an older board turned into this kind; null for the default one, which nobody made. Buttons keep their action
 	function upgrade(b) {
 		if (!b || !Array.isArray(b.widgets)) return null;
 		if (b.v === 2) {
 			b.widgets.forEach(w => { if (w.action === 'flash' && /^Flash colou?r$/.test(w.label)) w.label = 'Solid color'; }); // its name in 0.4.3 and 0.4.4
-			return b;
+			return dropPreviews(b);
 		}
 		if (b.widgets.map(w => [w.type, w.tx, w.ty, w.target, w.action].filter(Boolean).join(' ')).join() === OLD_BOARD) return null;
 		const maps = (w, key) => (OLD_AIMS[key] || []).map(a => {
@@ -293,7 +302,7 @@
 			['tx', 'ty', 'target', 'lo', 'hi', 'part', 'host', 'action'].forEach(k => delete w[k]);
 		});
 		b.v = 2;
-		return b;
+		return dropPreviews(b);
 	}
 
 	/*
