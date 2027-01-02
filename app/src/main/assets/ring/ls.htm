@@ -1787,6 +1787,7 @@ async function sendSaved(h, ids, map, say) {
 		const seqFor = (q, must) => {
 			if (LSSeq.isEmpty(q)) return null;
 			if (!hasSeq(c) || (q.x && q.x.length && c.info.ls.seq < 3)) throw why('needs the new firmware there');
+			if (c.info.ls.seq < 4 && LSSeq.all(LSSeq.read(q)).some(e => e.rows.some(r => r.b.some(b => b.k === LSSeq.SCATTER)))) throw why('needs the new firmware there');
 			const out = LSSeq.sendable(q, l => map[l] || null, pal);
 			if (!out && must) throw why('none of its layers');
 			return out;
@@ -4660,6 +4661,8 @@ function closeSeq() {
 	lookSoon();
 }
 const seqSparks = cs => [['25% 30%', 2], ['65% 20%', 2], ['45% 65%', 3], ['82% 72%', 2]].map(([at, r], i) => `radial-gradient(circle at ${at}, ${cs[i]} 0 ${r}px, transparent ${r + 1}px)`).join(', ') + ', #17191f';
+// the picture of a Scatter: some of the LEDs of a strip
+const seqDots = cs => `linear-gradient(90deg, ${[[6, 14], [24, 32], [36, 44], [62, 70], [84, 92]].map(([a, b], i) => `#17191f 0 ${a}%, ${cs[i]} 0 ${b}%`).join(', ')}, #17191f 0)`;
 // the gradient a layer shows, as the current controller numbers it
 const seqPal = (h, g) => h === cur ? layerPal(g) : palHere(h, (LSUI.maskOf(g, ctl[h].state.seg) || g).pal);
 // the picture of layer l's own colors
@@ -4673,6 +4676,7 @@ function seqKindBg(q, l) {
 	if (id >= 0 && S.hasColor(q.k)) { // the gradient under the shape of the kind
 		const g = (palGradient(id) || 'var(--s2)').replace('90deg', q.d === 1 && S.hasWay(q.k) ? '270deg' : '90deg');
 		if (q.k === S.SOLID) return g;
+		if (q.k === S.SCATTER) return seqDots([0.1, 0.6, 0.3, 0.9, 0.45].map(x => css(gradAt(palPrev[id], x * 255))));
 		if (q.k !== S.SPARKLE) return seqKindBg({ k: q.k === S.FIRE ? S.COMET : q.k, d: q.d, c: 'transparent' }) + ', ' + g;
 		return seqSparks([0.1, 0.4, 0.65, 0.9].map(x => css(gradAt(palPrev[id], x * 255)))); // every spark its own place in the gradient
 	}
@@ -4685,6 +4689,7 @@ function seqKindBg(q, l) {
 		case S.COMET: return mid || to ? `linear-gradient(90deg, ${mid ? c : '#17191f'}, ${mid ? '#17191f' : c} 50%, ${mid ? c : '#17191f'})` : `linear-gradient(${turn}deg, #17191f 20%, ${c} 92%, #17191f)`;
 		case S.FIRE: return `linear-gradient(${turn}deg, #17191f 5%, #6a1200 35%, ${c} 75%, #fff 94%, #17191f)`;
 		case S.SPARKLE: return seqSparks([c, c, c, c]);
+		case S.SCATTER: return seqDots([c, c, c, c, c]);
 		case S.BURST: return `radial-gradient(circle, ${c === 'transparent' ? c : '#fff'} 0 12%, ${c} 38%, #17191f 78%)`;
 		default: return c;
 	}
@@ -5132,7 +5137,8 @@ function drawSeqBrush() {
 		seqBrush = { k: on ? LSSeq.FIRE : LSSeq.COMET, d: seqBrush.d, c };
 		drawSeqBrush(); drawSeqVals(); seqApply('kc');
 	};
-	LSSeq.KINDS.forEach((n, k) => {
+	[LSSeq.SOLID, LSSeq.SCATTER].concat(LSSeq.KINDS.map((n, k) => k).filter(k => k !== LSSeq.SOLID && k !== LSSeq.SCATTER)).forEach(k => {
+		const n = LSSeq.KINDS[k];
 		if (k === LSSeq.FIRE || k === LSSeq.DARK) return; // Fire is a switch of Comet; Dark only plays in sequences saved with it
 		const b = el('button', k === seqBrush.k || (k === LSSeq.COMET && flies) ? 'on' : '', n);
 		b.onclick = () => {
@@ -5142,6 +5148,7 @@ function drawSeqBrush() {
 			seqBrush = { k, d: seqBrush.d, c: col };
 			if (k === LSSeq.OWN) seqOwnDim();
 			if (k === LSSeq.BURST) seqBoom();
+			if (k === LSSeq.SCATTER && (seqWide ? seqHosts() : [cur]).some(h => ctl[h].info.ls.seq < 4)) toast('Scatter needs the new LEDshift firmware', true);
 			drawSeqBrush(); drawSeqVals(); seqApply(seqBrush.c !== col ? 'kc' : 'k');
 		};
 		kinds.appendChild(b);
@@ -5202,10 +5209,10 @@ function drawSeqVals() {
 	let hz = null;
 	const noisy = () => [...box.children].forEach(x => { if (x.dataset.k === 'ns' || x.dataset.k === 'nc') x.style.display = seq.va > 0 || seq.vt > 0 ? '' : 'none'; }); // without a variance there is no noise
 	const perSec = () => `${+Math.min(15, Math.round(seq.sr) * seq.bpm / 60).toFixed(1)} flashes a second`;
-	const own = [[[LSSeq.STROBE], [['sr', 'Flashes a beat', 1, 0, 1]]], [[LSSeq.COMET, LSSeq.FIRE], [['tl', 'Tail (%)', 100, 0, 1]]], [[LSSeq.SPARKLE], [['ks', 'Sparkle speed', 1, 1, 2], ['ka', 'Sparkle amount (%)', 100, 0, 2]]], [[LSSeq.BURST], [['bz', 'Explosion size (%)', 100, 0, 2], ['bc', 'Explosions', 1, 0, 1]]]];
-	const mine = own.filter(([ks]) => ks.includes(seqBrush.k)), rest = own.filter(([ks]) => !ks.includes(seqBrush.k) && used(...ks)), flat = l => [].concat(...l.map(x => x[1])); // those of the kind that is chosen come first
+	const own = [[[LSSeq.SCATTER], [['xa', 'Amount (%)', 100, 0, 2], ['xs', 'Dot size (LEDs)', 1, 0, 2], ['xt', 'Spread (sec)', 1, 2, 2], ['xb', 'Var. brightness (%)', 100, 0, 1]]], [[LSSeq.STROBE], [['sr', 'Flashes a beat', 1, 0, 1]]], [[LSSeq.COMET, LSSeq.FIRE], [['tl', 'Tail (%)', 100, 0, 1]]], [[LSSeq.SPARKLE], [['ks', 'Sparkle speed', 1, 1, 2], ['ka', 'Sparkle amount (%)', 100, 0, 2]]], [[LSSeq.BURST], [['bz', 'Explosion size (%)', 100, 0, 2], ['bc', 'Explosions', 1, 0, 1]]]];
+	const mine = own.filter(([ks]) => ks.includes(seqBrush.k)), rest = own.filter(([ks]) => !ks.includes(seqBrush.k) && used(...ks)), flat = l => [].concat(...l.map(([ks, x]) => ks[0] === LSSeq.SCATTER && !ks.includes(seqBrush.k) ? x.map(q => [q[0], 'Scatter ' + q[1].toLowerCase().replace('leds', 'LEDs')].concat(q.slice(2))) : x)); // those of the kind that is chosen come first
 	const list = flat(mine).concat([['bpm', 'BPM', 1, 0, 1], ['at', 'Attack (sec)', 1, 2, 2], ['vt', 'Var. attack (%)', 100, 0, 1], ['ho', 'Hold (%)', 100, 0, 1], ['de', 'Decay (sec)', 1, 2, 2], ['va', 'Var. decay (%)', 100, 0, 1], ['ns', 'Noise scale (LEDs)', 1, 0, 2], ['nc', 'Noise contrast', 1, 2, 2]], LSSeq.onTop(seq) ? [] : [['am', 'Layers (%)', 100, 0, 1]], flat(rest)), rowOf = key => {
-		const [k, label, unit, digits, bend] = list.find(x => x[0] === key), [lo, hi] = LSSeq.RANGE[k], r = valueRow({ label, lo: lo * unit, hi: hi * unit, unit, digits, bend }, () => seq[k], v => { seq[k] = k === 'bc' || k === 'sr' ? Math.round(v) : v; if (k === 'va' || k === 'vt') noisy();
+		const [k, label, unit, digits, bend] = list.find(x => x[0] === key), [lo, hi] = LSSeq.RANGE[k], r = valueRow({ label, lo: lo * unit, hi: hi * unit, unit, digits, bend }, () => seq[k], v => { seq[k] = k === 'bc' || k === 'sr' || k === 'xs' ? Math.round(v) : v; if (k === 'va' || k === 'vt') noisy();
 			if (k === 'vt' && v > 0 && seq.at < 0.1) { seq.at = 0.3; seqSend(['at', 'vt']); const a = [...box.children].find(x => x.dataset.k === 'at'); if (a) a.replaceWith(rowOf('at')); return; } // without an attack there is nothing to vary
 			seqSend([k]); if (k === 'bpm') drawSeqBpm(); if (hz && (k === 'sr' || k === 'bpm')) hz.textContent = perSec(); });
 		r.dataset.k = k;
@@ -5222,7 +5229,7 @@ function drawSeqVals() {
 // AI: below section was generated by an AI
 // the block that is chosen, from start to end (LSUI.fadePic); a kind that has no such fade is shown as a Solid
 function seqPic() {
-	const S = LSSeq, k = [S.SOLID, S.STROBE, S.WIPE, S.BURST].includes(seqBrush.k) ? seqBrush.k : S.SOLID, c = seqBrush.c, key = seqPick && [...seqPick.keys()][0], at = key && key.split('\n'), q = at && seqBlocks(at[0]).find(b => b.s === +at[1]), len = q ? q.len : seqUnit;
+	const S = LSSeq, k = [S.SOLID, S.STROBE, S.WIPE, S.BURST, S.SCATTER].includes(seqBrush.k) ? seqBrush.k : S.SOLID, c = seqBrush.c, key = seqPick && [...seqPick.keys()][0], at = key && key.split('\n'), q = at && seqBlocks(at[0]).find(b => b.s === +at[1]), len = q ? q.len : seqUnit;
 	const grad = id => { const p = palPrev[id]; if (!p || !p.length) return () => [255, 255, 255]; const l = Array.from({ length: 64 }, (_, i) => gradAt(p, i * 255 / 63).slice(0, 3)); return x => l[Math.round(x * 63)]; }, moves = S.gradOf(c) >= 0 && !!seq.go;
 	const r = S.alone(seq, { k, d: seqBrush.d || 0, c, len }, LSUI.FADE_LEDS, grad, moves ? seq.go * performance.now() / 60000 * seq.bpm % 2 : 0);
 	r.name = S.KINDS[k] + (seq.fg && S.gradOf(c) < 0 && c !== S.LAYER ? ' · no gradient picked' : '');
@@ -5249,7 +5256,7 @@ function drawSeqFade(box) {
 	if (as || boom) {
 		[['sh', 'Start hold (sec)'], ['sf', 'Start fade (sec)']].forEach(([k, label]) => { const [lo, hi] = LSSeq.RANGE[k]; box.appendChild(valueRow({ label, lo, hi, unit: 1, digits: 2, bend: 2 }, () => seq[k], v => { seq[k] = v; seqSend([k]); })); });
 	}
-	row('Gradient', [[0, 'Across LEDs'], [1, 'Over time']], seq.fg, v => { seq.fg = v; seqSend(['fg'].concat(v ? longer() : [])); drawSeqVals(); });
+	row('Gradient', [[0, seqBrush.k === LSSeq.SCATTER ? 'One color a dot' : 'Across LEDs'], [1, 'Over time']], seq.fg, v => { seq.fg = v; seqSend(['fg'].concat(v ? longer() : [])); drawSeqVals(); });
 	if (seq.fg || boom) {
 		const [lo, hi] = LSSeq.RANGE.gs;
 		box.appendChild(valueRow({ label: 'Gradient speed', lo, hi, unit: 1, digits: 2, bend: 2 }, () => seq.gs, v => { seq.gs = v; seqSend(['gs']); }));

@@ -42,16 +42,19 @@
 	  tl   length of a comet's tail, as a part of the layer
 	  ks   twinkles a second of a Sparkle                                         ka   how many of the LEDs twinkle at a time, 0..1
 	  bz   width of an Explosion, as a part of the layer                          bc   how many of them a block sets off
+	  xa   how many of the LEDs a Scatter lights, 0..1                            xs   LEDs next to each other that light as one dot
+	  xt   seconds within which its dots come up, each at its own time            xb   how unevenly bright they are, 0..1
 
 	In the pages a row is {l: name, b: [{s, len, k, d, c}]}, s and len in ticks, blocks in order and never
 	over each other.
 	Kinds: 0 Solid, 1 Strobe, 2 the layer's Own effect at full, 3 Dark (no longer offered, still plays), and the moving ones, which take
 	their whole block to cross the layer: 4 Wipe, 5 Comet, 6 Fireball, 7 Sparkle. d is the way they go:
-	0 forward, 1 backward, 2 from the middle, 3 to the middle; "kind" in the JSON is k + 8 * d, for 8 Explosion 32 + 8 * d. That
-	one spreads from random places (burst()) and always goes through its gradient as it decays. A color is
+	0 forward, 1 backward, 2 from the middle, 3 to the middle; "kind" in the JSON is k + 8 * d, for 8 Explosion 32 + 8 * d, for 9 Scatter
+	33 + 8 * d. A Scatter is a Solid on LEDs picked at random, others for every hit and layer (dot()). An Explosion
+	spreads from random places (burst()) and always goes through its gradient as it decays. A color is
 	0xRRGGBB, or LAYER: a Wipe, Comet or Sparkle that shows the layer's own effect, or GRAD + a WLED palette
 	id: a gradient. Solid, Strobe and Wipe lay it along the layer (a Wipe the way it goes), a Comet from
-	tail to head, a Fireball by heat, and each LED of a Sparkle has its own place in it.
+	tail to head, a Fireball by heat, and each LED of a Sparkle and dot of a Scatter has its own place in it.
 */
 (function (root, factory) {
 	if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -62,15 +65,15 @@
 	const MAX_SEQS = 4, SHARED = ['bpm', 'on'];
 	const MAX_STAGES = 8, MIN_HOLD = 0.025; // blocks of a layer that still show at once (the latest); a flash lasts at least one frame
 	const SOLID = 0, STROBE = 1, OWN = 2, DARK = 3;
-	const WIPE = 4, COMET = 5, FIRE = 6, SPARKLE = 7, BURST = 8, LAYER = 0x1000000, GRAD = 0x2000000;
+	const WIPE = 4, COMET = 5, FIRE = 6, SPARKLE = 7, BURST = 8, SCATTER = 9, LAYER = 0x1000000, GRAD = 0x2000000;
 	const gradOf = c => c >= GRAD ? c & 255 : -1; // the palette id of a color that is a gradient, else -1
 	const colorOf = c => c === LAYER || (c >= GRAD && c <= GRAD + 255) ? c : c & 0xFFFFFF;
-	const KINDS = ['Solid', 'Strobe', 'Own effect', 'Dark', 'Wipe', 'Comet', 'Fireball', 'Sparkle', 'Explosion'];
+	const KINDS = ['Solid', 'Strobe', 'Own effect', 'Dark', 'Wipe', 'Comet', 'Fireball', 'Sparkle', 'Explosion', 'Scatter'];
 	const BLENDS = ['Replace', 'Over', 'Add', 'Lighten', 'Multiply'];
 	const WAYS = ['Forward', 'Backward', 'From middle', 'To middle'];
 	const hasColor = k => k !== OWN && k !== DARK, hasWay = k => k >= WIPE && k <= FIRE;
 	// [lowest, highest, default] of each setting
-	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], vt: [0, 1, 0], ns: [1, 100, 1], nc: [0, 6, 1], fg: [0, 1, 0], gs: [0.25, 8, 1], go: [-2, 2, 0], ge: [0, 2, 0], sc: [-1, 0xFFFFFF, -1], sf: [0.02, 3, 0.25], sh: [0, 3, 0], ks: [0.2, 10, 1.5], ka: [0.02, 1, 0.25], bz: [0.02, 1, 0.2], bc: [1, 8, 3], am: [0, 1, 1], sr: [1, 8, 2], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1], bl: [0, 4, 0], bs: [0, 1, 0.5], mu: [0, 1, 0] };
+	const RANGE = { n: [1, MAX_STEPS, 3], bpm: [20, 300, 100], at: [0, 3, 0], ho: [0.05, 1, 0.5], de: [0, 3, 0.4], va: [0, 1, 0], vt: [0, 1, 0], ns: [1, 100, 1], nc: [0, 6, 1], fg: [0, 1, 0], gs: [0.25, 8, 1], go: [-2, 2, 0], ge: [0, 2, 0], sc: [-1, 0xFFFFFF, -1], sf: [0.02, 3, 0.25], sh: [0, 3, 0], ks: [0.2, 10, 1.5], ka: [0.02, 1, 0.25], bz: [0.02, 1, 0.2], bc: [1, 8, 3], xa: [0.01, 1, 0.3], xs: [1, 30, 1], xt: [0, 3, 0], xb: [0, 1, 0], am: [0, 1, 1], sr: [1, 8, 2], tl: [0.05, 1, 0.35], rn: [0, 1, 0], nr: [0, 1, 1], bl: [0, 4, 0], bs: [0, 1, 0.5], mu: [0, 1, 0] };
 	const BLEND_START = [0.5, 0.5, 0.4, 0.5, 1]; // the strength each starts with: a full white added to anything is only white
 	const num = (v, [lo, hi, def]) => typeof v === 'number' && isFinite(v) ? Math.max(lo, Math.min(hi, v)) : def;
 	const clone = b => b.map(q => Object.assign({}, q));
@@ -95,7 +98,7 @@
 	function one(q) {
 		const s = { rows: [], nm: typeof q.nm === 'string' ? q.nm.slice(0, 32) : '' };
 		Object.keys(RANGE).forEach(k => { s[k] = num(q[k], RANGE[k]); });
-		s.n = Math.round(s.n); s.sr = Math.round(s.sr); s.rn = Math.round(s.rn); s.nr = Math.round(s.nr); s.mu = Math.round(s.mu); s.bl = Math.round(s.bl); s.fg = Math.round(s.fg); s.ge = Math.round(s.ge); s.sc = Math.round(s.sc); s.bc = Math.round(s.bc);
+		s.n = Math.round(s.n); s.sr = Math.round(s.sr); s.rn = Math.round(s.rn); s.nr = Math.round(s.nr); s.mu = Math.round(s.mu); s.bl = Math.round(s.bl); s.fg = Math.round(s.fg); s.ge = Math.round(s.ge); s.sc = Math.round(s.sc); s.bc = Math.round(s.bc); s.xs = Math.round(s.xs);
 		(Array.isArray(q.r) ? q.r : []).slice(0, MAX_ROWS).forEach(r => {
 			if (!Array.isArray(r)) return;
 			const b = [];
@@ -142,7 +145,7 @@
 	// SEQ q after message m: settings that m leaves out stay
 	function patched(q, m) {
 		const o = Object.assign({}, q, m);
-		if (isWhole(m)) ['x', 'od', 'ld', 'nm', 'mu', 'fg', 'gs', 'go', 'ge', 'sc', 'sf', 'sh', 'bz', 'bc', 'ks', 'ka', 'vt', 'ns', 'nc'].forEach(k => { if (m[k] === undefined) delete o[k]; });
+		if (isWhole(m)) ['x', 'od', 'ld', 'nm', 'mu', 'fg', 'gs', 'go', 'ge', 'sc', 'sf', 'sh', 'bz', 'bc', 'xa', 'xs', 'xt', 'xb', 'ks', 'ka', 'vt', 'ns', 'nc'].forEach(k => { if (m[k] === undefined) delete o[k]; });
 		else if (m.x && !Array.isArray(m.x)) {
 			const was = (q && q.x) || {}, put = (e, i) => Object.assign({}, e, m.x[i]);
 			if (Array.isArray(was)) o.x = was.map((e, i) => put(e, i + 1));
@@ -206,7 +209,7 @@
 			const e = list[i], r = e.rows.findIndex(x => x.l === layer), { pos, loop } = place(beats, e.n);
 			if (e.mu || r < 0 || !e.rows.some(x => x.b.length)) return null;
 			if (e.rn) return [e, (rnd[i] || (rnd[i] = randomStages(e, pos, loop, seed + i * SEED_STEP, grad)))[r]];
-			return e.rows[r].b.length ? [e, stages(e, e.rows[r].b, pos, grad, loop)] : null;
+			return e.rows[r].b.length ? [e, Object.assign(stages(e, e.rows[r].b, pos, grad, loop), { row: r })] : null;
 		}).filter(Boolean);
 	}
 	const SEED_STEP = 101; // each has its own luck
@@ -274,6 +277,8 @@
 	const riseOf = (vary, i, hit, ns, nc) => 1 - vary * 0.85 * uneven(i, hit + 50021, ns, nc);
 	// what block q does age beats after its start, or null; loop: how often the loop was played before that start
 	function stage(s, q, age, grad, loop) {
+		const dots = q.k === SCATTER;
+		if (dots) q = Object.assign({}, q, { k: SOLID }); // but for which LEDs, and when each comes up: led()
 		const beat = 60 / s.bpm, sr = Math.min(s.sr, MAX_HZ * beat), len = q.len / TICKS;
 		const t = age * beat, x = Math.min(1, age / len), flies = q.k === COMET || q.k === FIRE;
 		if ((flies || q.k === STROBE) && age >= len) return null; // out at the far end, tail and all; a strobe would flash on into the next blocks
@@ -285,12 +290,13 @@
 		if (rising) e = 1;
 		const spread = len * beat * BURST_PART;
 		if (q.k === BURST) e = s.de > 0 && t < spread + STAGGER + s.sh + s.de / (s.va > 0 ? rateOf(s, 0) : 1) ? 1 : 0;
+		if (dots) e = t < hold + s.xt + (de > 0 ? de / (s.va > 0 ? rateOf(s, 0) : 1) : 0) ? 1 : 0;
 		const gap = q.k === STROBE && !!(Math.floor(age * sr * 2) & 1);
 		if (gap && s.bl) e = 0; // else it is black: the layer in between would mix with the color
 		if (e <= 0) return null;
 		const id = q.k === DARK || q.k === OWN || gap ? -1 : gradOf(q.c);
 		const thru = id >= 0 && (q.k === BURST || (!!s.fg && q.k <= WIPE));
-		return { k: q.k, rise: rising ? t / s.at : 1, thru, pop: q.k === BURST ? { size: s.bz, num: s.bc, spread, out: s.de, sf: s.sf, sh: s.sh, thru, seed: (loop * 256 + q.s) & 0xFFFF } : null, start: !gap && starts ? (s.sc >= 0 ? [s.sc >> 16 & 255, s.sc >> 8 & 255, s.sc & 255] : [255, 255, 255]) : null, sf: s.sf, g: id < 0 ? null : grad ? grad(id) : () => [255, 255, 255], fade: !flies && q.k !== BURST && (s.va > 0 || thru) && de > 0 && t > hold ? (t - hold) / de : 0, hit: loop * 256 + q.s, d: q.d || 0, own: !gap && (q.k === OWN || q.c === LAYER), c: gap || q.k === DARK || q.c === LAYER ? [0, 0, 0] : [q.c >> 16 & 255, q.c >> 8 & 255, q.c & 255], e, x, t, tl: s.tl };
+		return { k: q.k, dots: dots ? { hold, de } : null, rise: rising ? t / s.at : 1, thru, pop: q.k === BURST ? { size: s.bz, num: s.bc, spread, out: s.de, sf: s.sf, sh: s.sh, thru, seed: (loop * 256 + q.s) & 0xFFFF } : null, start: !gap && starts ? (s.sc >= 0 ? [s.sc >> 16 & 255, s.sc >> 8 & 255, s.sc & 255] : [255, 255, 255]) : null, sf: s.sf, g: id < 0 ? null : grad ? grad(id) : () => [255, 255, 255], fade: !flies && q.k !== BURST && (s.va > 0 || thru) && de > 0 && t > hold ? (t - hold) / de : 0, hit: loop * 256 + q.s, d: q.d || 0, own: !gap && (q.k === OWN || q.c === LAYER), c: gap || q.k === DARK || q.c === LAYER ? [0, 0, 0] : [q.c >> 16 & 255, q.c >> 8 & 255, q.c & 255], e, x, t, tl: s.tl };
 	}
 	/*
 		The blocks that do something to a layer at pos (beats since it started), older ones first, so that
@@ -354,7 +360,7 @@
 		seed: any whole number, a new one for every start.
 	*/
 	function randomStages(s, pos, loop, seed, grad) {
-		const out = s.rows.map(() => Object.assign([], { moved: shiftOf(s, pos, loop) })), all = [], at = (pos % s.n) * TICKS;
+		const out = s.rows.map((r, row) => Object.assign([], { row, moved: shiftOf(s, pos, loop) })), all = [], at = (pos % s.n) * TICKS;
 		s.rows.forEach((r, i) => r.b.forEach(q => all.push([q, i])));
 		all.sort((a, b) => a[0].s - b[0].s || a[1] - b[1]);
 		const H = all.length;
@@ -390,16 +396,32 @@
 	const shiftOf = (s, pos, loop) => s.go ? (s.go * (loop * s.n + pos % s.n)) % 2 : 0; // of all blocks of sequence s now
 	// how bright a layer is where no block is: what lies on top of it (Over, Add, Lighten) never darkens it
 	const onTop = s => s.bl >= 1 && s.bl <= 3, ambient = s => onTop(s) ? 1 : s.am;
+	/*
+		The dot of a Scatter that LED i of n belongs to, or null: {late: seconds until it comes up, bright, place: in the gradient}. salt: of this hit on
+		this layer. At least one dot is always lit.
+	*/
+	function dot(s, i, n, salt) {
+		const size = Math.min(n, s.xs), off = Math.floor(hash(salt, 903) * size), cell = Math.floor((i + off) / size), sure = Math.floor(hash(salt, 904) * (Math.floor((n - 1 + off) / size) + 1));
+		if (cell !== sure && s.xa < 1 && hash(cell, salt) >= s.xa) return null;
+		return { late: s.xt * hash(cell, salt + 11), bright: 1 - s.xb * hash(cell, salt + 23), place: hash(cell, salt + 37) };
+	}
 	// what those blocks do to LED i of n: it becomes LED × a + b, b = [r, g, b] in 0..255 times m, how much of it is covered with color (see onto())
 	function led(s, st, i, n) {
-		const rates = s.va > 0 && st.some(q => q.fade > 0 || q.start || q.pop) ? [...Array(RATES).keys()].map(r => rateOf(s, r)) : null;
+		const rates = s.va > 0 && st.some(q => q.fade > 0 || q.start || q.pop || q.dots) ? [...Array(RATES).keys()].map(r => rateOf(s, r)) : null;
 		let a = ambient(s), b = [0, 0, 0], all = 0;
 		st.forEach(q => {
 			const u = (i + 0.5) / n;
 			const rate = rates ? rates[Math.min(RATES - 1, Math.floor(uneven(i, q.hit, s.ns, s.nc) * RATES))] : 1; // how much faster it decays
 			let gone = Math.min(1, q.fade * rate), lead = q.start ? Math.min(1, 1 - (q.t - s.sh) * rate / q.sf) : 0; // how far its decay is, how much of the start color it has
 			let m = q.fade > 0 ? fadeLight(gone, q.thru) : q.rise < 1 ? Math.min(1, q.rise / riseOf(s.vt, i, q.hit, s.ns, s.nc)) : q.e, c = q.c, place = u;
-			if (q.pop) [m, gone, lead] = (q.at || (q.at = burst(q.pop, q.t, n)))(i, 1 / rate);
+			if (q.dots) { // a Solid by the time of its dot
+				const d = dot(s, i, n, q.hit + (st.row || 0) * 7919), t = d ? q.t - d.late : -1, { hold, de } = q.dots;
+				if (t < 0 || (t >= hold && de <= 0)) return;
+				gone = t > hold ? Math.min(1, (t - hold) / de * rate) : 0;
+				lead = q.start ? Math.min(1, 1 - (t - s.sh) * rate / q.sf) : 0;
+				m = (t > hold ? fadeLight(gone, q.thru) : t < s.at ? Math.min(1, t / s.at / (s.vt > 0 ? riseOf(s.vt, i, q.hit, s.ns, s.nc) : 1)) : 1) * d.bright;
+				place = d.place;
+			} else if (q.pop) [m, gone, lead] = (q.at || (q.at = burst(q.pop, q.t, n)))(i, 1 / rate);
 			else if (q.k >= WIPE) {
 				const v = q.d === 1 ? 1 - u : q.d === 2 ? Math.abs(2 * u - 1) : q.d === 3 ? 1 - Math.abs(2 * u - 1) : u, edge = (q.d > 1 ? 3 : 1.5) / n;
 				if (q.k === WIPE) { m *= Math.max(0, Math.min(1, (q.x * (1 + edge) - v) / edge)); place = v; }
@@ -443,10 +465,12 @@
 		has moved on. Without the layers below: an own effect is gray. Slow LEDs of a high Var. decay go on a little longer than it shows.
 	*/
 	function alone(s, { k, d, c, len }, n, grad, shift) {
-		const one = Object.assign({}, s, { n: 1000, am: 0, bl: 0 }), b = [{ s: 0, len, k, d, c }], beat = 60 / s.bpm, L = len / TICKS * beat, id = gradOf(c), pop = k === BURST;
+		const one = Object.assign({}, s, { n: 1000, am: 0, bl: 0 }), b = [{ s: 0, len, k, d, c }], more = k === SCATTER ? s.xt : 0;
+		if (k === SCATTER) k = SOLID;
+		const beat = 60 / s.bpm, L = len / TICKS * beat, id = gradOf(c), pop = k === BURST;
 		const starts = c !== LAYER && (pop || (s.sc >= 0 && k <= STROBE)), sh = starts && k !== STROBE ? s.sh : 0, thru = id >= 0 && (pop || (!!s.fg && k <= WIPE)), slow = 1 / rateOf(s, RATES / 4);
 		const hold = pop ? sh : Math.max(s.at, MIN_HOLD, k >= WIPE ? L : L - Math.min(L, beat) * (1 - s.ho)) + sh;
-		const end = k === STROBE ? L : hold + (pop ? L * BURST_PART + STAGGER : 0) + Math.max(0.02, s.de * (s.va > 0 ? slow : 1));
+		const end = k === STROBE ? L : hold + (pop ? L * BURST_PART + STAGGER : 0) + more + Math.max(0.02, s.de * (s.va > 0 ? slow : 1));
 		return { sec: end, marks: parts({ a: s.at, sh, sf: starts ? s.sf : null, hold, de: k === STROBE ? Math.max(0, Math.min(s.de, L - hold)) : s.de, gs: thru ? s.gs : 0, ge: s.ge, end }), at: sec => {
 			const st = stages(one, b, sec / beat, grad);
 			st.moved = (st.moved || 0) + (shift || 0);
@@ -767,6 +791,6 @@
 		if (r.ok) kept[base] = text;
 	}
 
-	return { parts, alone, MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, sendable, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, packed, pick, led, slide, read, write, fit, isEmpty, same, sweep, glow, BURST, MAX_BURST, burst, burstMs, HIT, hitBytes, noiseBits, uneven, noiseOf, mark, unmark, hit, gain, tap, join, over, moved, cropped, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
+	return { parts, alone, MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, sendable, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, SCATTER, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, packed, pick, led, slide, read, write, fit, isEmpty, same, sweep, glow, BURST, MAX_BURST, burst, burstMs, HIT, hitBytes, noiseBits, uneven, noiseOf, mark, unmark, hit, gain, tap, join, over, moved, cropped, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
 });
 // AI: end
