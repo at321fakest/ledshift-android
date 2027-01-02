@@ -39,6 +39,8 @@
 		acomet: dots([[17, 7, 4.6, 'a']]) + '<path d="M11.5 7.5l-8 8M13 12.5l-8 8M17 14.5l-4.5 4.5"/>',
 		asparkle: `<path class="a" d="${star(10, 13, 8.5)}"/><path d="${star(18.5, 5, 3.3)}"/><path d="M19 17v3.6M17.2 18.8h3.6"/>`,
 		aburst: dots([[12, 12, 4.4, 'a']]) + '<path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.2 2.2M16.9 16.9l2.2 2.2M4.9 19.1l2.2-2.2M16.9 7.1l2.2-2.2"/>',
+		abreathe: dots([[12, 12, 3.6, 'a']]) + '<path d="M6.5 7a7.5 7.5 0 0 0 0 10M17.5 7a7.5 7.5 0 0 1 0 10M3.3 4.5a11.5 11.5 0 0 0 0 15M20.7 4.5a11.5 11.5 0 0 1 0 15"/>',
+		ablack: '<rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path class="l" d="M7.5 16.5l9-9"/>',
 		// controls of Play
 		toggle: '<rect x="2.5" y="6.5" width="19" height="11" rx="5.5"/>' + dots([[16, 12, 3.4, 'a']]),
 		key: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><rect class="a" x="7.5" y="13" width="9" height="3.6" rx="1.8"/>',
@@ -87,6 +89,17 @@ nav button.on ls-i svg { stroke: var(--g) !important; } nav button.on ls-i .f { 
 	// ink(name): an icon in one color, as HTML, for where there are many; prism(x): the gradient at x (0..1) as [r, g, b]
 	const rgb = PRISM.map(([o, c]) => [o / 100, [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16))]);
 	const prism = x => { let i = 0; while (i < rgb.length - 2 && x > rgb[i + 1][0]) i++; const [a, p] = rgb[i], [b, q] = rgb[i + 1], f = Math.max(0, Math.min(1, (x - a) / (b - a))); return p.map((v, k) => v + (q[k] - v) * f); };
-	root.LSIcon = { names: Object.keys(ICONS), ink: n => `<svg class="lsink" viewBox="0 0 ${S} ${S}" aria-hidden="true">${ICONS[n] || ''}</svg>`, prism };
+	// image(name, color): an icon to draw on a canvas, or null while it is made; then the page gets the event "ls-icon"
+	const images = {};
+	function image(n, color) {
+		const k = n + color;
+		if (!images[k]) {
+			const i = images[k] = new Image();
+			i.onload = () => dispatchEvent(new Event('ls-icon'));
+			i.src = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 ${S} ${S}" fill="none" stroke="${color}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><style>.a,.f{fill:${color};stroke:none}</style>${ICONS[n] || ''}</svg>`);
+		}
+		return images[k].complete && images[k].naturalWidth ? images[k] : null;
+	}
+	root.LSIcon = { image, names: Object.keys(ICONS), ink: n => `<svg class="lsink" viewBox="0 0 ${S} ${S}" aria-hidden="true">${ICONS[n] || ''}</svg>`, prism };
 })(self);
 // AI: end

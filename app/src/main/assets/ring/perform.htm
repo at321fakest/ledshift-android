@@ -79,6 +79,7 @@ body.editing #board { overflow-y: auto; }
 .w.vert .fill { width: 100%; height: calc(var(--kn) / 2 + var(--n) * (100% - var(--kn))); }
 .w.vert .knb { width: 22px; height: var(--kn); left: -10px; top: auto; bottom: calc(var(--n) * (100% - var(--kn))); }
 .w.vert .wv { left: 0; right: 0; text-align: center; }
+.w.btn ls-i svg { width: 21px; height: 21px; margin-bottom: 3px; } .w.btn.low ls-i svg, .w.btn.long ls-i svg, .w.btn.noic ls-i svg { display: none; }
 .w.btn.low { padding: 2px 6px 12px; } .w.btn.low .wm { display: none; } .w.btn.low .wl { flex: none; line-height: 1.15; max-height: 2.3em; } .w.btn.low .bline { bottom: 7px; }
 .w.btn.long .wm { display: none; } .w.btn.long .wl { flex: none; line-height: 1.15; max-height: 2.3em; }
 .w .rz { display: none; position: absolute; right: 0; bottom: 0; width: 44px; height: 44px; pointer-events: none; }
@@ -1132,7 +1133,7 @@ function playFx(m, on) {
 // A grid of controls (lsplay.js). Map (top right) lets each be moved, resized and connected; the
 // layout is kept on the first linked controller (/lsboard.json) so every phone sees the same one, with
 // localStorage as the fallback.
-const COLS = LSPlay.COLS, GAP = 8, MAX_ROW_H = 104, LOW_H = 64, TWO_H = 84; // a lower button has its name alone; below TWO_H also one with a name of two lines
+const COLS = LSPlay.COLS, GAP = 8, MAX_ROW_H = 104, LOW_H = 64, TWO_H = 84, ICON_H = 82, ICON_H2 = 98; // a lower button has its name alone; below TWO_H also one with a name of two lines; from ICON_H on an icon fits, from ICON_H2 on also over two lines
 const lit = {}; // button id -> is it on (Toggle)
 const level = {}, anim = {}; // button id -> how far it is up, 0..1, and its running fade
 // file: the whole board (lsplay.js); board: the page of it that shows, page: its number
@@ -1222,6 +1223,9 @@ const ACTIONS = {
 		sendW(w, cc => t.msg(+w.value || 0, cc));
 	}, up: w => { if (w.momentary && wPrev[w.id] != null) { const t = TARGETS[w.target] || TARGETS.bri; sendW(w, cc => t.msg(wPrev[w.id], cc)); } } }
 };
+// the icon (lsicon.js) of what w does, also for an item of pickItems(); '' = none
+const ACT_ICONS = { flash: 'asolid', strobe: 'astrobe', wipe: 'awipe', comet: 'acomet', burst: 'aburst', breathe: 'abreathe', glimmer: 'asparkle', blackout: 'ablack', power: 'power', preset: 'layers', graph: 'nodes', seqtap: 'bpm' }, MAP_ICONS = { look: 'layers', lfx: 'layers', seq: 'seq' };
+const iconOf = w => { const act = w.action || w.act, m = w.m || (w.maps || [])[0]; return act ? ACT_ICONS[act] || '' : w.make ? { look: 'newlook', seq: 'newseq' }[w.make] : m ? MAP_ICONS[m.a] || '' : ''; };
 // ---------- parts: a widget can act on one segment or fixture ----------
 /*
 	w.part is either { n } (the segments of that name, on every controller the widget sends to) or
@@ -1738,7 +1742,7 @@ function renderBoard() {
 		const lab = document.createElement('span');
 		lab.className = 'wl';
 		lab.textContent = w.label || '';
-		if (w.type === 'button') { el.innerHTML = '<div class="bline"><i></i></div>'; el.appendChild(lab); el.appendChild(mk('span', 'wm')); }
+		if (w.type === 'button') { const ic = iconOf(w); el.innerHTML = '<div class="bline"><i></i></div>' + (ic ? '<ls-i n="' + ic + '"></ls-i>' : ''); el.appendChild(lab); el.appendChild(mk('span', 'wm')); }
 		else if (w.type === 'slider') { el.innerHTML = '<div class="trk"><div class="fill"></div><div class="knb"></div></div><span class="wv"></span>'; el.appendChild(lab); }
 		else if (w.type === 'knob' || w.type === 'pad') { el.innerHTML = '<canvas></canvas><span class="wv"></span>'; el.appendChild(lab); }
 		if (LSPlay.isEmpty(w)) {
@@ -1762,6 +1766,7 @@ function renderBoard() {
 	boardSync();
 	const tall = [...box.querySelectorAll('.w.btn')].map(b => [b, b.clientHeight < TWO_H && b.querySelector('.wl').scrollHeight > 22]);
 	tall.forEach(([b, on]) => b.classList.toggle('long', on));
+	tall.map(([b]) => [b, b.clientHeight < (b.querySelector('.wl').scrollHeight > 22 ? ICON_H2 : ICON_H)]).forEach(([b, on]) => b.classList.toggle('noic', on));
 	drawDock();
 }
 function drawPages() {
@@ -2893,7 +2898,7 @@ function wherePick(get, set) {
 function whatPick(to, items, k, on) {
 	const x = items.find(i => i.k === k), kind = x && kindOfItem(x), kinds = CATS.filter(c => items.some(i => kindOfItem(i) === c)), d = mk('label', 'where');
 	if (kinds.length > 1) to.appendChild(kindBar(kinds, kind, c => on(items.find(i => kindOfItem(i) === c).k)));
-	d.append(mk('span', '', 'What'), groupSel(items.filter(i => kindOfItem(i) === kind).map(i => [i.g === kind ? '' : i.g, i.k, i.n]), k, 'What', on));
+	d.append(mk('span', '', 'What'), groupSel(items.filter(i => kindOfItem(i) === kind).map(i => [i.g === kind ? '' : i.g, i.k, i.n, iconOf(i)]), k, 'What', on));
 	to.appendChild(d);
 }
 /*
@@ -3020,13 +3025,14 @@ function pickTake(w, key, at, x) { // x.each: the same for each of several light
 	if (many && many.some(e => e.m.l === w.label)) w.label = many.length < 4 ? many.map(e => e.m.l).join(', ') : x.n; // not the name of one of them
 	if (w.type === 'button' && w.mode === 'key' && !w.out && !specOf(x.m).sw) w.out = KEY_OUT;
 }
-// a dropdown of [[group, value, name], ...]
+// a dropdown of [[group, value, name, icon], ...]
 function groupSel(opts, val, say, on) {
 	const s = mk('select');
 	let og = null, last = '';
-	opts.forEach(([g, v, n]) => {
+	opts.forEach(([g, v, n, icon]) => {
 		if (g !== last) { last = g; og = g ? s.appendChild(mk('optgroup')) : null; if (og) og.label = g; }
-		(og || s).appendChild(new Option(n, v));
+		const o = (og || s).appendChild(new Option(n, v));
+		if (icon) o.lsPic = '<ls-i n="' + icon + '"></ls-i>';
 	});
 	s.setAttribute('aria-label', say);
 	s.value = val;
@@ -3796,7 +3802,7 @@ async function songDrums() {
 			const r = d.appendChild(mk('div', 'addl')), items = pickItems(blank(), q.at, 0).filter(x => x.act ? ACTIONS[x.act].held : true);
 			if (!items.some(x => x.k === q.k)) q.k = items[0].k;
 			r.appendChild(groupSel(places, q.at, name + ', where', v => { q.at = v; draw(); }));
-			r.appendChild(groupSel(items.map(x => [x.g, x.k, x.n]), q.k, name + ', what', v => { q.k = v; draw(); }));
+			r.appendChild(groupSel(items.map(x => [x.g, x.k, x.n, iconOf(x)]), q.k, name + ', what', v => { q.k = v; draw(); }));
 			const act = items.find(x => x.k === q.k).act;
 			if (act && ACTIONS[act].color && (!flow.per || q.pal || act === 'flash')) r.appendChild(tintBtn(q, name + ', color', null, null, act === 'flash'));
 		});
@@ -4602,6 +4608,7 @@ function drawRuler(s, W, beat) {
 	});
 	if (beat != null) { x.fillStyle = '#fff'; x.fillRect(xOf(beat) - 1, up ? up : 6, 2, 38); }
 }
+addEventListener('ls-icon', () => { if (tlOpen) tlDraw(); });
 function drawRows(s, W, beat) {
 	const c = gId('tlC'), H = Math.max(gId('tlBox').clientHeight, s.tl.length * TL_ROW + 8), end = songEnd();
 	if (c.style.height !== H + 'px') c.style.height = H + 'px';
@@ -4611,10 +4618,12 @@ function drawRows(s, W, beat) {
 		const y = i * TL_ROW, top = y + TL_TOP, col = rowColor(q, i), sel = tl.sel && tl.sel.q === q ? tl.sel : null, from = Math.max(0, xOf(0));
 		x.font = '600 12px system-ui, sans-serif'; x.fillStyle = '#ECEDEF';
 		const n = rowName(q.w), where = rowWhere(q.w);
-		x.fillText(n, 12, y + 9);
+		const ic = iconOf(q.w), pic = ic && LSIcon.image(ic, '#ECEDEF'), nx = ic ? 32 : 12;
+		if (pic) x.drawImage(pic, 11, y + 1, 16, 16);
+		x.fillText(n, nx, y + 9);
 		if (q.o) { x.textAlign = 'right'; x.font = '12px system-ui, sans-serif'; x.fillStyle = '#9BA1AB'; x.fillText((q.o > 0 ? '+' : '−') + Math.abs(q.o) + ' ms', W - 12, y + 9); x.textAlign = 'left'; x.font = '600 12px system-ui, sans-serif'; }
 		if (q.vary && canVary(q.w)) { const t = '↻ ' + (q.vary.at === 'new' ? 'new' : q.vary.at); x.textAlign = 'right'; x.font = '12px system-ui, sans-serif'; x.fillStyle = '#9BA1AB'; x.fillText(t, W - 12 - (q.o ? 62 : 0), y + 9); x.textAlign = 'left'; x.font = '600 12px system-ui, sans-serif'; }
-		if (where && where !== n) { const w = x.measureText(n).width; x.font = '12px system-ui, sans-serif'; x.fillStyle = '#9BA1AB'; x.fillText(where, 20 + w, y + 9); }
+		if (where && where !== n) { const w = x.measureText(n).width; x.font = '12px system-ui, sans-serif'; x.fillStyle = '#9BA1AB'; x.fillText(where, nx + 8 + w, y + 9); }
 		x.fillStyle = '#121419'; x.fillRect(from, top, Math.min(W, xOf(end)) - from, TL_LANE);
 		eachBeat(W, (b, px, one) => { if (b <= end) { x.fillStyle = one ? '#4a4f5c' : '#23262e'; x.fillRect(Math.round(px), top, 1, TL_LANE); } });
 		const o = offOf(q), now = beat == null ? null : LSTime.rowBeat(q, beat, 60000 / s.bpm, loopLen()), xAt = b => xOf(b + o); // drawn where it plays
@@ -4628,6 +4637,10 @@ function drawRows(s, W, beat) {
 				if (off) { x.setLineDash([3, 3]); x.stroke(); x.setLineDash([]); }
 				else { x.fill(); if (k && w > 5) { x.globalAlpha = 0.55; rbox(x, px + 1.25, top + 2.5, w - 1, TL_LANE - 5, 5); x.stroke(); rbox(x, px + 0.75, top + 2, w, TL_LANE - 4, 5); } } // the block itself is solid, what repeats of it a ghost with an edge
 				x.globalAlpha = 1;
+				if (ic && !k && !off && w >= 24) { // its icon, as on the blocks of a sequence
+					const c = hexRgb(rowColor({ w: as }, i)), pale = !as.pal && c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 > 120, p = LSIcon.image(ic, pale ? '#0B0C0F' : '#ffffff'), mx = px + w / 2;
+					if (p) { if (!pale) { x.shadowColor = '#000'; x.shadowBlur = 3; } x.drawImage(p, mx - 9, top + TL_LANE / 2 - 9, 18, 18); x.shadowBlur = 0; }
+				}
 				const many = tl.multi && tl.multi.has(v) && tl.multi.get(v).has(k);
 				if (many) { x.globalAlpha = k ? 0.14 : 0.45; x.fillStyle = '#fff'; x.fill(); x.globalAlpha = 1; }
 				if (hit || many || (on && sel.k === k)) { x.strokeStyle = '#fff'; x.globalAlpha = many && k ? 0.6 : 1; x.lineWidth = hit && !many ? 1 : 2; x.stroke(); x.globalAlpha = 1; x.lineWidth = 1; }
