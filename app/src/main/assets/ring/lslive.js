@@ -202,12 +202,12 @@
 		return { pts, len, kind: 'strip', per, w: W };
 	}
 
-	const placePts = items => [].concat(...items.map((it, k) => { const pitch = root.LSPlace.pitch(it); return root.LSPlace.points(it).map(([x, y], i) => ({ x, y, ph: it.a + i, pitch, f: 'r' + k })); }));
+	const placePts = items => [].concat(...items.map((it, k) => { const pitch = root.LSPlace.pitch(it); return root.LSPlace.points(it).map(([x, y], i) => ({ x, y, ph: it.a + i, pitch, f: 'r' + k, q3: it.q3 && it.q3[i] })); }));
 	/*
 		Several controllers in one picture, each piece where it was placed (LSPlace): a canvas for each controller, on
 		top of each other in box, all with the same frame. list: [{host, len, pieces: [[first LED, end, name], ...]}];
 		opts: maxH, view, form (LSPlace.FORMS: another layout than where they are), zoom (two fingers zoom and move it, zoomed(times) is told),
-		paint(host) = options of paint(). items can be changed; redo() then shows it, in the
+		spin() = degrees a second a solid form turns by itself, paint(host) = options of paint(). items can be changed; redo() then shows it, in the
 		frame [x0, y0, x1, y1] when one is set.
 	*/
 	function scene(box, list, opts = {}) {
@@ -215,16 +215,22 @@
 		const gone = i => { const h = list.find(x => x.host === i.h); return !h || (h.marked || []).some(p => p[3] && p[2] === i.n.replace(/#\d+$/, '')); };
 		const put = l => opts.form ? root.LSPlace.form(opts.form, l) : root.LSPlace.arrange(l, placed, opts.view);
 		const S = { box, frame: null, items: put(list.full || list).filter(i => !list.full || !gone(i)) };
-		S.lay = host => { const h = list.find(x => x.host === host); return { pts: placePts(S.items.filter(i => i.h === host)), len: h ? h.len : 0, kind: 'map', frame: S.frame || S.all }; };
+		S.lay = host => { const h = list.find(x => x.host === host); return { pts: pose(placePts(S.items.filter(i => i.h === host))), len: h ? h.len : 0, kind: 'map', frame: S.frame || S.all }; };
 		S.redo = () => {
-			S.all = root.LSPlace.bounds(S.items);
+			S.all = S.items.some(i => i.q3) ? [-1.02, -1.02, 1.02, 1.02] : root.LSPlace.bounds(S.items); // a solid one has room to turn
 			if (opts.zoom && S.all[3] - S.all[1] < (S.all[2] - S.all[0]) / 2) { const y = (S.all[1] + S.all[3]) / 2, h = (S.all[2] - S.all[0]) / 4; S.all = [S.all[0], y - h, S.all[2], y + h]; } // room for two fingers
-		 (S.subs || []).forEach(s => { s.lay = layout(s); }); schedule(); };
+			(S.subs || []).forEach(s => { s.lay = layout(s); });
+			schedule();
+		};
 		S.redo();
 		box.classList.add('ls-scene');
+		let want = 1, zoomAt = 0;
 		// times larger around the point from (px on the canvas), which goes to the point to
 		S.zoomBy = (times, from, to) => {
-			const v = S.view(), a = S.all, f = S.frame || a, was = (a[2] - a[0]) / (f[2] - f[0]), z = Math.max(1, Math.min(ZOOM_MOST, was * times)), k = v.k * z / was;
+			const v = S.view(), a = S.all, f = S.frame || a, was = (a[2] - a[0]) / (f[2] - f[0]), now = performance.now();
+			// the fingers are told of one after the other, so they seem to close and open while they only move: what goes past the ends is remembered during the gesture
+			want = Math.max(0.7, Math.min(ZOOM_MOST * 1.3, (now - zoomAt < 300 ? want : was) * times)); zoomAt = now;
+			const z = Math.max(1, Math.min(ZOOM_MOST, want)), k = v.k * z / was;
 			const cv = S.subs[0].canvas, mid = [cv.clientWidth / 2, cv.clientHeight / 2], half = [(a[2] - a[0]) / z / 2, (a[3] - a[1]) / z / 2];
 			const c = [0, 1].map(i => Math.max(a[i] + half[i], Math.min(a[i + 2] - half[i], (from[i] - (i ? v.oy : v.ox)) / v.k - (to[i] - mid[i]) / k)));
 			S.frame = z < 1.02 ? null : [c[0] - half[0], c[1] - half[1], c[0] + half[0], c[1] + half[1]];
@@ -232,12 +238,38 @@
 			if (opts.zoomed) opts.zoomed(S.frame ? z : 1);
 			schedule();
 		};
+		const posed = () => { S.subs.forEach(s => pose(s.lay.pts)); schedule(); }, isSolid = () => S.items.some(i => i.q3);
+		// two fingers that went from one point to another (px), apart by times and around each other by roll (radians). A solid form turns under them
+		S.gesture = (times, from, to, roll) => {
+			if (!isSolid()) { S.zoomBy(times, from, to); return; }
+			const k = S.view().k, cv = S.subs[0].canvas, mid = [cv.clientWidth / 2, cv.clientHeight / 2];
+			S.held = performance.now();
+			turned = mul(about(2, roll), mul(about(0, (to[1] - from[1]) / k), mul(about(1, (to[0] - from[0]) / k), turned)));
+			S.zoomBy(times, mid, mid);
+			posed();
+		};
+		// the place on a solid form under at (px): that of the nearest LED in sight; how far it is to others then goes along the form
+		S.origin = at => {
+			if (!isSolid()) return null;
+			let o = null, best = 1e9;
+			S.subs.forEach(s => { if (s.at) s.lay.pts.forEach(p => { if (p.back) return; const [x, y] = s.at(p), d = Math.hypot(x - at[0], y - at[1]); if (d < best) { best = d; o = p.q3; } }); });
+			return o && { o, k: S.view().k };
+		};
+		let spun = 0;
+		const spin = t => {
+			if (!scenes.has(S)) return;
+			requestAnimationFrame(spin);
+			if (t - spun < 30) return;
+			const v = isSolid() && performance.now() - (S.held || -1e9) > 300 ? opts.spin() : 0, dt = Math.min(0.1, (t - spun) / 1000);
+			spun = t;
+			if (v) { turned = mul(turned, about(1, v * dt * Math.PI / 180)); posed(); }
+		};
 		S.fit = () => S.zoomBy(0, [0, 0], [0, 0]);
 		S.subs = list.map(h => {
 			const cv = document.createElement('canvas');
 			box.appendChild(cv);
 			const s = attach(cv, h.host, { len: h.len, maxH: opts.maxH, scene: S, part: opts.part });
-			if (opts.paint) paint(s, Object.assign({ group: () => S.subs, zoom: opts.zoom && S.zoomBy }, opts.paint(h.host)));
+			if (opts.paint) paint(s, Object.assign({ group: () => S.subs, zoom: opts.zoom && S.gesture }, opts.paint(h.host)));
 			return s;
 		});
 		S.setMaxH = h => { S.subs.forEach(s => { s.maxH = h; }); schedule(); };
@@ -246,7 +278,26 @@
 		S.again = () => { S.items = put(list); S.redo(); };
 		S.stop = () => { scenes.delete(S); S.subs.forEach(s => { s.stop(); s.canvas.remove(); }); box.classList.remove('ls-scene'); };
 		scenes.add(S);
+		if (opts.spin) requestAnimationFrame(spin);
 		return S;
+	}
+	// how solid forms are turned, as rows of a matrix; kept while the page is open. At first a bit from above and from the side
+	const about = (axis, a) => { const c = Math.cos(a), s = Math.sin(a); return axis === 0 ? [[1, 0, 0], [0, c, s], [0, -s, c]] : axis === 1 ? [[c, 0, s], [0, 1, 0], [-s, 0, c]] : [[c, -s, 0], [s, c, 0], [0, 0, 1]]; };
+	const mul = (a, b) => a.map(r => [0, 1, 2].map(j => r[0] * b[0][j] + r[1] * b[1][j] + r[2] * b[2][j]));
+	let turned = mul(about(0, 0.5), about(1, 0.6));
+	// puts the LEDs of a solid form where they are seen, nearer ones a bit larger; back: on a side that faces away
+	function pose(pts) {
+		const M = turned;
+		pts.forEach(p => {
+			const q = p.q3;
+			if (!q) return;
+			const z = M[2][0] * q[0] + M[2][1] * q[1] + M[2][2] * q[2], k = 1 / (1 - 0.18 * z);
+			p.x = (M[0][0] * q[0] + M[0][1] * q[1] + M[0][2] * q[2]) * k;
+			p.y = (M[1][0] * q[0] + M[1][1] * q[1] + M[1][2] * q[2]) * k;
+			p.k = k;
+			p.back = q.length > 3 && M[2][0] * q[3] + M[2][1] * q[4] + M[2][2] * q[5] < 0.05;
+		});
+		return pts;
 	}
 	function setPlace(d) {
 		placed = d && root.LSPlace && root.LSPlace.isSet(d) ? d : null;
@@ -284,7 +335,7 @@
 		const pad = PAD, k = scaleOf(W, H, spanX, spanY);
 		const ox = (W - spanX * k) / 2, oy = (H - spanY * k) / 2;
 		const st = sub.style || style(), n = lay.pts.length;
-		const pitchPx = p => Math.max(1.2, Math.min((lay.kind === 'strip' ? (W - 2 * pad) / Math.max(1, n - 1) : p.pitch * k), 14));
+		const pitchPx = p => Math.max(1.2, Math.min((lay.kind === 'strip' ? (W - 2 * pad) / Math.max(1, n - 1) : p.pitch * k * (p.k || 1)), 14));
 		const pos = p => [ox + (p.x - minX) * k, lay.kind === 'strip' ? H / 2 : oy + (p.y - minY) * k];
 		// glow underneath: it grows with the LED's brightness, so dim LEDs stay tight and bright ones bloom
 		const glow = +ui().glow;
@@ -295,7 +346,7 @@
 			let col = c && (p.phs ? groupColor(c, p.phs, lay.len, sub.part) : colorOf(c, p.ph, lay.len, sub.part));
 			if (sub.over) col = sub.over(p.ph, col);
 			p.col = col;
-			if (!col) return;
+			if (!col || p.back) return;
 			const lum = Math.max(col[0], col[1], col[2]) / 255;
 			if (lum < 0.08 || !glow) return;
 			const [x, y] = pos(p), r = pitchPx(p) * (0.6 + 0.8 * lum);
@@ -306,7 +357,7 @@
 			g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
 		});
 		g.globalCompositeOperation = 'source-over';
-		lay.pts.forEach((p, i) => {
+		const solid = lay.pts.some(p => p.back), dot = (p, i) => {
 			const col = p.col, [x, y] = pos(p), s = pitchPx(p);
 			g.fillStyle = col ? `rgb(${col[0]},${col[1]},${col[2]})` : '#1c1e23';
 			if (st === 'square') {
@@ -326,7 +377,9 @@
 			} else {
 				g.beginPath(); g.arc(x, y, Math.max(0.8, s * (lay.kind === 'strip' ? 0.3 : 0.42)), 0, 7); g.fill();
 			}
-		});
+		};
+		if (solid) { g.globalAlpha = 0.09; lay.pts.forEach((p, i) => { if (p.back) dot(p, i); }); g.globalAlpha = 1; } // what faces away shines through faintly
+		lay.pts.forEach((p, i) => { if (!p.back) dot(p, i); });
 		// the brush under each finger; dashed when it erases
 		(sub.tips ? sub.tips() : []).forEach(([x, y]) => {
 			g.beginPath(); g.arc(x, y, reach(sub), 0, 7);
@@ -480,9 +533,9 @@
 	// the LEDs of the preview sub by their distance from the point at (px), nearest first: [[px, LED], ...], and its size.
 	// On a strip the height does not matter, unless the point lies outside of it (out)
 	function around(c, sub, at, outside) {
-		const strip = sub.lay.kind === 'strip' && !outside, out = [], box = [1e9, -1e9, 1e9, -1e9];
+		const strip = sub.lay.kind === 'strip' && !outside, out = [], box = [1e9, -1e9, 1e9, -1e9], from = sub.scene && sub.scene.origin(at);
 		sub.lay.pts.forEach(p => {
-			const [x, y] = sub.at(p), d = Math.hypot(x - at[0], strip ? 0 : y - at[1]);
+			const [x, y] = sub.at(p), d = from ? Math.hypot(p.q3[0] - from.o[0], p.q3[1] - from.o[1], p.q3[2] - from.o[2]) * from.k : Math.hypot(x - at[0], strip ? 0 : y - at[1]);
 			box[0] = Math.min(box[0], x); box[1] = Math.max(box[1], x);
 			if (!strip) { box[2] = Math.min(box[2], y); box[3] = Math.max(box[3], y); }
 			(p.phs || [p.ph]).forEach(ph => { const i = c.inv ? c.inv.get(ph) : ph; if (i >= 0) out.push([d, i]); });
@@ -530,7 +583,9 @@
 		opts.scroll that the page scrolls under it: only a tap or a sideways stroke paints. opts.done() is called after a stroke, opts.group() gives the previews it runs on to (beside()). A finger held still keeps its LEDs
 		white while the paint around them fades. A double tap makes an explosion. With
 		opts.area (an element around the canvas) takes the finger in its place, as strips are thin: a tap on a name in it is no paint, and a touch that painted is no click.
-		opts.zoom(times, from, to): two fingers that come down together zoom and move the picture instead of painting; one that comes later paints, too.
+		opts.zoom(times, from, to, roll): two fingers that come down together zoom, move and turn the picture instead of painting; one that comes later paints, too.
+		With opts.two() those paint something of their own: moving apart or together the ring that goes through both, turning the line through both. Let go in
+		motion it goes on: the ring runs out or in, the line turns until it has slowed down.
 		opts.fine makes the brush smaller, for small previews; opts.row: previews that lie in one row, where the height of the finger does not matter. With
 		opts.ripple() (see ripples()) a touch sends out ripples instead: a tap a few rings, a finger that moves or holds one after another. Ends with sub.stop().
 	*/
@@ -540,6 +595,53 @@
 		let held = 0, shown = 0, wait = null; // wait: a touch that may still turn out to be a scroll
 		let did = false; // this touch painted
 		let pinch = null; // two fingers that zoom: id -> where
+		let fx = null, flung = 0; // what two fingers paint: {kind, dr, da (px moved so far), c, log: [[ms, radius, angle], ...]}; the timer once they let go
+		const angle = p => { const q = Object.values(p); return Math.atan2(q[1][1] - q[0][1], q[1][0] - q[0][0]); };
+		const turn = (a, b) => { const d = b - a; return Math.atan2(Math.sin(d), Math.cos(d)); };
+		// paints what the ring or the line around c passes from a to b (radius in px or angle); tells how far the picture reaches from there
+		const sweep = (kind, c, a, b) => {
+			let most = 0;
+			[[sub, q => q]].concat(beside(sub)).forEach(([s, by]) => {
+				const k = conns[s.host], [cx, cy] = by(c), w = reach(s) * 0.6;
+				if (!k || !s.lay || !s.at) return;
+				s.lay.pts.forEach(p => {
+					const [x, y] = s.at(p), dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy);
+					most = Math.max(most, d);
+					if (p.back) return;
+					let in1 = d >= Math.min(a, b) - w && d <= Math.max(a, b) + w;
+					if (kind === 'line') {
+						const at = Math.atan2(dy, dx), m = (a + b) / 2, half = Math.abs(b - a) / 2, off = o => Math.abs(turn(at, o)), near = Math.min(off(m), off(m + Math.PI));
+						in1 = near <= half || d * Math.sin(Math.min(Math.PI / 2, near - half)) <= w;
+					}
+					if (in1) (p.phs || [p.ph]).forEach(ph => { const i = k.inv ? k.inv.get(ph) : ph; if (i >= 0) wet(k, i, !opts.erase(), !opts.white || opts.white()); });
+				});
+			});
+			schedule();
+			return most;
+		};
+		const fxMove = (a, b, a0, a1) => {
+			const d = turn(a0, a1), last = fx.log[fx.log.length - 1], now = performance.now();
+			fx.dr += (b.far - a.far) / 2; fx.da += d * b.far / 2; fx.c = b.at;
+			fx.log = fx.log.filter(x => now - x[0] < 120).concat([[now, b.far / 2, (last ? last[2] : a0) + d]]);
+			if (!fx.kind && Math.max(Math.abs(fx.dr), Math.abs(fx.da)) > 8) fx.kind = Math.abs(fx.dr) > Math.abs(fx.da) ? 'ring' : 'line';
+			if (fx.kind === 'ring') sweep('ring', b.at, a.far / 2, b.far / 2);
+			else if (fx.kind) sweep('line', b.at, a0, a0 + d);
+		};
+		const fling = () => {
+			const l = fx.log, z = l[l.length - 1], dt = z ? z[0] - l[0][0] : 0, kind = fx.kind, c = fx.c, ring = kind === 'ring';
+			fx = null;
+			if (!kind || dt < 15 || performance.now() - z[0] > 80) return;
+			let at = ring ? z[1] : z[2], v = (at - (ring ? l[0][1] : l[0][2])) / dt, t = performance.now(); // px or radians a ms
+			if (Math.abs(v) < (ring ? 0.08 : 0.001)) return;
+			v = ring ? Math.max(-1.5, Math.min(1.5, v)) : Math.max(-0.02, Math.min(0.02, v));
+			flung = setInterval(() => {
+				const now = performance.now(), to = ring ? Math.max(0, at + v * (now - t)) : at + v * (now - t);
+				const most = subs.has(sub) ? sweep(kind, c, at, to) : 0;
+				if (!ring) v *= Math.exp((t - now) / 900);
+				at = to; t = now;
+				if (ring ? at <= 0 || at > most : Math.abs(v) < 0.0006 || !most) { clearInterval(flung); flung = 0; if (opts.done) opts.done(); }
+			}, PAINT_MS);
+		};
 		const mid = p => { const q = Object.values(p); return { at: [(q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2], far: Math.max(10, Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1])) }; };
 		if (opts.scroll || opts.area) pad.style.touchAction = opts.scroll ? 'pan-y' : 'none';
 		sub.fine = opts.fine;
@@ -573,6 +675,7 @@
 			let near = null, best = 24, any = false;
 			const put = p => (p.phs || [p.ph]).forEach(ph => { const i = c.inv ? c.inv.get(ph) : ph; if (i >= 0) wet(c, i, !opts.erase(), !opts.white || opts.white()); });
 			lay.pts.forEach(p => {
+				if (p.back) return;
 				const [x, y] = sub.at(p), py = strip ? 0 : y - a[1], t = len2 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + py * dy) / len2)) : 0;
 				const d = Math.hypot(x - a[0] - t * dx, py - t * dy);
 				if (d <= within) { put(p); any = true; } else if (d < best) { best = d; near = p; }
@@ -588,7 +691,8 @@
 				if (one != null) {
 					pinch = { [one]: wait ? wait.at : last[one], [e.pointerId]: spot(e) };
 					if (wait) clearTimeout(wait.t);
-					wait = null; tapped = null;
+					wait = null; tapped = null; clearInterval(flung);
+					fx = opts.two && opts.two() ? { kind: '', dr: 0, da: 0, log: [] } : null;
 					delete last[one]; delete from[one]; clearInterval(held); held = 0;
 					try { Object.keys(pinch).forEach(i => cv.setPointerCapture(+i)); } catch (x) {}
 					schedule();
@@ -624,10 +728,10 @@
 		const move = e => {
 			if (pinch) {
 				if (!pinch[e.pointerId] || Object.keys(pinch).length < 2) return;
-				const a = mid(pinch);
+				const a = mid(pinch), a0 = angle(pinch);
 				pinch[e.pointerId] = spot(e);
 				const b = mid(pinch);
-				opts.zoom(b.far / a.far, a.at, b.at);
+				if (fx) fxMove(a, b, a0, angle(pinch)); else opts.zoom(b.far / a.far, a.at, b.at, turn(a0, angle(pinch)));
 				return;
 			}
 			if (wait && wait.id === e.pointerId && Math.abs(spot(e)[0] - wait.at[0]) > 6) start(e, wait.at);
@@ -636,7 +740,7 @@
 			(list.length ? list : [e]).forEach(q => { const p = spot(q); stroke(last[e.pointerId], p); last[e.pointerId] = p; const f = from[e.pointerId]; if (Math.hypot(p[0] - f.at[0], p[1] - f.at[1]) > 10) f.still = false; });
 		};
 		const up = e => {
-			if (pinch) { delete pinch[e.pointerId]; if (!Object.keys(pinch).length) pinch = null; return; }
+			if (pinch) { if (fx && pinch[e.pointerId]) fling(); delete pinch[e.pointerId]; if (!Object.keys(pinch).length) pinch = null; return; }
 			if (wait && wait.id === e.pointerId) { if (e.type === 'pointerup' && !(opts.area && e.target.closest && e.target.closest('span'))) start(e, wait.at); else wait = null; }
 			const f = from[e.pointerId];
 			delete from[e.pointerId];
@@ -647,7 +751,7 @@
 		if (opts.area) all.click = e => { if (did) e.stopPropagation(); };
 		Object.keys(all).forEach(k => pad.addEventListener(k, all[k]));
 		const stop = sub.stop;
-		sub.stop = () => { clearInterval(held); if (wait) clearTimeout(wait.t); clearTimeout(shown); Object.keys(all).forEach(k => pad.removeEventListener(k, all[k])); stop(); };
+		sub.stop = () => { clearInterval(held); clearInterval(flung); if (wait) clearTimeout(wait.t); clearTimeout(shown); Object.keys(all).forEach(k => pad.removeEventListener(k, all[k])); stop(); };
 	}
 	function clearPaint(host) {
 		const c = conns[host];

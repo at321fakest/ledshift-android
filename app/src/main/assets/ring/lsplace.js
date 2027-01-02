@@ -80,13 +80,25 @@
 		The same pieces in a layout that has nothing to do with where the lights are, to paint on: paint goes by what lies
 		next to what on the picture, so a stroke, a ripple or an explosion does something else on the lights in each.
 		name is one of FORMS, each about 2 wide and no higher. Items as from arrange(), with their LEDs around 0 and p, the gap between them.
+		The solid ones also have q3, for every LED [x right, y down, z to the viewer, and the same of the way its side faces, or none for a frame one sees through].
 	*/
-	const FORMS = [['', 'My lights'], ['rows', 'Rows'], ['grid', 'Grid'], ['spiral', 'Spiral'], ['rays', 'Rays'], ['mirror', 'Mirror'], ['stack', 'Stacked'], ['scatter', 'Scatter']];
+	const FORMS = [['', 'My lights'], ['rows', 'Rows'], ['grid', 'Grid'], ['spiral', 'Spiral'], ['rays', 'Rays'], ['mirror', 'Mirror'], ['stack', 'Stacked'], ['scatter', 'Scatter'], ['cube', 'Cube', 3], ['edges', 'Cube frame', 3], ['ball', 'Sphere', 3], ['tube', 'Tube', 3]]; // 3: solid
 	function form(name, list) {
 		const ps = [].concat(...list.map(h => whole(h).map(p => Object.assign({ h: h.host }, p)))), all = ps.reduce((s, p) => s + p.b - p.a, 0), P = ps.length;
 		const row = Math.min(0.5, 1.6 / Math.max(1, P - 1)), cols = Math.max(1, Math.ceil(Math.sqrt(all))), cell = 2 / cols, turns = Math.max(1, 0.6 * Math.sqrt(all / Math.PI));
 		const cellAt = i => { const r = Math.floor(i / cols), c = i % cols; return [-1 + (r % 2 ? cols - 1 - c + 0.5 : c + 0.5) * cell, -1 + (r + 0.5) * cell]; }; // back and forth, like a matrix is wired
 		const spokes = Math.max(6, Math.min(36, Math.round(Math.sqrt(all) * 1.5))), perSpoke = Math.ceil(all / spokes);
+		const HALF = 0.58, TR = 0.6, TH = 0.75, wound = Math.sqrt(all * 2 * TH / (2 * Math.PI * TR)), rounds = Math.sqrt(all * Math.PI) / 2; // of the cube, and the tube's radius and half height; turns of the wire
+		const side = Math.ceil(all / 6), sc = Math.max(1, Math.ceil(Math.sqrt(side))), edge = Math.ceil(all / 12);
+		// u to the right and v down on a side of the cube, which faces along n
+		const SIDES = [[[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[0, 0, -1], [0, 1, 0], [1, 0, 0]], [[-1, 0, 0], [0, 1, 0], [0, 0, -1]], [[0, 0, 1], [0, 1, 0], [-1, 0, 0]], [[1, 0, 0], [0, 0, 1], [0, -1, 0]], [[1, 0, 0], [0, 0, -1], [0, 1, 0]]];
+		const CORNERS = [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, -1, -1], [-1, -1, -1]], EDGES = [[0, 1], [1, 2], [2, 3], [3, 0], [0, 4], [1, 5], [2, 6], [3, 7], [4, 5], [5, 6], [6, 7], [7, 4]];
+		const solid = {
+			cube: g => { const [u, v, n] = SIDES[Math.floor(g / side)], i = g % side, r = Math.floor(i / sc), c = i % sc, a = ((r % 2 ? sc - 1 - c : c) + 0.5) / sc * 2 - 1, b = (r + 0.5) / sc * 2 - 1; return [0, 1, 2].map(k => (u[k] * a + v[k] * b + n[k]) * HALF).concat(n); },
+			edges: g => { const [a, b] = EDGES[Math.floor(g / edge)], t = (g % edge + 0.5) / edge; return [0, 1, 2].map(k => (CORNERS[a][k] * (1 - t) + CORNERS[b][k] * t) * HALF); },
+			ball: g => { const y = (2 * g + 1) / all - 1, r = Math.sqrt(1 - y * y), w = Math.acos(-y) * 2 * rounds, n = [r * Math.cos(w), y, r * Math.sin(w)]; return n.map(v => v * 0.9).concat(n); },
+			tube: g => { const t = (g + 0.5) / all, w = t * wound * 2 * Math.PI, c = Math.cos(w), s = Math.sin(w); return [c * TR, (1 - 2 * t) * TH, s * TR, c, 0, s]; }
+		}[name];
 		const mixed = [];
 		if (name === 'scatter') { // every LED somewhere else, the same each time
 			for (let i = 0; i < all; i++) mixed.push(i);
@@ -95,10 +107,11 @@
 		}
 		let at = 0;
 		return ps.map((p, k) => {
-			const n = p.b - p.a, y = (k - (P - 1) / 2) * row, q = [];
+			const n = p.b - p.a, y = (k - (P - 1) / 2) * row, q = [], q3 = solid && [];
 			for (let i = 0; i < n; i++) {
 				const t = (i + 0.5) / n, g = at + i;
-				if (name === 'rows') q.push([2 * t - 1, y]);
+				if (solid) { const v = solid(g); q3.push(v); q.push([v[0], v[1]]); }
+				else if (name === 'rows') q.push([2 * t - 1, y]);
 				else if (name === 'mirror') q.push([Math.abs(2 * t - 1) * 2 - 1, y + (t < 0.5 ? -1 : 1) * Math.min(0.03, row / 6)]); // folded in the middle: both halves under one finger
 				else if (name === 'stack') { const r = 1 - 0.035 * k, w = (t - 0.25) * 2 * Math.PI; q.push([r * Math.cos(w), r * Math.sin(w)]); } // one around the other, close enough for one finger
 				else if (name === 'spiral') { const u = Math.sqrt((g + 0.5) / all), w = u * turns * 2 * Math.PI; q.push([u * Math.cos(w), u * Math.sin(w)]); }
@@ -106,8 +119,8 @@
 				else q.push(cellAt(name === 'scatter' ? mixed[g] : g));
 			}
 			at += n;
-			const gap = { rows: 2 / n, mirror: 4 / n, stack: Math.min(0.035, 2 * Math.PI / n), spiral: Math.PI * turns / all, rays: 0.78 / perSpoke }[name] || cell;
-			return { key: p.h + '\t' + p.n, h: p.h, n: p.n, a: p.a, b: p.b, x: 0, y: 0, s: 1, r: 0, f: '', own: q, q, half: 1, p: gap };
+			const gap = { rows: 2 / n, mirror: 4 / n, stack: Math.min(0.035, 2 * Math.PI / n), spiral: Math.PI * turns / all, rays: 0.78 / perSpoke, cube: 2 * HALF / sc, edges: 2 * HALF / edge, ball: 1.8 * Math.PI / 2 / Math.max(1, rounds), tube: 2 * TH / Math.max(1, wound) }[name] || cell;
+			return { key: p.h + '\t' + p.n, h: p.h, n: p.n, a: p.a, b: p.b, x: 0, y: 0, s: 1, r: 0, f: '', own: q, q, half: 1, p: gap, q3 };
 		});
 	}
 	// draws it as f ('ring', 'line', '' = as it was; null: as it says)

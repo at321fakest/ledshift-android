@@ -546,6 +546,7 @@ let paintGrad = -1, paintWh = 0.3, paintFa = 2; // the gradient last used for pa
 const RIPPLE_FA = 0.6; // ripples start with a short fade, or they run into each other
 let painting = ''; // on the Paint page: 'draw' or 'erase', else ''
 let pinScene = null; // while painting: the lights of all linked controllers in one picture, .key = what it shows
+let twoFx = localStorage.getItem('ls-two') === 'fx', paintSpin = +(localStorage.getItem('ls-spin') || 15); // two fingers paint instead of zooming; degrees a second a solid layout turns. Kept by this phone, too
 let paintForm = localStorage.getItem('ls-form') || ''; // the layout of that picture (LSPlace.FORMS), kept by this phone
 let fxMeta = [], fxData = null, fxSeg = 0, cueFx = -1, fxMode = 'colour', fxMake = null, fxAny = false, fxCat = 'All', fxTimer = 0, fxFrame = 0, cueLive = null, fxSeen = new Set(), fxObs = null, rec = null;
 
@@ -830,7 +831,7 @@ function updPin() {
 		pinStop();
 		const d = el('div', 'more');
 		gId('pinBox').prepend(d);
-		if (list.length) pinScene = Object.assign(LSLive.scene(d, list, { maxH: Math.max(200, innerHeight * 0.42), view: LSUI.get().bgView, form: paintForm, zoom: true, zoomed: z => { gId('pinFit').hidden = z === 1; }, paint: h => paintOpts(null, h) }), { key });
+		if (list.length) pinScene = Object.assign(LSLive.scene(d, list, { maxH: Math.max(200, innerHeight * 0.42), view: LSUI.get().bgView, form: paintForm, zoom: true, zoomed: z => { gId('pinFit').hidden = z === 1; }, spin: () => paintSpin, paint: h => paintOpts({ two: () => twoFx }, h) }), { key });
 	}
 	gId('paintRow').hidden = !painting;
 	if (tab === 'tPaint' && gId('tPaint').dataset.of !== cur + '|' + can) updPaint(); // another controller
@@ -908,6 +909,10 @@ function drawPaintVals() {
 	gb.onclick = () => rip ? openPalPick(looks(ctl[cur], '')[0], { pal: paintGrad, only: true, set: i => { palUsed(palNames[i]); put('pa', i); drawPaintVals(); } }) : openGrad(pt().wh);
 	flip.onclick = () => { put('rv', pt().rv ? 0 : 1); drawPaintVals(); };
 	cols.append(gb, flip);
+	const two = el('label', 'pick', `<span>Two fingers</span><select><option value="">Zoom and move</option><option value="fx"${twoFx ? ' selected' : ''}>Rings and beams</option></select>`);
+	two.querySelector('select').onchange = e => { twoFx = e.target.value === 'fx'; try { localStorage.setItem('ls-two', e.target.value); } catch (x) {} };
+	brush.append(two);
+	if ((LSPlace.FORMS.find(f => f[0] === paintForm) || [])[2]) brush.append(valueRow({ label: 'Spin (°/sec)', lo: -180, hi: 180, digits: 0, both: true }, () => paintSpin, v => { paintSpin = v; try { localStorage.setItem('ls-spin', v); } catch (x) {} }));
 	if (rip) brush.append(valueRow({ label: 'Rings', lo: 1, hi: 8, digits: 0 }, () => pt().rn, v => put('rn', v)),
 		valueRow({ label: 'Speed', lo: 0.1, hi: 3, digits: 2, bend: 2 }, () => pt().rs, v => put('rs', v)),
 		valueRow({ label: 'Reach (%)', lo: 5, hi: 100, unit: 100, digits: 0 }, () => pt().rr, v => put('rr', v)));
@@ -5743,9 +5748,9 @@ function bindUi() {
 		if (p === 'clear') { paintOn().forEach(h => LSLive.clearPaint(h)); painting = 'draw'; } else if (p) painting = p;
 		updPin();
 	};
-	gId('paintForm').innerHTML = LSPlace.FORMS.map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
+	gId('paintForm').innerHTML = [0, 3].map(d => `<optgroup label="${d ? '3D' : 'Flat'}">` + LSPlace.FORMS.filter(f => (f[2] || 0) === d).map(([k, n]) => `<option value="${k}">${n}</option>`).join('') + '</optgroup>').join('');
 	gId('paintForm').value = paintForm;
-	gId('paintForm').onchange = e => { paintForm = e.target.value; try { localStorage.setItem('ls-form', paintForm); } catch (x) {} updPin(); };
+	gId('paintForm').onchange = e => { paintForm = e.target.value; try { localStorage.setItem('ls-form', paintForm); } catch (x) {} updPin(); drawPaintVals(); };
 	gId('pinFit').onclick = () => pinScene && pinScene.fit();
 	gId('btnEye').onclick = eyeOpen;
 	gId('btnSet').onclick = () => showTab(tab === 'tSet' ? 'tLayers' : 'tSet');
