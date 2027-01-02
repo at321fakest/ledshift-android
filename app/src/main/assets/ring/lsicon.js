@@ -11,6 +11,7 @@
 	// the grid of a sequence, lit: its steps that are on
 	const grid = (lit, w = 4) => { let s = ''; for (let x = 0; x < w; x++) for (let y = 0; y < 3; y++) s += lit.includes(x + '' + y) ? `<rect class="a" x="${2.2 + x * 5.1}" y="${4.3 + y * 5.4}" width="4.2" height="4.4" rx="1.2"/>` : `<rect class="f" opacity=".6" x="${3 + x * 5.1}" y="${5.1 + y * 5.4}" width="2.6" height="2.8" rx=".8"/>`; return s; };
 	const gear = () => { let d = ''; for (let i = 0; i < 8; i++) [[7, -0.26], [9.6, -0.17], [9.6, 0.17], [7, 0.26]].forEach(([r, o], j) => { const t = i * Math.PI / 4 + o; d += (i || j ? 'L' : 'M') + (12 + r * Math.sin(t)).toFixed(2) + ' ' + (12 - r * Math.cos(t)).toFixed(2); }); return d + 'z'; };
+	const star = (x, y, r) => `M${x} ${y - r}q${r * 0.16} ${r * 0.84} ${r} ${r}q${-r * 0.84} ${r * 0.16} ${-r} ${r}q${-r * 0.16} ${-r * 0.84} ${-r} ${-r}q${r * 0.84} ${-r * 0.16} ${r} ${-r}z`;
 	const ICONS = {
 		home: '<path d="M3.5 11L12 3.8 20.5 11"/><path d="M5.8 9.5V20h12.4V9.5"/><path class="a" d="M9.5 20v-6.5h5V20z"/>',
 		layers: '<path class="a" d="M12 2.5l9.3 4.9L12 12.3 2.7 7.4z"/><path d="M3 12l9 4.6 9-4.6M3 16.6l9 4.6 9-4.6"/>',
@@ -29,6 +30,15 @@
 		link: '<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path class="l" d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>',
 		power: '<path class="l" d="M12 3v8"/><path d="M6.5 6.5a8 8 0 1 0 11 0"/>',
 		colors: '<circle cx="12" cy="12" r="9"/>' + dots([[8, 10.5, 1.7, 'a'], [12, 7.3, 1.7, 'a'], [16, 10.5, 1.7, 'a']]),
+		// what a block of a sequence does
+		asolid: '<rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><rect class="a" x="6.8" y="6.8" width="10.4" height="10.4" rx="2"/>',
+		ascatter: dots([[6, 6, 2.9, 'a'], [17.5, 9.5, 2.9, 'a'], [9.5, 17.5, 2.9, 'a'], [12, 4.5, 1.5], [11.3, 11, 1.5], [4.5, 12.5, 1.5], [17, 17.5, 1.5], [20, 3.8, 1.5], [4, 20, 1.5]]),
+		astrobe: '<path class="a" d="M13.5 2.5L5 13.5h5.5L9.5 21.5 19 9.8h-6z"/><path d="M13.5 2.5L5 13.5h5.5L9.5 21.5 19 9.8h-6z"/>',
+		aown: '', // as layers
+		awipe: '<path class="a" d="M6 4h6.5v16H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3z"/><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 9.5l2.6 2.5-2.6 2.5"/>',
+		acomet: dots([[17, 7, 4.6, 'a']]) + '<path d="M11.5 7.5l-8 8M13 12.5l-8 8M17 14.5l-4.5 4.5"/>',
+		asparkle: `<path class="a" d="${star(10, 13, 8.5)}"/><path d="${star(18.5, 5, 3.3)}"/><path d="M19 17v3.6M17.2 18.8h3.6"/>`,
+		aburst: dots([[12, 12, 4.4, 'a']]) + '<path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.2 2.2M16.9 16.9l2.2 2.2M4.9 19.1l2.2-2.2M16.9 7.1l2.2-2.2"/>',
 		// controls of Play
 		toggle: '<rect x="2.5" y="6.5" width="19" height="11" rx="5.5"/>' + dots([[16, 12, 3.4, 'a']]),
 		key: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><rect class="a" x="7.5" y="13" width="9" height="3.6" rx="1.8"/>',
@@ -40,6 +50,7 @@
 		newlook: '<path d="M12 3l9 5-9 5-9-5zM3 13l9 5 3-1.7"/><path class="l" d="M19 14.5v7M15.5 18h7"/>',
 		newseq: grid(['00', '11'], 3) + '<path class="l" d="M19.5 13v7M16 16.5h7"/>'
 	};
+	ICONS.aown = ICONS.layers;
 	let id = 0;
 	const all = new Set();
 	// the gradient of icon svg, as wide as the screen
@@ -67,11 +78,15 @@
 	customElements.define('ls-i', Icon);
 	const css = document.createElement('style');
 	css.textContent = `ls-i { display: contents; } ls-i svg { flex: none; vertical-align: middle; fill: none !important; stroke: currentColor !important; stroke-width: 1.9 !important; stroke-linecap: round; stroke-linejoin: round; }
+.lsink { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; } .lsink .a, .lsink .f { fill: currentColor; stroke: none; }
 ls-i .a { fill: var(--g); stroke: none; } ls-i .l { stroke: var(--g); } ls-i .f { fill: currentColor; stroke: none; }
 header button:not(.on) ls-i svg, .linkadd ls-i svg { color: var(--tx); }
 header button.on ls-i .a { fill: currentColor; } header button.on ls-i .l { stroke: currentColor; }
 nav button.on ls-i svg { stroke: var(--g) !important; } nav button.on ls-i .f { fill: var(--g); } nav button.on { color: var(--tx) !important; }`;
 	document.head.appendChild(css);
-	root.LSIcon = { names: Object.keys(ICONS) };
+	// ink(name): an icon in one color, as HTML, for where there are many; prism(x): the gradient at x (0..1) as [r, g, b]
+	const rgb = PRISM.map(([o, c]) => [o / 100, [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16))]);
+	const prism = x => { let i = 0; while (i < rgb.length - 2 && x > rgb[i + 1][0]) i++; const [a, p] = rgb[i], [b, q] = rgb[i + 1], f = Math.max(0, Math.min(1, (x - a) / (b - a))); return p.map((v, k) => v + (q[k] - v) * f); };
+	root.LSIcon = { names: Object.keys(ICONS), ink: n => `<svg class="lsink" viewBox="0 0 ${S} ${S}" aria-hidden="true">${ICONS[n] || ''}</svg>`, prism };
 })(self);
 // AI: end

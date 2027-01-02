@@ -359,7 +359,7 @@ body.making #lookBar, body.making #seqSaved { display: none; } /* the bar saves 
 #seqView { position: sticky; top: 58px; z-index: 3; margin: 0 -16px; padding: 0 16px 8px; background: var(--bg); } #viz { margin-top: 10px; }
 #seqPats { width: 100%; font-size: 14px; }
 .sqrow > button { min-height: 0; height: 52px; padding: 0; border: 0; background: none; text-align: left; font-size: 13px; line-height: 1.35; white-space: nowrap; } .sqrow > button .mut { display: block; font-size: 12px; font-weight: 400; }
-.sqcells b svg { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; transform: translate(-50%, -50%); }
+.sqcells b svg { position: absolute; left: 50%; top: 50%; width: 23px; height: 23px; transform: translate(-50%, -50%); } .sqcells b.back svg.lsink { transform: translate(-50%, -50%) scaleX(-1); } .sqcells b.mid svg.lsink { top: 40%; } .sqcells b.mid em { left: 0; right: 0; bottom: 1px; text-align: center; } .sqcells b .lsink.glow { filter: drop-shadow(0 0 1.5px #000) drop-shadow(0 0 1.5px #000); } .sqcells b svg.die { left: auto; right: 3px; top: 3px; width: 15px; height: 15px; transform: none; }
 #seqGrid { display: grid; gap: 6px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .sqrow { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; align-items: center; }
 .sqrow > span { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -451,8 +451,8 @@ body.making #lookBar, body.making #seqSaved { display: none; } /* the bar saves 
 #seqMap .win { position: absolute; top: 0; bottom: 0; border: 2px solid var(--acc); border-radius: 6px; }
 #seqMap .at { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--tx); }
 .sqkinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-.sqkinds button { padding: 0; font-size: 13px; }
-.sqkinds button.on { border-color: var(--acc); color: var(--acc); }
+.sqkinds button { display: grid; justify-items: center; gap: 5px; min-width: 0; padding: 9px 2px 7px; font-size: 13px; } .sqkinds ls-i svg { width: 27px; height: 27px; } .sqkinds canvas { width: calc(100% - 12px); height: 9px; background: none; }
+.sqkinds button.on { border-color: var(--acc); background: var(--s2); font-weight: 600; }
 #toast { position: fixed; left: 50%; bottom: 80px; transform: translateX(-50%); background: var(--s2); border: 1px solid var(--line); padding: 10px 14px; border-radius: 12px; font-size: 13px; display: none; z-index: 20; max-width: 92%; }
 #toast.err { border-color: var(--err); }
 @media (min-width: 720px) { main { max-width: 680px; width: 100%; margin: 0 auto; } }
@@ -4695,6 +4695,41 @@ function seqKindBg(q, l) {
 		default: return c;
 	}
 }
+// its icon by kind; the color or gradient of a block by itself, and how its icon is seen on that: [background, color of the icon, glow]
+const SEQ_ICONS = { [LSSeq.SOLID]: 'asolid', [LSSeq.SCATTER]: 'ascatter', [LSSeq.STROBE]: 'astrobe', [LSSeq.OWN]: 'aown', [LSSeq.WIPE]: 'awipe', [LSSeq.COMET]: 'acomet', [LSSeq.FIRE]: 'acomet', [LSSeq.SPARKLE]: 'asparkle', [LSSeq.BURST]: 'aburst' };
+function seqBlockBg(q, l) {
+	if (q.k === LSSeq.DARK) return ['#000', '#fff', ''];
+	if (q.k === LSSeq.OWN || q.c === LSSeq.LAYER) return [seqOwnBg(l), '#fff', ' glow'];
+	const id = LSSeq.gradOf(q.c);
+	if (id >= 0) return [palGradient(id) || 'var(--s2)', '#fff', ' glow'];
+	return [cssHex(q.c), (q.c >> 16 & 255) * 0.3 + (q.c >> 8 & 255) * 0.59 + (q.c & 255) * 0.11 > 120 ? '#0B0C0F' : '#fff', ''];
+}
+// small strips that play each kind, on the buttons where one is chosen: [[kind, canvas], ...]. The same sums as the lights, at a tempo of their own
+const STRIP_LEDS = 13, STRIP_MS = 45;
+function seqStrips(list) {
+	const S = LSSeq, still = reducedMotion(), s = Object.assign(S.read({}), { on: true, bpm: 60, n: 2, am: 0, ho: 0.8, de: 0.6, sr: 4, tl: 0.5, ks: 2.5, ka: 0.5, bz: 0.9, bc: 1, xa: 0.35, sf: 0.02 });
+	s.rows = list.filter(([k]) => k !== S.OWN).map(([k]) => ({ l: 'k' + k, b: [{ s: 0, len: k === S.SPARKLE || k === S.BURST ? 32 : k === S.WIPE || k === S.COMET || k === S.FIRE ? 20 : 16, k: k === S.FIRE ? S.COMET : k, d: 0, c: 0xFFFFFF }] }));
+	let last = 0;
+	const draw = t => {
+		if (!list[0][1].isConnected) return;
+		if (!still) requestAnimationFrame(draw);
+		if (gId('seqSheet').hidden || t - last < STRIP_MS) return;
+		last = t;
+		const at = still ? 0.55 : t / 1000, of = S.frame(s, at, 1);
+		list.forEach(([k, cv]) => {
+			const r = cv.getBoundingClientRect(), dpr = devicePixelRatio || 1, w = Math.round(r.width * dpr), h = Math.round(r.height * dpr), x = cv.getContext('2d');
+			if (!w || r.bottom < 0 || r.top > innerHeight) return;
+			if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } else x.clearRect(0, 0, w, h);
+			const st = of('k' + k)[0], gap = w / STRIP_LEDS;
+			for (let i = 0; i < STRIP_LEDS; i++) {
+				const m = k === S.OWN ? 0.15 + 0.85 * Math.pow(0.5 + 0.5 * Math.sin(i * 0.8 - at * 4), 2) : st ? Math.min(1, S.led(st[0], st[1], i, STRIP_LEDS).b[0] / 255) : 0;
+				x.fillStyle = css(LSIcon.prism((r.left + (i + 0.5) * r.width / STRIP_LEDS) / innerWidth).map(v => Math.round(38 + (v - 38) * m)));
+				x.beginPath(); x.arc((i + 0.5) * gap, h / 2, Math.min(gap * 0.4, h / 2), 0, 7); x.fill();
+			}
+		});
+	};
+	requestAnimationFrame(draw);
+}
 const seqViz = () => { LSEye.bar(gId('seqMix'), vizList()); LSEye.small(gId('seqView'), vizList(), 's', gId('seqMix')); };
 function drawSeq() {
 	const c = ctl[cur], box = gId('seqIn'), rings = seqRings(c), all = seqHosts(), shown = seqWide ? all : [cur];
@@ -4779,7 +4814,7 @@ function drawSeq() {
 // the small picture of an order: for each step the rows that are lit, as bits; and a die that shows n
 const orderPic = p => `<svg width="36" height="25">${p.map((v, x) => [0, 1, 2].map(y => `<rect x="${x * 36 / p.length + 0.5}" y="${y * 8.5 + 0.5}" width="${36 / p.length - 1.5}" height="7" rx="2" fill="${v >> y & 1 ? '#fff' : 'var(--line)'}"/>`).join('')).join('')}</svg>`;
 const DIE_DOTS = { 2: [[7, 17], [17, 7]], 3: [[7, 17], [12, 12], [17, 7]], 4: [[7, 7], [17, 7], [7, 17], [17, 17]], 5: [[7, 7], [17, 7], [12, 12], [7, 17], [17, 17]] };
-const seqDie = n => `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6" fill="#0B0C0FD0" stroke="#ffffffb0"/>${DIE_DOTS[n].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2" fill="#fff"/>`).join('')}</svg>`;
+const seqDie = n => `<svg class="die" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6" fill="#0B0C0FD0" stroke="#ffffffb0"/>${DIE_DOTS[n].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2" fill="#fff"/>`).join('')}</svg>`;
 const seqCells = () => seq.n * LSSeq.TICKS / seqUnit;
 function seqGo(page) { seqPage = Math.max(0, Math.min(Math.ceil(seqCells() / SEQ_PAGE) - 1, page)); drawSeqTop(); drawSeqGrid(); }
 function seqBeats(d) {
@@ -4808,6 +4843,7 @@ const seqBlocks = l => { const r = seq.rows.find(x => x.l === l); return r ? r.b
 function setSeqBlocks(l, b) { const r = seq.rows.find(x => x.l === l); if (r) r.b = b; else seq.rows.push({ l, b }); }
 function drawSeqGrid() {
 	const box = gId('seqGrid'), T = LSSeq.TICKS, from = seqPage * SEQ_PAGE * seqUnit, cnt = Math.min(SEQ_PAGE, seqCells() - seqPage * SEQ_PAGE), span = cnt * seqUnit;
+	const room = (box.clientWidth || 380) - 92; // of the squares in a row
 	box.innerHTML = '';
 	drawSeqMap(from, span);
 	let last = '';
@@ -4828,15 +4864,17 @@ function drawSeqGrid() {
 		seqBlocks(l).forEach(q => {
 			const a = Math.max(q.s, from), e = Math.min(q.s + q.len, from + span);
 			if (e <= a) return;
-			const b = el('b'); b.dataset.s = q.s; b.dataset.e = q.s + q.len;
-			b.style.cssText = `left:${(a - from) / span * 100}%;width:calc(${(e - a) / span * 100}% - 2px);background:${seqKindBg(q, l)}`;
+			const b = el('b'), [bg, ink, glow] = seqBlockBg(q, l); b.dataset.s = q.s; b.dataset.e = q.s + q.len;
+			b.style.cssText = `left:${(a - from) / span * 100}%;width:calc(${(e - a) / span * 100}% - 2px);background:${bg}`;
+			if (SEQ_ICONS[q.k] && (e - a) / span * room >= 22) b.innerHTML = LSIcon.ink(SEQ_ICONS[q.k]).replace('"lsink"', `"lsink${glow}" style="color:${ink}"`);
+			if (LSSeq.hasWay(q.k) && q.d) b.classList.add(q.d === 1 ? 'back' : 'mid');
 			if (seqPick && seqPick.has(l + '\n' + q.s)) {
 				b.classList.add('picked');
 				if (seqPick.size === 1) { b.classList.add('one'); if (q.s >= from) b.appendChild(el('u', 'h0')); if (q.s + q.len <= from + span) b.appendChild(el('u', 'h1')); }
 				if (seqDrag && seqDrag.say && seqDrag.lead === l + '\n' + q.s) b.appendChild(el('s', '', seqDrag.say));
 			}
-			if (seq.rn && e - a >= seqUnit) b.insertAdjacentHTML('beforeend', seqDie([5, 3, 2, 4][Math.floor(q.s / seqUnit + k) % 4]));
-			if (LSSeq.hasWay(q.k) && e - a >= seqUnit) b.appendChild(el('em', '', SEQ_ARROWS[q.d || 0]));
+			if (seq.rn && (e - a) / span * room >= 44) b.insertAdjacentHTML('beforeend', seqDie([5, 3, 2, 4][Math.floor(q.s / seqUnit + k) % 4]));
+			if (LSSeq.hasWay(q.k) && q.d > 1 && (e - a) / span * room >= 22) b.appendChild(el('em', '', SEQ_ARROWS[q.d]));
 			cells.appendChild(b);
 		});
 		row.appendChild(cells); box.appendChild(row);
@@ -5138,10 +5176,12 @@ function drawSeqBrush() {
 		seqBrush = { k: on ? LSSeq.FIRE : LSSeq.COMET, d: seqBrush.d, c };
 		drawSeqBrush(); drawSeqVals(); seqApply('kc');
 	};
+	const strips = [];
 	[LSSeq.SOLID, LSSeq.SCATTER].concat(LSSeq.KINDS.map((n, k) => k).filter(k => k !== LSSeq.SOLID && k !== LSSeq.SCATTER)).forEach(k => {
 		const n = LSSeq.KINDS[k];
 		if (k === LSSeq.FIRE || k === LSSeq.DARK) return; // Fire is a switch of Comet; Dark only plays in sequences saved with it
-		const b = el('button', k === seqBrush.k || (k === LSSeq.COMET && flies) ? 'on' : '', n);
+		const b = el('button', k === seqBrush.k || (k === LSSeq.COMET && flies) ? 'on' : '', `<ls-i n="${SEQ_ICONS[k]}"></ls-i><canvas aria-hidden="true"></canvas><span>${n}</span>`);
+		strips.push([k, b.querySelector('canvas')]);
 		b.onclick = () => {
 			if (k === LSSeq.COMET && flies) { seqApply('k'); return; }
 			let col = seqBrush.c;
@@ -5154,6 +5194,7 @@ function drawSeqBrush() {
 		};
 		kinds.appendChild(b);
 	});
+	seqStrips(strips);
 	const ways = gId('seqIn').querySelector('.sqways');
 	ways.innerHTML = '';
 	ways.style.display = LSSeq.hasWay(seqBrush.k) ? '' : 'none';
