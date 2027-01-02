@@ -135,9 +135,10 @@
 		ring: st = where it starts, degrees clockwise from the top. panel: c columns, o = corner it starts in, vt: along the columns, sn: back and forth.
 		fl: it runs the other way. Solids: on 'edges' or 'sides', run = the way of the strip over them as [edge or side, other way round, quarter turns of
 		a side, LEDs or 0 = e], in order; without run a way without gaps. e: LEDs on each, 0 = evenly.
+		path: pts = its corners around the center, before it is turned, as [x, y, z, LEDs to the next one or 0 = by length]; cl: the last one goes on to the first.
 	*/
-	const SHAPES = [['ring', 'Ring'], ['line', 'Line'], ['panel', 'Panel'], ['cube', 'Cube'], ['box', 'Box'], ['pyramid', 'Pyramid'], ['own', 'Panels as they hang'], ['none', 'Hidden']];
-	const UNIT = 30, CM = [1, 1000], AWAY = 2000, ROOMS = 20, LEAN = 0.18; // cm of 1 in the flat picture; sizes; how far from the middle; most rooms; how much nearer ones are larger
+	const SHAPES = [['ring', 'Ring'], ['line', 'Line'], ['path', 'Line with corners'], ['panel', 'Panel'], ['cube', 'Cube'], ['box', 'Box'], ['pyramid', 'Pyramid'], ['own', 'Panels as they hang'], ['none', 'Hidden']];
+	const UNIT = 30, CM = [1, 1000], AWAY = 2000, ROOMS = 20, LEAN = 0.18, TURNS = 60; // cm of 1 in the flat picture; sizes; how far from the middle; most rooms; how much nearer ones are larger; most corners
 	const isSolid = f => f === 'cube' || f === 'box' || f === 'pyramid', int = (v, def, lo, hi) => Math.round(num(v, def, lo, hi)), text = v => typeof v === 'string' ? v.slice(0, 64) : '';
 	function cleanItem(q) {
 		if (!q || typeof q !== 'object' || !text(q.h) || !SHAPES.some(s => s[0] === q.f)) return null;
@@ -147,10 +148,12 @@
 		['rx', 'ry', 'rz'].forEach(k => { o[k] = degrees(num(q[k], 0, -1e4, 1e4)); });
 		['w', 't', 'd'].forEach(k => { o[k] = num(q[k], 40, CM[0], CM[1]); });
 		o.st = degrees(num(q.st, 0, -1e4, 1e4)); o.c = int(q.c, 0, 0, 1000); o.o = int(q.o, 0, 0, 3); o.e = int(q.e, 0, 0, 2000);
-		['vt', 'fl', 'part'].forEach(k => { o[k] = q[k] ? 1 : 0; });
+		['vt', 'fl', 'part', 'cl'].forEach(k => { o[k] = q[k] ? 1 : 0; });
 		o.sn = q.sn === 0 ? 0 : 1;
 		o.on = q.on === 'sides' ? 'sides' : 'edges';
 		if (Array.isArray(q.run)) o.run = q.run.slice(0, 12).filter(Array.isArray).map(r => [int(r[0], 0, 0, 11), r[1] ? 1 : 0, int(r[2], 0, 0, 3), int(r[3], 0, 0, 2000)]);
+		if (Array.isArray(q.pts)) o.pts = q.pts.slice(0, TURNS).filter(Array.isArray).map(p => [0, 1, 2].map(k => num(p[k], 0, -AWAY, AWAY)).concat(int(p[3], 0, 0, 2000)));
+		if (o.f === 'path' && (!o.pts || o.pts.length < 2)) bend(o, 'L', o.w);
 		return o;
 	}
 	function cleanRoom(r) {
@@ -185,8 +188,78 @@
 		}
 		return run;
 	}
-	// its parts in the order of the strip: [{k: edge or side, i: first LED, n: LEDs, r: the entry of run}]
+	// ---------- a line with corners ----------
+	const BENDS = { L: [[0, 1], [0, 0], [1, 0]], U: [[0, 1], [0, 0], [1, 0], [1, 1]], Rectangle: [[0, 1], [1, 1], [1, 0], [0, 0]], Stairs: [[0, 0], [1, 0], [1, 1], [2, 1], [2, 2]], Zigzag: [[0, 0], [1, 1], [2, 0], [3, 1], [4, 0]] };
+	const apart = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), legs = it => it.pts.length - (it.cl ? 0 : 1);
+	// gives a path the corners of one of BENDS, len cm long
+	function bend(it, name, len) {
+		const q = BENDS[name].map(p => p.concat(0, 0));
+		it.cl = name === 'Rectangle' ? 1 : 0;
+		let all = 0;
+		for (let j = 0; j < q.length - (it.cl ? 0 : 1); j++) all += apart(q[j], q[(j + 1) % q.length]);
+		it.pts = q.map(p => p.map(v => Math.round(v * len / all)));
+		middle(it);
+	}
+	// its center is in the middle of its corners again, and these stay where they are
+	function middle(it) {
+		const c = [0, 1, 2].map(k => { const v = it.pts.map(p => p[k]); return Math.round((Math.min(...v) + Math.max(...v)) / 2) || 0; }), at = inRoom(it, c), v = [].concat(...it.pts.map(p => p.slice(0, 3)));
+		if (c.some(Boolean)) { it.pts = it.pts.map(p => [p[0] - c[0], p[1] - c[1], p[2] - c[2], p[3]]); it.x = at[0]; it.y = at[1]; it.z = at[2]; }
+		it.w = Math.max(CM[0], Math.min(CM[1], Math.round(2 * Math.max(...v.map(Math.abs)))));
+	}
+	// puts corner j at a point of the room
+	function putCorner(it, j, p) {
+		const d = [p[0] - it.x, p[1] - it.y, p[2] - it.z], M = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(v => inRoom(it, v, true)); // what turns back: the same axes the other way
+		it.pts = it.pts.map((q, k) => k === j ? M.map(m => m[0] * d[0] + m[1] * d[1] + m[2] * d[2]).concat(q[3]) : q);
+		middle(it);
+	}
+	const legOf = (it, j) => j < legs(it) ? apart(it.pts[j], it.pts[(j + 1) % it.pts.length]) : 0;
+	/*
+		Makes the line from corner j to the next len long, the rest moves along. Of a closed one only up to a line that goes straight back: that one
+		gets as much longer, so a rectangle stays one.
+	*/
+	function stretch(it, j, len) {
+		const n = it.pts.length, was = legOf(it, j), way = (a, l) => [0, 1, 2].map(k => (it.pts[(a + 1) % n][k] - it.pts[a % n][k]) / l), u = was > 1e-6 ? way(j, was) : [1, 0, 0], move = new Set();
+		if (j >= legs(it)) return;
+		if (!it.cl) for (let k = j + 1; k < n; k++) move.add(k);
+		else {
+			let k = 1;
+			for (; k < n; k++) { const l = legOf(it, (j + k) % n), v = l > 1e-6 ? way((j + k) % n, l) : [0, 0, 0]; if (v[0] * u[0] + v[1] * u[1] + v[2] * u[2] < -0.99) break; }
+			if (k === n) k = 1; // none goes back: only the next corner
+			for (let q = 1; q <= k; q++) move.add((j + q) % n);
+		}
+		it.pts = it.pts.map((p, k) => move.has(k) ? [0, 1, 2].map(a => p[a] + u[a] * (len - was)).concat(p[3]) : p);
+		middle(it);
+	}
+	// a new corner after j: halfway to the next one, or straight on from the last; returns its number
+	function addCorner(it, j) {
+		const p = it.pts, n = p.length;
+		if (n >= TURNS) return j;
+		const a = p[j];
+		let q;
+		if (j < legs(it)) { const b = p[(j + 1) % n], l = a[3] >> 1; q = [0, 1, 2].map(k => (a[k] + b[k]) / 2).concat(a[3] - l); it.pts = p.map((v, k) => k === j ? v.slice(0, 3).concat(l) : v); }
+		else { const b = p[j - 1], l = apart(b, a), s = Math.max(10, l / 2); q = [0, 1, 2].map(k => a[k] + (l > 1e-6 ? (a[k] - b[k]) / l : k ? 0 : 1) * s).concat(0); it.pts = p.slice(); }
+		it.pts.splice(j + 1, 0, q);
+		middle(it);
+		return j + 1;
+	}
+	function dropCorner(it, j) {
+		if (it.pts.length < 3) return;
+		const before = it.pts[j - 1] || (it.cl ? it.pts[it.pts.length - 1] : null), gone = it.pts[j];
+		it.pts = it.pts.map(p => p === before ? p.slice(0, 3).concat(p[3] && gone[3] ? p[3] + gone[3] : 0) : p).filter(p => p !== gone);
+		middle(it);
+	}
+	// its lines from corner to corner: [{i: first LED, n: LEDs}]
+	function legsOf(it) {
+		const all = it.b - it.a, L = Array.from({ length: legs(it) }, (_, j) => it.pts[j][3] ? 0 : Math.max(legOf(it, j), 1e-6)), sum = L.reduce((s, v) => s + v, 0), rest = Math.max(0, all - it.pts.slice(0, L.length).reduce((s, p) => s + p[3], 0));
+		let at = 0, done = 0;
+		const out = L.map((l, j) => { const n = it.pts[j][3] || Math.round(rest * (done + l) / sum) - Math.round(rest * done / sum), q = { i: at, n: Math.max(0, Math.min(n, all - at)) }; done += l; at += q.n; return q; });
+		if (it.fl) out.forEach(q => { q.i = at - q.i - q.n; });
+		return out;
+	}
+
+	// its parts in the order of the strip: [{k: edge or side, i: first LED, n: LEDs, r: the entry of run}]; of a path its lines
 	function partsOf(it) {
+		if (it.f === 'path') return legsOf(it);
 		const P = solid(it).parts, all = it.b - it.a;
 		let at = 0;
 		return wayOf(it).filter(r => r[0] < P).map((r, j) => { const n = r[3] || it.e || Math.floor(all * (j + 1) / P) - Math.floor(all * j / P), q = { k: r[0], i: at, n: Math.max(0, Math.min(n, all - at)), r }; at += q.n; return q; });
@@ -206,6 +279,7 @@
 		const n = it.b - it.a, out = [];
 		if (it.f === 'ring') for (let i = 0; i < n; i++) { const w = rad(it.st) + (it.fl ? -1 : 1) * 2 * Math.PI * i / n; out.push([Math.sin(w) * it.w / 2, Math.cos(w) * it.w / 2, 0]); }
 		else if (it.f === 'line') for (let i = 0; i < n; i++) out.push([((i + 0.5) / n - 0.5) * it.w * (it.fl ? -1 : 1), 0, 0]);
+		else if (it.f === 'path') legsOf(it).forEach((p, j) => { const a = it.pts[j], b = it.pts[(j + 1) % it.pts.length]; for (let i = 0; i < p.n; i++) { const t = (i + 0.5) / p.n; out[p.i + (it.fl ? p.n - 1 - i : i)] = [0, 1, 2].map(k => a[k] + (b[k] - a[k]) * t); } });
 		else if (it.f === 'panel') {
 			const C = columns(it, n), rows = Math.ceil(n / C), L = it.vt ? rows : C; // L: LEDs in a run along the strip
 			for (let i = 0; i < n; i++) {
@@ -378,6 +452,6 @@
 		return failed;
 	}
 
-	return { SHAPES, CM, LEAN, isSolid, bySides, solid, joins, wayOf, partsOf, columns, inRoom, ledsOf, cleanItem, fixtures, newRoom, roomOf, viewOf, sphere, roomItems, FORMS, form, SCALE, clean, isSet, arrange, shape, points, pitch, bounds, frame, box, change, places, rename, degrees, load, save };
+	return { SHAPES, BENDS, CM, LEAN, bend, putCorner, legOf, stretch, addCorner, dropCorner, isSolid, bySides, solid, joins, wayOf, partsOf, columns, inRoom, ledsOf, cleanItem, fixtures, newRoom, roomOf, viewOf, sphere, roomItems, FORMS, form, SCALE, clean, isSet, arrange, shape, points, pitch, bounds, frame, box, change, places, rename, degrees, load, save };
 });
 // AI: end

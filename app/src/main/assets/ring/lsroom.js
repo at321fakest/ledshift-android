@@ -2,7 +2,7 @@
 /*
 	The editor for a layout of your own (LSPlace: rooms): the lights in 3D, in cm. A tap picks a fixture, its arrows or a finger on it
 	move it, a finger beside it turns the view, two fingers zoom. Shape makes it a cube, a ring and so on; the edges of a solid are
-	tapped in the order the strip runs. Show on lights runs along what is picked on the real lights.
+	tapped in the order the strip runs, those of a line with corners are dragged. Show on lights runs along what is picked on the real lights.
 
 	LSRoom.open({room, list: as for LSPlace.arrange(), fresh: it is new, use: all previews show it, names(host), can(host): its LEDs can be lit,
 	done(room or null when deleted, use)}). Nothing is kept before done. Uses valueRow(), el(), esc() and toast() of home.htm.
@@ -10,7 +10,7 @@
 (function (root) {
 	'use strict';
 	const P = root.LSPlace, AXES = [['x', 'Left / right (cm)', '#ff7b6b', [1, 0, 0]], ['y', 'Up / down (cm)', '#7ddc8a', [0, 1, 0]], ['z', 'Depth (cm)', '#6fb7ff', [0, 0, 1]]];
-	const VIEWS = [['Front', [0, 0]], ['Top', [0, 90]], ['Side', [-90, 0]], ['3D', [30, 25]]], TABS = ['Place', 'Turn', 'Shape'], SIZE = 40, ARROW = 62, NEAR = 24, UNDO = 60;
+	const VIEWS = [['Front', [0, 0]], ['Top', [0, 90]], ['Side', [-90, 0]], ['3D', [30, 25]]], TABS = ['Place', 'Turn', 'Shape'], SIZE = 40, ARROW = 62, NEAR = 24, CATCH = 9, UNDO = 60; // CATCH: px from being in line with the next corner
 	let R = null, box = null; // R: what is edited, see open()
 
 	const style = `#roomSheet { position: fixed; inset: 0; z-index: 16; background: var(--bg); display: flex; flex-direction: column; gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 14px calc(10px + env(safe-area-inset-bottom)); }
@@ -24,6 +24,7 @@
 #rmBody .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } #rmBody .two .pick { grid-template-columns: auto minmax(0, 1fr); } #rmBody input[type=number] { width: 100%; }`;
 
 	const sel = () => R.items[R.sel], solidOn = () => R.tab === 2 && !!sel() && P.isSolid(sel().f), wiring = () => solidOn() && P.wayOf(sel()).length < P.solid(sel()).parts; // edges are being tapped: no finger picks another light then
+	const pathOn = () => R.tab === 2 && !!sel() && sel().f === 'path', partOn = () => (solidOn() || pathOn()) && R.part >= 0 ? P.partsOf(sel())[R.part] : null; // R.part: the picked edge, side or corner
 	const button = (to, text, fn, cls) => { const b = el('button', cls || '', esc(text)); b.onclick = fn; to.appendChild(b); return b; };
 	function pick(label, options, now, fn) {
 		const l = el('label', 'pick', `<span>${esc(label)}</span><select aria-label="${esc(label)}">${options.map(([k, n]) => `<option value="${esc(k)}"${String(k) === String(now) ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`);
@@ -57,14 +58,16 @@
 		const was = i.f;
 		i.f = f;
 		if (f === 'own' || f === was) return;
+		if (f === 'path') { if (!i.pts) P.bend(i, 'L', was === 'ring' ? i.w * Math.PI : i.w); return; }
 		if (P.isSolid(f) !== P.isSolid(was)) { i.w = i.t = i.d = P.isSolid(f) ? SIZE : Math.max(i.w, i.d); }
 		if (P.isSolid(f)) { delete i.run; if (R.view[0] === 0 && R.view[1] === 0) R.view = VIEWS[3][1].slice(); }
 	}
 
 	// ---------- the picture ----------
-	const corners = i => P.solid(i).v.map(v => P.inRoom(i, v));
+	const corners = i => (i.f === 'path' ? i.pts : P.solid(i).v).map(v => P.inRoom(i, v)), framed = i => i.f === 'path' || P.isSolid(i.f);
+	const lines = i => i.f === 'path' ? i.pts.map((p, j) => [j, (j + 1) % i.pts.length]).slice(0, i.cl ? undefined : -1) : P.solid(i).e; // from corner to corner
 	// points that stand for an item, also where it has no LEDs yet
-	const ground = i => i.f === 'none' ? [] : P.ledsOf(i).filter(Boolean).concat(P.isSolid(i.f) ? corners(i) : []);
+	const ground = i => i.f === 'none' ? [] : P.ledsOf(i).filter(Boolean).concat(framed(i) ? corners(i) : []);
 	function fit() {
 		const s = P.sphere([].concat(...R.items.map(ground)));
 		R.mid = s.c; R.r = Math.max(s.r, 15); R.zoom = 1; R.pan = [0, 0];
@@ -81,10 +84,11 @@
 	const across = (dx, dy) => { const M = R.M, c = R.r / R.k; return [0, 1, 2].map(j => (M[0][j] * dx + M[1][j] * dy) * c * (j === 1 ? -1 : 1)); };
 	function arrows() {
 		const i = sel();
-		if (R.tab || !i || i.f === 'none') return [];
-		const o = at([i.x, i.y, i.z]);
+		const mid = !i || i.f === 'none' ? null : !R.tab ? [i.x, i.y, i.z] : pathOn() && R.part >= 0 ? corners(i)[R.part] : null;
+		if (!mid) return [];
+		const o = at(mid);
 		return AXES.map(([k, , color, d]) => {
-			const e = at([i.x, i.y, i.z].map((v, j) => v + d[j] * R.r / 10)), x = e[0] - o[0], y = e[1] - o[1], far = Math.hypot(x, y); // R.r / 10 cm are far px
+			const e = at(mid.map((v, j) => v + d[j] * R.r / 10)), x = e[0] - o[0], y = e[1] - o[1], far = Math.hypot(x, y); // R.r / 10 cm are far px
 			return far < R.k / 10 * 0.2 ? null : { k, color, o, u: [x / far, y / far], per: far / (R.r / 10), tip: [o[0] + x / far * ARROW, o[1] + y / far * ARROW] };
 		}).filter(Boolean);
 	}
@@ -108,13 +112,13 @@
 		const busy = wiring();
 		R.items.forEach((i, k) => {
 			if (i.f === 'none') return;
-			const mine = k === R.sel, wires = mine && solidOn(), leds = P.ledsOf(i), n = leds.length;
-			if (P.isSolid(i.f)) {
+			const mine = k === R.sel, wires = mine && solidOn(), bent = mine && pathOn(), leds = P.ledsOf(i), n = leds.length;
+			if (framed(i)) {
 				const v = corners(i).map(at);
-				g.strokeStyle = mine ? '#555b68' : '#2a2e36'; g.lineWidth = wires && !P.bySides(i) ? 5 : 1.5; g.lineCap = 'round';
-				P.solid(i).e.forEach(([a, b]) => line(v[a], v[b]));
+				g.strokeStyle = mine ? '#555b68' : '#2a2e36'; g.lineWidth = bent || wires && !P.bySides(i) ? 5 : 1.5; g.lineCap = 'round';
+				lines(i).forEach(([a, b]) => line(v[a], v[b]));
 			}
-			const part = wires && R.part >= 0 ? P.partsOf(i)[R.part] : null, gone = P.bySides(i) ? p => R.M[2][0] * p[3] - R.M[2][1] * p[4] + R.M[2][2] * p[5] < 0.05 : () => false;
+			const part = mine ? partOn() : null, gone = P.bySides(i) ? p => R.M[2][0] * p[3] - R.M[2][1] * p[4] + R.M[2][2] * p[5] < 0.05 : () => false;
 			leds.forEach((p, j) => {
 				if (!p) return;
 				const q = at(p), t = 1 - 0.65 * j / n, hot = part && j >= part.i && j < part.i + part.n;
@@ -125,14 +129,15 @@
 			g.globalAlpha = 1;
 			const first = mine && leds.find(Boolean);
 			if (first) { const q = at(first); g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(q[0], q[1], 7, 0, 7); g.stroke(); } // where the strip starts
-			if (wires) P.partsOf(i).forEach((p, j) => {
-				const c = middle(i, p.k), q = at(c.p), on = j === R.part;
-				if (c.f && R.M[2][0] * c.f[0] - R.M[2][1] * c.f[1] + R.M[2][2] * c.f[2] < 0.05) return;
+			const number = (q, j) => {
+				const on = j === R.part;
 				g.fillStyle = on ? '#fff' : '#24262c'; g.strokeStyle = '#555b68'; g.lineWidth = 1;
 				disc(q, 11); g.stroke();
 				g.fillStyle = on ? '#0b0c0f' : '#ecedef'; g.font = '600 12px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
 				g.fillText(j + 1, q[0], q[1] + 0.5);
-			});
+			};
+			if (wires) P.partsOf(i).forEach((p, j) => { const c = middle(i, p.k); if (!c.f || R.M[2][0] * c.f[0] - R.M[2][1] * c.f[1] + R.M[2][2] * c.f[2] >= 0.05) number(at(c.p), j); });
+			if (bent) corners(i).forEach((p, j) => number(at(p), j));
 		});
 		arrows().forEach(a => {
 			const [x, y] = a.tip, [u, v] = a.u;
@@ -141,7 +146,7 @@
 			g.beginPath(); g.moveTo(x + u * 14, y + v * 14); g.lineTo(x - v * 8, y + u * 8); g.lineTo(x + v * 8, y - u * 8); g.closePath(); g.fill();
 		});
 		const i = sel(), way = solidOn() ? P.solid(i).parts : 0, n = way ? P.wayOf(i).length : 0, what = way && P.bySides(i) ? 'side' : 'edge';
-		R.tip.textContent = way && n < way ? `Tap ${what} ${n + 1} of ${way}` : '';
+		R.tip.textContent = way && n < way ? `Tap ${what} ${n + 1} of ${way}` : pathOn() && R.part < 0 ? 'Drag the corners' : '';
 	}
 	// the middle of an edge or side k of a solid, and the way a side faces
 	function middle(i, k) {
@@ -160,7 +165,7 @@
 		R.items.forEach((i, k) => {
 			if (i.f === 'none') return;
 			P.ledsOf(i).forEach(l => { if (l) { const q = far(p, at(l)) + (k === R.sel ? -4 : 0); if (q < d) { d = q; best = k; } } });
-			if (P.isSolid(i.f)) { const v = corners(i).map(at); P.solid(i).e.forEach(([a, b]) => { const q = toLine(p, v[a], v[b])[0]; if (q < d) { d = q; best = k; } }); }
+			if (framed(i)) { const v = corners(i).map(at); lines(i).forEach(([a, b]) => { const q = toLine(p, v[a], v[b])[0]; if (q < d) { d = q; best = k; } }); }
 		});
 		return best;
 	}
@@ -180,6 +185,23 @@
 		}
 		S.e.forEach(([a, b], k) => { const [q, t] = toLine(p, v[a], v[b]), z = v[a][2] + (v[b][2] - v[a][2]) * t, dd = q - z * 3; if (q < NEAR && dd < d) { d = dd; best = { k, end: t > 0.5 ? 1 : 0 }; } }); // of two that cross the nearer one
 		return best;
+	}
+	// the corner of the picked path under a finger: [number, px away]
+	function cornerUnder(p) {
+		return corners(sel()).map((c, j) => [j, far(p, at(c))]).filter(q => q[1] < NEAR).sort((a, b) => a[1] - b[1])[0] || null;
+	}
+	// picks a corner, or the one a line starts at
+	function tapCorner(p) {
+		const i = sel(), v = corners(i).map(at), c = cornerUnder(p), l = lines(i).map(([a, b]) => [a, toLine(p, v[a], v[b])[0]]).filter(q => q[1] < NEAR).sort((a, b) => a[1] - b[1])[0], hit = c || l;
+		if (!hit) return false;
+		R.part = c && R.part === hit[0] ? -1 : hit[0];
+		body(); draw();
+		return true;
+	}
+	// corner j of a path goes to a point of the room, in line with the ones beside it when that is near
+	function dragCorner(i, j, to) {
+		const all = corners(i), n = all.length, beside = [j - 1, j + 1].map(k => i.cl ? all[(k + n) % n] : all[k]).filter(Boolean), d = CATCH * R.r / R.k;
+		P.putCorner(i, j, to.map((v, k) => { if (Math.abs(v - all[j][k]) < 1e-6) return v; const q = beside.map(b => b[k]).filter(x => Math.abs(x - v) < d).sort((a, b) => Math.abs(a - v) - Math.abs(b - v))[0]; return Math.max(-1000, Math.min(1000, q == null ? Math.round(v) : q)); }));
 	}
 	function tapPart(p) {
 		const i = sel(), hit = partUnder(p);
@@ -208,10 +230,13 @@
 			const p = on[e.pointerId] = spot(e);
 			if (Object.keys(on).length === 2) { op = { kind: 'zoom', from: two() }; return; }
 			const a = arrows().map(q => [q, Math.min(far(p, q.tip), toLine(p, q.o, q.tip)[0] + 6)]).filter(q => q[1] < NEAR).sort((x, y) => x[1] - y[1])[0];
-			op = { kind: a ? 'axis' : '', axis: a && a[0], from: p, moved: false, was: JSON.stringify(R.items), view: R.view.slice() };
-			if (a) { op.of = Object.assign({}, sel()); return; }
+			const c = pathOn() && cornerUnder(p), arrow = a && !(c && c[1] <= a[1]);
+			op = { kind: arrow ? 'axis' : '', axis: a && a[0], from: p, moved: false, was: JSON.stringify(R.items), view: R.view.slice() };
+			if (arrow && pathOn()) { op.corner = R.part; op.at = corners(sel())[R.part]; return; }
+			if (arrow) { op.of = Object.assign({}, sel()); return; }
+			if (c) { op.kind = 'move'; op.corner = c[0]; op.at = corners(sel())[c[0]]; return; }
 			op.hit = under(p);
-			op.kind = op.hit >= 0 && !solidOn() && (op.hit === R.sel || R.tab === 0) ? 'move' : 'turn';
+			op.kind = op.hit >= 0 && !solidOn() && !pathOn() && (op.hit === R.sel || R.tab === 0) ? 'move' : 'turn';
 		};
 		cv.onpointermove = e => {
 			if (!on[e.pointerId] || !op) return;
@@ -225,9 +250,10 @@
 				return;
 			}
 			if (!op.moved && far(p, op.from) < 6) return;
-			if (!op.moved) { op.moved = true; if (op.kind === 'move') { choose(op.hit); op.of = Object.assign({}, sel()); } }
+			if (!op.moved) { op.moved = true; if (op.corner >= 0) { if (R.part !== op.corner) { R.part = op.corner; body(); } } else if (op.kind === 'move') { choose(op.hit); op.of = Object.assign({}, sel()); } }
 			const dx = p[0] - op.from[0], dy = p[1] - op.from[1], i = sel(), put = (k, v) => { i[k] = Math.max(-2000, Math.min(2000, Math.round(v))); };
 			if (op.kind === 'turn') R.view = [Math.round(op.view[0] + dx * 0.5), Math.max(-90, Math.min(90, Math.round(op.view[1] + dy * 0.5)))];
+			else if (op.corner >= 0) { const by = op.kind === 'axis' ? AXES.map(([k]) => k === op.axis.k ? (dx * op.axis.u[0] + dy * op.axis.u[1]) / op.axis.per : 0) : across(dx, dy).map(v => Math.abs(v) < 0.5 ? 0 : v); dragCorner(i, op.corner, op.at.map((v, j) => v + by[j])); }
 			else if (op.kind === 'axis') put(op.axis.k, op.of[op.axis.k] + (dx * op.axis.u[0] + dy * op.axis.u[1]) / op.axis.per);
 			else across(dx, dy).forEach((v, j) => { const k = AXES[j][0]; if (Math.abs(v) >= 0.5) put(k, op.of[k] + v); else i[k] = op.of[k]; });
 			if (op.kind !== 'turn' && R.show) R.show();
@@ -242,7 +268,7 @@
 			op = null;
 			if (!o || o.kind === 'zoom') return;
 			if (o.moved) { if (o.kind !== 'turn') { note(o.was); if (!inView()) fit(); body(); } return; }
-			if (e.type === 'pointerup') { if (solidOn() && tapPart(p)) return; if (o.hit >= 0 && !wiring()) choose(o.hit); }
+			if (e.type === 'pointerup') { if (solidOn() ? tapPart(p) : pathOn() && tapCorner(p)) return; if (o.hit >= 0 && !wiring()) choose(o.hit); }
 		};
 	}
 
@@ -271,6 +297,7 @@
 		const two = () => b.appendChild(el('div', 'two')), flip = to => button(to, 'Other way round', again(() => { i.fl = i.fl ? 0 : 1; }), i.fl ? 'on' : '');
 		if (i.f === 'ring') { cm('Diameter', 'w'); row('Start (°)', -180, 180, () => i.st, v => { i.st = v; }); flip(b); }
 		else if (i.f === 'line') { cm('Length', 'w'); flip(b); }
+		else if (i.f === 'path') pathRows(b, i, row, again, two);
 		else if (i.f === 'own') cm('Width', 'w');
 		else if (i.f === 'panel') {
 			cm('Width', 'w'); cm('Height', 't');
@@ -279,6 +306,29 @@
 			q.append(pick('Start', [[0, 'Top left'], [1, 'Top right'], [2, 'Bottom left'], [3, 'Bottom right']], i.o, again(v => { i.o = +v; })), pick('Runs', [[0, 'In rows'], [1, 'In columns']], i.vt, again(v => { i.vt = +v; })));
 			button(b, 'Back and forth', again(() => { i.sn = i.sn ? 0 : 1; }), i.sn ? 'on' : '');
 		} else if (P.isSolid(i.f)) solidRows(b, i, row, again, cm, two);
+	}
+	function pathRows(b, i, row, again, two) {
+		const n = i.b - i.a, j = R.part = Math.min(R.part, i.pts.length - 1), legs = P.partsOf(i), rows = [];
+		if (j < 0) {
+			b.appendChild(pick('Start from', [['', '–']].concat(Object.keys(P.BENDS).map(k => [k, k])), '', again(v => { if (v) P.bend(i, v, legs.reduce((s, l, k) => s + P.legOf(i, k), 0)); })));
+			const q = two();
+			button(q, 'Closed', again(() => { i.cl = i.cl ? 0 : 1; }), i.cl ? 'on' : '');
+			button(q, 'Other way round', again(() => { i.fl = i.fl ? 0 : 1; }), i.fl ? 'on' : '');
+		} else {
+			const add = (label, lo, hi, get, set, more) => { const r = row(label, lo, hi, () => Math.round(get() * 10) / 10, v => { set(v); R.show(r); }, more); rows.push([r, get]); return r; };
+			if (legs[j]) {
+				const to = (j + 1) % i.pts.length + 1;
+				add(`${j + 1} to ${to} (cm)`, 1, P.CM[1], () => P.legOf(i, j), v => P.stretch(i, j, v), { bend: 2.5 });
+				add(`LEDs, ${j + 1} to ${to}`, 1, n, () => P.partsOf(i)[j].n, v => { i.pts = i.pts.map((p, k) => k === j ? p.slice(0, 3).concat(v) : p); }, { bend: 2 });
+			}
+			AXES.forEach(([, label, color], k) => { add(label, -1000, 1000, () => corners(i)[j][k], v => P.putCorner(i, j, corners(i)[j].map((w, m) => m === k ? v : w)), { both: true }).querySelector('span').style.color = color; });
+			R.show = not => rows.forEach(([r, get]) => { const q = r.querySelector('.num'); if (q && r !== not) q.value = Math.round(get()); });
+		}
+		const q = two(), used = legs.reduce((s, l) => s + l.n, 0);
+		button(q, '+ Corner', again(() => { R.part = P.addCorner(i, j < 0 ? i.pts.length - 1 : j); }));
+		if (j >= 0) button(q, 'Remove corner', again(() => { P.dropCorner(i, j); R.part = -1; })).disabled = i.pts.length < 3;
+		else q.appendChild(el('div', 'mut', `${used} of ${n} LEDs`)).style.alignSelf = 'center';
+		if (i.pts.some(p => p[3])) button(b, 'LEDs by length', again(() => { i.pts = i.pts.map(p => p.slice(0, 3).concat(0)); }));
 	}
 	function solidRows(b, i, row, again, cm, two) {
 		const sides = P.bySides(i), all = P.solid(i).parts, n = i.b - i.a, way = P.wayOf(i), what = sides ? 'side' : 'edge';
@@ -344,7 +394,7 @@
 		R.timer = setInterval(() => {
 			const i = sel();
 			if (!i || !R.can(i.h)) return;
-			const p = solidOn() && R.part >= 0 ? P.partsOf(i)[R.part] : null, a = i.a + (p ? p.i : 0), n = p ? p.n : i.b - i.a, per = Math.max(1, Math.ceil(n / 20)), now = i.h + a + '.' + n;
+			const p = partOn(), a = i.a + (p ? p.i : 0), n = p ? p.n : i.b - i.a, per = Math.max(1, Math.ceil(n / 20)), now = i.h + a + '.' + n;
 			if (now !== key || step * per > n + 6 * per) { key = now; step = 0; R.lit.forEach(h => LSLive.clearPaint(h)); R.lit.add(i.h); return; }
 			LSLive.light(i.h, Array.from({ length: Math.max(0, Math.min(per, n - step * per)) }, (_, j) => a + step * per + j));
 			step++;
@@ -374,7 +424,7 @@
 			addEventListener('popstate', () => { if (R) finish(); }); // the phone's back button keeps it
 		}
 		box.hidden = false; box.innerHTML = '';
-		R = Object.assign({}, o, { items: P.fixtures(o.room, o.list), sel: 0, tab: 0, part: -1, undo: [], view: o.room.v.slice(), zoom: 1, pan: [0, 0], lit: new Set(), timer: 0, M: P.viewOf(o.room.v), W: 1, H: 1, k: 1 });
+		R = Object.assign({}, o, { items: JSON.parse(JSON.stringify(P.fixtures(o.room, o.list))), sel: 0, tab: 0, part: -1, undo: [], view: o.room.v.slice(), zoom: 1, pan: [0, 0], lit: new Set(), timer: 0, M: P.viewOf(o.room.v), W: 1, H: 1, k: 1 });
 		const top = box.appendChild(el('div', 'rtop'));
 		R.name = top.appendChild(el('input')); R.name.value = o.room.n; R.name.maxLength = 40; R.name.setAttribute('aria-label', 'Name');
 		R.undoBtn = button(top, 'Undo', undo); R.undoBtn.disabled = true;
