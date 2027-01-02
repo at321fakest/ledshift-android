@@ -667,7 +667,7 @@ ${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; p
 	const NAV_NODES = '<rect x="3" y="4" width="7" height="6" rx="2"/><rect x="14" y="14" width="7" height="6" rx="2"/><path d="M10 7h3a3 3 0 0 1 3 3v4"/>', NAV_SCHED = '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>';
 	/*
 		Every dropdown of the pages opens as a menu in their own look, next to the dropdown, and not as that of the browser. The <select> stays what it
-		is: a choice sets it and it fires "change".
+		is: a choice sets it and it fires "change"; with data-again also when it is chosen already.
 	*/
 	function dropMenu(s) {
 		const back = document.createElement('div'), m = back.appendChild(document.createElement('div')), r = s.getBoundingClientRect(), list = [...s.options].filter(o => !o.hidden), gone = () => { back.remove(); removeEventListener('resize', gone); };
@@ -678,7 +678,7 @@ ${box('.ls-flat.ls-gb @::after')} { content: ""; position: absolute; inset: 0; p
 			if (g !== group) { group = g; if (g && g.label) { const h = m.appendChild(document.createElement('span')); h.textContent = g.label; } }
 			b.type = 'button'; b.textContent = o.textContent || ' '; b.disabled = o.disabled;
 			b.setAttribute('role', 'option'); b.setAttribute('aria-selected', o.selected);
-			b.onclick = e => { e.stopPropagation(); gone(); if (o.selected) return; o.selected = true; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); };
+			b.onclick = e => { e.stopPropagation(); gone(); if (o.selected && !('again' in s.dataset)) return; o.selected = true; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); };
 			m.appendChild(b);
 		});
 		back.onclick = e => { e.stopPropagation(); gone(); };

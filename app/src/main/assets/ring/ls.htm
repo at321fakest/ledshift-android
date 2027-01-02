@@ -354,8 +354,7 @@ body.making #lookBar, body.making #seqSaved { display: none; } /* the bar saves 
 .eyehid { padding: 10px 12px; border: 1px solid var(--acc); border-radius: 14px; font-size: 14px; } .eyehid button { flex: none; min-height: 40px; }
 #seqMix { position: sticky; top: 0; z-index: 4; flex-shrink: 0; margin: 0 -4px; box-shadow: 0 0 0 4px var(--bg); }
 #seqView { position: sticky; top: 58px; z-index: 3; margin: 0 -16px; padding: 0 16px 8px; background: var(--bg); } #viz { margin-top: 10px; }
-#seqPats { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-right: -16px; padding-right: 16px; }
-#seqPats button { flex: none; min-height: 40px; border-radius: 20px; padding: 0 14px; font-size: 13px; }
+#seqPats { width: 100%; font-size: 14px; }
 #seqGrid { display: grid; gap: 6px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .sqrow { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; align-items: center; }
 .sqrow > span { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -428,11 +427,11 @@ body.making #lookBar, body.making #seqSaved { display: none; } /* the bar saves 
 .sgpart { display: flex; align-items: center; gap: 10px; min-height: 48px; width: 100%; padding: 0 12px; text-align: left; }
 .sgpart i { width: 6px; height: 26px; border-radius: 3px; flex: none; } .sgpart .grow { min-width: 0; flex: 1; }
 .sgpart.now { border-color: var(--tx); }
-#seqTempo { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px 104px; gap: 6px; }
-#seqTempo button { padding: 0; height: 44px; font-size: 20px; touch-action: manipulation; }
-#seqTempo label { display: flex; align-items: center; justify-content: center; gap: 5px; height: 44px; border: 1px solid var(--line); border-radius: 12px; background: var(--s1); font-size: 12px; color: var(--mut); }
-#seqTempo input { width: 58px; min-height: 0; padding: 0; border: 0; background: none; text-align: right; font-size: 19px; font-weight: 700; color: var(--tx); font-variant-numeric: tabular-nums; }
-#seqTempo #seqTap { font-size: 14px; font-weight: 600; }
+#seqTempo { display: grid; grid-template-columns: 38px 80px 38px 60px minmax(0, 1fr); gap: 6px; }
+#seqTempo button { padding: 0; height: 40px; min-height: 0; font-size: 20px; touch-action: manipulation; }
+#seqTempo label { display: flex; align-items: center; justify-content: center; gap: 4px; height: 40px; border: 1px solid var(--line); border-radius: 12px; background: var(--s1); font-size: 11px; color: var(--mut); }
+#seqTempo input { width: 42px; height: 38px; min-height: 0; padding: 0; border: 0; background: none; text-align: right; font-size: 17px; font-weight: 700; color: var(--tx); font-variant-numeric: tabular-nums; }
+#seqTempo #seqTap { font-size: 13px; font-weight: 600; }
 #seqTap.beat { border-color: var(--acc); }
 #seqTap:active { background: var(--s2); }
 #seqUnits { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) 62px; gap: 6px; flex-grow: 1; }
@@ -4420,8 +4419,7 @@ function drawSeq() {
 		${all.length > 1 ? `<div class="modes" id="seqWho"><button data-w="0">${esc(hostName(cur))}</button><button data-w="1">All controllers</button></div>` : ''}
 		${seqWide && all.some(h => ctl[h].info.ls.seq < 2) ? `<div class="mut">${esc(all.filter(h => ctl[h].info.ls.seq < 2).map(hostName).join(', '))} needs the new LEDshift firmware to stay on the beat with the others.</div>` : ''}
 		<div id="seqDark" role="status" hidden><span class="grow"></span><button class="pri" data-a="light">Turn up</button></div>
-		<div id="seqTempo"><button data-a="slow" aria-label="1 BPM slower">−</button><label><input id="seqBpm" inputmode="decimal" autocomplete="off" aria-label="Tempo">BPM</label><button data-a="fast" aria-label="1 BPM faster">+</button><button id="seqTap" aria-label="Tap tempo"><span>Tap</span></button></div>
-		<div class="chips" id="seqPats"></div>
+		<div id="seqTempo"><button data-a="slow" aria-label="1 BPM slower">−</button><label><input id="seqBpm" inputmode="decimal" autocomplete="off" aria-label="Tempo">BPM</label><button data-a="fast" aria-label="1 BPM faster">+</button><button id="seqTap" aria-label="Tap tempo"><span>Tap</span></button><select id="seqPats" aria-label="Order" data-again></select></div>
 		<div class="line"><span class="mut" style="width:34px">Grid</span><div id="seqUnits"></div></div><div id="seqGrid"></div>
 		<div id="seqNav"><button data-a="prev" aria-label="Earlier">‹</button><div id="seqMap" role="img" aria-label="The whole loop"></div><button data-a="next" aria-label="Later">›</button><button class="undo" data-a="undo" aria-label="Undo">↶</button></div>
 		<div id="seqPick" hidden></div>
@@ -4467,15 +4465,14 @@ function drawSeq() {
 		if (songTap(tap, t)) return;
 		const ago = (performance.now() - t) / 60000, r = tap(t, Math.max(0, seqPos(c) - ago * seq.bpm));
 		if (r) { seq.bpm = r.bpm; seqSend(['bpm'], seq.on ? r.p + ago * r.bpm : null); drawSeqVals(); }
-		gId('seqTap').querySelector('span').textContent = tapSay(tap, 'Tap');
+		gId('seqTap').querySelector('span').textContent = tapSay(tap, 'Tap').replace(/^Tap (?=\d)/, '');
 	};
 	act('slow', () => nudge(-1)); act('fast', () => nudge(1));
 	const pats = gId('seqPats');
-	[['down', rings && !seqWide ? 'Inward' : 'Down'], ['up', rings && !seqWide ? 'Outward' : 'Up'], ['back', 'Back and forth'], ['random', 'Random'], ['all', 'All together']].forEach(([k, n]) => {
-		const b = el('button', '', n); b.dataset.k = k;
-		b.onclick = () => { seqFill(k); seq.on = true; seqSend(); drawSeqTop(); drawSeqGrid(); };
-		pats.appendChild(b);
+	[['', 'Order'], ['down', rings && !seqWide ? 'Inward' : 'Down'], ['up', rings && !seqWide ? 'Outward' : 'Up'], ['back', 'Back and forth'], ['random', 'Random'], ['all', 'All together']].forEach(([k, n]) => {
+		const o = pats.appendChild(el('option', '', n)); o.value = k; o.hidden = !k; // shown once squares were changed by hand
 	});
+	pats.onchange = () => { seqFill(pats.value); seq.on = true; seqSend(); drawSeqTop(); drawSeqGrid(); };
 	LSSeq.BLENDS.forEach((n, i) => {
 		const b = el('button', '', n);
 		b.onclick = () => { if (i === seq.bl) return; seq.bl = i; seq.bs = LSSeq.BLEND_START[i]; seqSend(['bl', 'bs']); drawSeqTop(); drawSeqVals(); };
@@ -4498,7 +4495,7 @@ function seqBeats(d) {
 function drawSeqTop() {
 	const b = gId('seqIn').querySelector('[data-a=play]');
 	b.textContent = seq.on ? 'Stop' : 'Play'; b.className = seq.on ? '' : 'pri';
-	gId('seqPats').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.k === seqPat));
+	gId('seqPats').value = seqPat;
 	gId('seqN').textContent = seq.n;
 	gId('seqBl').querySelectorAll('button').forEach((x, i) => x.classList.toggle('on', i === seq.bl));
 	gId('seqBlNote').textContent = ['A beat covers what the layer plays.', 'The beat lies over the layer. Black is see-through.', 'The beat adds its light to the layer.', 'The brighter of the two shows.', 'The layer in the color of the beat. Dark parts stay dark.'][seq.bl];
