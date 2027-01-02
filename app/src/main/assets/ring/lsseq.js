@@ -179,6 +179,21 @@
 		s.od = od;
 		return s;
 	}
+	/*
+		A saved sequence q for another controller: to(layer) gives the name of the layer there, null = none; pal(id) the number of a gradient there. The
+		part of a sequence over several controllers becomes one by itself. null when nothing of it is left.
+	*/
+	function sendable(q, to, pal) {
+		const s = read(q), name = l => l === ELSEWHERE ? null : to(l);
+		delete s.ld;
+		all(s).forEach(e => {
+			if (e.rn) e.rows = packed(e.rows.slice().sort((a, b) => (name(a.l) == null) - (name(b.l) == null))); // its blocks are in any row
+			e.rows.forEach(r => { if (name(r.l) != null) r.b.forEach(b => { if (gradOf(b.c) >= 0) b.c = GRAD + pal(gradOf(b.c)); }); });
+		});
+		rekey(s, name);
+		const out = write(s);
+		return isEmpty(out) ? null : Object.assign(out, { on: q.on === 0 || q.on === false ? 0 : 1 });
+	}
 	// where a loop of n beats is, beats after the start: {pos, loop} as stages() takes them
 	const place = (beats, n) => { const loop = Math.floor(beats / n); return { pos: loop ? n + beats - loop * n : beats, loop }; };
 	/*
@@ -752,6 +767,6 @@
 		if (r.ok) kept[base] = text;
 	}
 
-	return { parts, alone, MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, packed, pick, led, slide, read, write, fit, isEmpty, same, sweep, glow, BURST, MAX_BURST, burst, burstMs, HIT, hitBytes, noiseBits, uneven, noiseOf, mark, unmark, hit, gain, tap, join, over, moved, cropped, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
+	return { parts, alone, MAX_SEQS, all, filled, patched, order, setOrder, restack, rekey, sendable, place, frame, BLENDS, BLEND_START, onTop, onto, level, ELSEWHERE, rowKey, rowHost, rowName, share, gather, MAX_STEPS, MAX_BLOCKS, TICKS, SOLID, STROBE, OWN, DARK, WIPE, COMET, FIRE, SPARKLE, LAYER, GRAD, gradOf, KINDS, WAYS, hasColor, hasWay, RANGE, stages, randomStages, packed, pick, led, slide, read, write, fit, isEmpty, same, sweep, glow, BURST, MAX_BURST, burst, burstMs, HIT, hitBytes, noiseBits, uneven, noiseOf, mark, unmark, hit, gain, tap, join, over, moved, cropped, merge, pattern, tapper, aged, snap, when, TAP_MIN, keep };
 });
 // AI: end

@@ -128,6 +128,35 @@
 		else if (m) out.push({ id: m.id, stop: 0 });
 		return out;
 	}
+	/*
+		The layers of one controller and those of another one that go together by their names, {from: to or null}: the same name, then one
+		name in the other ("Outer Ring", "Outer"), then the rest in their order.
+	*/
+	function matchNames(from, to) {
+		const out = {}, left = to.slice(), low = s => s.trim().toLowerCase(), take = (n, i) => { if (i >= 0) out[n] = left.splice(i, 1)[0]; };
+		const pass = like => from.forEach(n => { if (!(n in out)) take(n, left.findIndex(x => like(low(n), low(x)))); });
+		pass((a, b) => a === b);
+		pass((a, b) => (' ' + a + ' ').includes(' ' + b + ' ') || (' ' + b + ' ').includes(' ' + a + ' '));
+		from.forEach(n => { if (!(n in out)) out[n] = left.length ? left.shift() : null; });
+		return out;
+	}
+	/*
+		The segments of a look for another controller: its own layers (segments) stay where they are, with their names, and play what of(name) gives:
+		{on, bri, parts (fxOf)}; null: that layer is off.
+	*/
+	function lookFor(layers, of, name) {
+		let next = Math.max(-1, ...layers.map(g => g.id)) + 1;
+		const own = [], over = [];
+		layers.forEach(g => {
+			const x = of(name(g)), at = pick(g, HERE);
+			delete at.sel;
+			if (!x) { own.push(Object.assign({ id: g.id }, at, pick(g, FX_KEYS), { on: false, bri: g.bri })); return; }
+			const out = putFx(Object.assign({}, g, { bri: x.bri, on: x.on }), null, x.parts, next);
+			own.push(Object.assign({}, at, { on: x.on }, out[0]));
+			if (out[1]) { next++; delete out[1].sel; over.push(out[1]); }
+		});
+		return own.concat(over);
+	}
 	// tells effects apart: graph = the number of the effect that plays graphs, whose slot counts too
 	const fxSig = (parts, graph) => parts.map(p => p.fx === graph ? [p.fx, p.c3 | 0, +!!p.o1, +!!p.o2].join('.') : p.fx).join('|');
 	const savedKind = p => p && Array.isArray(p.lsp) ? p.lsp.find(x => x === 'seq' || x === 'lfx') || '' : '';
@@ -363,6 +392,6 @@
 		return leds;
 	}
 
-	return { picture, pictures, AIMS, COLS, params, find, get, set, mapStep, mapAim, isEmpty, isSwitch, fxOf, putFx, fxSig, savedKind, add, put, spots, move, tidy, room, gaps, bank, relabel, kindOf, retype, send, first, upgrade, bottom, newId };
+	return { picture, pictures, AIMS, COLS, params, find, get, set, mapStep, mapAim, isEmpty, isSwitch, fxOf, putFx, matchNames, lookFor, fxSig, savedKind, add, put, spots, move, tidy, room, gaps, bank, relabel, kindOf, retype, send, first, upgrade, bottom, newId };
 });
 // AI: end

@@ -1456,6 +1456,7 @@ function openLooks(kind, segId) {
 		r.onclick = () => openLookSave(now.id, kind);
 		card.appendChild(r);
 	}
+	sendButton(card);
 	const close = el('button', '', 'Close');
 	close.onclick = shut;
 	card.appendChild(close);
@@ -1614,11 +1615,224 @@ function openSaved(kind, title, now, use, save) {
 		r.append(b, x);
 		card.appendChild(r);
 	});
+	sendButton(card);
 	const close = el('button', '', 'Close');
 	close.onclick = () => sh.hidden = true;
 	card.appendChild(close);
 	sh.hidden = false;
 	card.scrollTop = 0;
+}
+/*
+	Send to…: saved looks, layer looks and sequences of the current controller as new ones on another one, linked or not. Effects and gradients go
+	by name, gradients it lacks are added, and the steps get slots of their own there. Layers go to those picked in the list; their LEDs, names and
+	all that is saved there stay. WLED also plays a preset that is saved through its API, so what it plays is put back at the end.
+*/
+const SEND_KINDS = [['look', 'Looks'], ['lfx', 'Layer looks'], ['seq', 'Sequences']];
+const sendKind = p => isLook(p) ? 'look' : LSPlay.savedKind(p);
+const sendIds = () => Object.keys(presets).filter(k => +k > 0 && sendKind(presets[k])).map(Number);
+let sending = false;
+addEventListener('beforeunload', e => { if (sending) e.preventDefault(); });
+function sendButton(card) {
+	if (!sendIds().length) return;
+	const b = card.appendChild(el('button', '', 'Send to another controller…'));
+	b.onclick = openSend;
+}
+// the names of the layers that saved one p is for
+function sendLayers(p) {
+	if (LSPlay.savedKind(p) === 'lfx') return [];
+	const seg = isLook(p) ? lookSegs(p) : [], q = p.ls && p.ls.sq;
+	return seg.filter(g => !LSUI.isMask(g, seg)).map(segName).concat(LSSeq.isEmpty(q) ? [] : [].concat(...LSSeq.all(LSSeq.read(q)).map(e => e.rows.map(r => r.l))).filter(l => l !== LSSeq.ELSEWHERE));
+}
+function openSend() {
+	const sh = gId('saveSheet'), card = sh.querySelector('.card'), near = others().map(h => [h, hostName(h)]).concat(nearHosts().map(d => [d.host, d.name || d.host])), ids = sendIds();
+	card.innerHTML = '<h2>Send to another controller</h2>';
+	const shut = el('button', '', 'Cancel');
+	shut.onclick = () => { sh.hidden = true; };
+	if (!near.length) {
+		const link = el('button', 'pri', 'Link another controller');
+		link.onclick = openLink;
+		card.append(el('div', 'mut', 'No other controller was found.'), link, shut);
+		return;
+	}
+	const at = card.appendChild(el('div', 'pick', `<span>To</span><select>${near.map(([h, n]) => `<option value="${esc(h)}">${esc(n)}</option>`).join('')}</select>`)).querySelector('select'), body = card.appendChild(el('div')), on = new Set();
+	body.style.cssText = 'display:grid;gap:10px';
+	const acts = card.appendChild(el('div', 'line')), go = el('button', 'pri', 'Send');
+	shut.style.flex = go.style.flex = 1;
+	acts.append(shut, go);
+	let there = null, map = {};
+	const count = () => { go.disabled = !there || !on.size; go.textContent = on.size ? 'Send ' + on.size : 'Send'; };
+	const draw = () => {
+		body.innerHTML = '';
+		const taken = new Set(Object.values(there.ps).map(p => p && p.n)), all = el('label', 'line', '<b class="grow">All</b><span class="sw"><input type="checkbox"><span></span></span>'), box = all.querySelector('input');
+		box.checked = on.size === ids.length;
+		box.onchange = () => { on.clear(); if (box.checked) ids.forEach(i => on.add(i)); draw(); };
+		body.appendChild(all);
+		SEND_KINDS.forEach(([kind, title]) => {
+			const list = ids.filter(i => sendKind(presets[i]) === kind);
+			if (list.length) body.appendChild(el('div', 'mut', title));
+			list.forEach(i => {
+				const n = presets[i].n || 'Preset ' + i, r = body.appendChild(el('label', 'line', `<span class="grow">${esc(n)}${taken.has(n) ? '<span class="mut" style="display:block">One with this name is there</span>' : ''}</span><span class="sw"><input type="checkbox"${on.has(i) ? ' checked' : ''}><span></span></span>`));
+				r.querySelector('input').onchange = e => { if (e.target.checked) on.add(i); else on.delete(i); draw(); };
+			});
+		});
+		const from = [...new Set([].concat(...[...on].map(i => sendLayers(presets[i]))))], to = there.layers, auto = LSPlay.matchNames(from, to);
+		if (from.some(n => !(n in map))) map = Object.assign(auto, Object.keys(map).every(n => from.includes(n)) ? null : {}); // the ones that are picked now decide
+		if (from.length) body.appendChild(el('div', 'mut', 'Layers'));
+		from.forEach(n => {
+			const r = body.appendChild(el('div', 'pick', `<span>${esc(n)}</span><select><option value="">Leave out</option>${to.map(x => `<option${map[n] === x ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select>`)), s = r.querySelector('select');
+			s.setAttribute('aria-label', n + ' goes to');
+			s.onchange = () => { from.forEach(x => { if (s.value && map[x] === s.value) map[x] = null; }); map[n] = s.value || null; draw(); };
+		});
+		body.appendChild(el('div', 'mut', 'Adds to what is saved there. Its lights change for a moment.'));
+		count();
+	};
+	const read = async () => {
+		const h = at.value;
+		there = null; map = {}; on.clear(); count();
+		body.innerHTML = '<div class="mut">Reading…</div>';
+		try {
+			const d = await fetchJson(h, '/json/si'), ps = await fetchJson(h, '/presets.json', { cache: 'no-store' });
+			if (at.value !== h || !body.isConnected) return;
+			if (!d.info.ls) { body.innerHTML = '<div class="mut">It needs the LEDshift firmware.</div>'; return; }
+			there = { ps, layers: [...new Set(looks({ state: LSUI.noTemp(d.state) }, '').map(segName))] };
+			const taken = new Set(Object.values(ps).map(p => p && p.n));
+			ids.forEach(i => { if (!taken.has(presets[i].n || 'Preset ' + i)) on.add(i); });
+			draw();
+		} catch (e) { if (at.value === h && body.isConnected) body.innerHTML = '<div class="mut">It does not answer. Is it on?</div>'; }
+	};
+	at.onchange = read;
+	go.onclick = async () => {
+		const h = at.value, name = at.selectedOptions[0].textContent, list = ids.filter(i => on.has(i));
+		card.querySelectorAll('button, select, input').forEach(x => { x.disabled = true; });
+		sending = true;
+		let bad;
+		try { bad = await sendSaved(h, list, map, n => { go.textContent = `${n} of ${list.length}…`; }); } catch (e) { bad = list.map(i => [(presets[i] || {}).n || '', 'not reachable']); }
+		sending = false;
+		card.innerHTML = `<h2>${bad.length < list.length ? `Sent ${list.length - bad.length} to ${esc(name)}` : 'Nothing was sent'}</h2>`;
+		if (bad.length) card.appendChild(el('div', 'mut', 'Not sent:'));
+		bad.forEach(([n, why]) => card.appendChild(el('div', 'line', `<span class="grow">${esc(n)}</span><span class="mut">${esc(why)}</span>`)));
+		const done = card.appendChild(el('button', 'pri', 'Done'));
+		done.onclick = () => { sh.hidden = true; };
+	};
+	sh.hidden = false;
+	card.scrollTop = 0;
+	read();
+}
+// sends saved ones ids to controller h; map: layer here -> layer there; say(number) before each. Gives those that did not work, [[name, why], ...]
+async function sendSaved(h, ids, map, say) {
+	const home = cur, guest = !ctl[h], bad = [], why = t => Object.assign(new Error(t), { told: true });
+	await stepsQueue;
+	await flushStacks(home);
+	// all that is needed from here, as the lists are those of the other one afterwards
+	const gf = graphFx(), fx = fxNames.slice(), pals = palNames.slice(), stops = Object.assign({}, palPrev), slotName = Object.assign({}, graphSlots), graphs = {}, used = new Set();
+	const items = ids.map(i => {
+		const p = JSON.parse(JSON.stringify(presets[i])), kind = sendKind(p), seg = kind === 'look' ? lookSegs(p).map((g, j) => Object.assign({ id: j }, g)) : [];
+		const layers = seg.filter(g => !LSUI.isMask(g, seg)).map(g => { const m = LSUI.maskOf(g, seg); return { n: segName(g), on: g.on !== false, bri: LSUI.isSteps(m) ? m.bri : g.bri == null ? 255 : g.bri, parts: LSPlay.fxOf(g, m) }; });
+		const parts = kind === 'lfx' ? p.seg : [].concat(...layers.map(l => l.parts)), q = p.ls && p.ls.sq;
+		parts.forEach(x => { x.slot = stackSlot(x); if (x.slot) graphs[x.slot] = null; used.add(x.pal); });
+		if (!LSSeq.isEmpty(q)) LSSeq.all(LSSeq.read(q)).forEach(e => e.rows.forEach(r => r.b.forEach(b => used.add(LSSeq.gradOf(b.c)))));
+		return { p, kind, layers, n: p.n || 'Preset ' + i };
+	});
+	const eachOwn = (g, fn) => { if (g.st) eachPal(g.st.steps, fn); else g.graph.nodes.forEach(n => { if (n.params && n.params.pal >= 0) n.params.pal = fn(n.params.pal); }); };
+	for (const slot of Object.keys(graphs)) try {
+		const src = await fetchJson(home, `/lsg${slot}.src.json`, { cache: 'no-store' }), st = LSStack.clean(src.stack);
+		if (!st && !Array.isArray(src.nodes)) continue;
+		graphs[slot] = { st, graph: src, n: slotName[slot] || src.name || 'Layer stack' };
+		eachOwn(graphs[slot], i => (used.add(i), i));
+	} catch (e) {}
+	if (guest) ctl[h] = { host: h };
+	try {
+		await selectHost(h);
+		const c = ctl[h];
+		if (!c.ok) throw new Error('offline');
+		const before = JSON.parse(JSON.stringify(c.state)), slots = {}, mine = new Set();
+		let added = false;
+		for (const i of used) if (i > 100 && pals[i] && Array.isArray(stops[i]) && Array.isArray(stops[i][0]) && LSUI.samePal(pals, i, palNames) < 0) try { await saveGrad(h, pals[i], stops[i]); added = true; } catch (e) {} // those without room: below
+		if (added) await loadLists(h);
+		const pal = i => { if (!(i >= 0)) return i; const j = LSUI.samePal(pals, i, palNames); if (j < 0 && i > 100) throw why('no room for its gradient'); return j < 0 ? i : j; };
+		// the program of a slot here, in one there
+		const slotFor = async from => {
+			if (slots[from]) return slots[from];
+			const g = graphs[from] && JSON.parse(JSON.stringify(graphs[from])), to = g && await newSlot(mine);
+			if (!g) throw why('its steps are missing');
+			if (!to) throw why('no room for its steps');
+			eachOwn(g, pal);
+			if (g.st) { if (!(await putStack(h, to, { st: g.st, name: g.n }, false))) throw why('its steps did not fit'); }
+			else {
+				const b = LSGraph.compile(g.graph);
+				if (b.errors.length) throw why('its nodes did not fit');
+				await uploadText(h, `lsg${to}.json`, LSGraph.programJson(g.graph, b.code, b.pal, b.frame, b.params));
+				await uploadText(h, `lsg${to}.src.json`, JSON.stringify(g.graph));
+			}
+			mine.add(to);
+			graphSlots[to] = g.n;
+			await saveGraphIndex(h);
+			return slots[from] = to;
+		};
+		const partsFor = async parts => {
+			const out = [];
+			for (const x of parts) {
+				const o = Object.assign({}, x), f = x.fx === gf && gf >= 0 ? graphFx() : fxIndex(fx[x.fx]);
+				delete o.slot;
+				if (f < 0) throw why('its effect is missing there');
+				o.fx = f;
+				if (x.pal != null) o.pal = pal(x.pal);
+				if (x.slot) Object.assign(o, slotMsg(await slotFor(x.slot)));
+				out.push(o);
+			}
+			return out;
+		};
+		const pic = (p, n) => Array.isArray(p.lsv) ? p.lsv.map(([len, i]) => [n || len, pal(i)]) : undefined, back = {}; // back: a layer there -> the one here
+		Object.keys(map).forEach(n => { if (map[n]) back[map[n]] = n; });
+		const seqFor = (q, must) => {
+			if (LSSeq.isEmpty(q)) return null;
+			if (!hasSeq(c) || (q.x && q.x.length && c.info.ls.seq < 3)) throw why('needs the new firmware there');
+			const out = LSSeq.sendable(q, l => map[l] || null, pal);
+			if (!out && must) throw why('none of its layers');
+			return out;
+		};
+		try {
+			for (const [k, it] of items.entries()) {
+				say(k + 1);
+				try {
+					const { p, kind } = it, top = Math.max(...before.seg.map(x => x.id)) + 1, layers = looks({ state: before }, '');
+					let body;
+					if (kind === 'seq') body = { lsp: ['seq'], ls: { sq: Object.assign(seqFor(p.ls.sq, true), { on: 1 }) } };
+					else if (kind === 'lfx') { // the ids: saving applies it, too
+						const m = LSUI.maskOf(layers[0], before.seg), parts = await partsFor(p.seg);
+						body = { lsp: ['lfx'], lsv: pic(p), seg: parts.map((x, j) => Object.assign(x, { id: j ? (m ? m.id : top) : layers[0].id })) };
+					} else {
+						const mineL = it.layers.filter(l => map[l.n]), got = {};
+						if (!mineL.length) throw why('none of its layers');
+						for (const l of mineL) if (!got[l.n]) got[l.n] = { on: l.on, bri: l.bri, parts: await partsFor(l.parts) };
+						const seg = LSPlay.lookFor(layers, n => got[back[n]] || null, segName), sq = seqFor(p.ls && p.ls.sq);
+						const look = lookBody(c, { seg, bri: p.bri == null ? before.bri : p.bri }, 0, '', seg.filter(g => !LSUI.isMask(g, seg)).map(g => [g.stop - g.start, (LSUI.maskOf(g, seg) || g).pal]), 0);
+						body = Object.assign(look, { ls: hasSeq(c) ? { sq: sq || { on: 0 } } : undefined });
+					}
+					const all = await fetchJson(h, '/presets.json', { cache: 'no-store' }), names = new Set(Object.values(all).map(x => x && x.n)), id = freePs(all);
+					let n = it.n;
+					for (let j = 2; names.has(n); j++) n = it.n.slice(0, 32 - String(j).length - 1) + ' ' + j;
+					await postJson(h, '/json/state', Object.assign(body, { psave: id, o: true, n }));
+					await new Promise(r => setTimeout(r, 300)); // presets.json is written right away for API presets
+					presets = await fetchJson(h, '/presets.json', { cache: 'no-store' });
+					if (!presets[id] || presets[id].n !== n || sendKind(presets[id]) !== kind) throw why('it was not kept');
+				} catch (e) { bad.push([it.n, e.told ? e.message : 'not reachable']); }
+			}
+		} finally { // as it was
+			const was = lookBody(c, before, 0, '', [], 0);
+			['psave', 'n', 'o', 'lsp', 'lsa', 'lsv'].forEach(k => { delete was[k]; });
+			was.on = before.on;
+			if (was.ls && LSSeq.isEmpty(was.ls.sq)) was.ls = { sq: LSSeq.write(LSSeq.read({})) };
+			was.ls = Object.assign({ reload: true }, was.ls);
+			await postJson(h, '/json/state', was).catch(() => {});
+		}
+	} finally {
+		await selectHost(home);
+		if (guest) { delete ctl[h]; delete hostPs[h]; }
+		if (!gId('seqSheet').hidden) openSeq(0); else if (tab === 'tLayers') updLayers();
+		lookSoon();
+	}
+	return bad;
 }
 // Layer looks and layer g0: {now: the id of the one it plays or 0, use(id), save(id, name)}
 function layerFx(g0) {
@@ -2428,11 +2642,11 @@ function slotWaits(slot) {
 	return !!b && b.body.seg.some(p => stackSlot(p) === slot) || Object.keys(o).some(k => k.startsWith(cur + '\t') && [].concat(...o[k].base).some(p => stackSlot(p) === slot));
 }
 function slotUsed(slot) { return slotSaved(slot) || slotWaits(slot) || ctl[cur].state.seg.some(x => stackSlot(x) === slot); }
-async function newSlot() {
+async function newSlot(skip) { // skip: a Set of slots that are taken, too
 	let other = {};
 	if (hosts[0] !== cur) try { other = (await fetchJson(hosts[0], '/lsgindex.json')).slots || {}; } catch (e) {}
-	for (let i = slotTop(); i >= 1; i--) if (STEPS_NAME.test(graphSlots[i] || '') && !slotUsed(i)) return i; // one left behind by an earlier layer: its files are there already
-	for (let i = slotTop(); i >= 1; i--) if (!(i in graphSlots) && !(i in other)) return i; // from the top: the node editor fills slots from 1
+	for (let i = slotTop(); i >= 1; i--) if (STEPS_NAME.test(graphSlots[i] || '') && !slotUsed(i) && !(skip && skip.has(i))) return i; // one left behind by an earlier layer: its files are there already
+	for (let i = slotTop(); i >= 1; i--) if (!(i in graphSlots) && !(i in other) && !(skip && skip.has(i))) return i; // from the top: the node editor fills slots from 1
 	return 0;
 }
 /*
